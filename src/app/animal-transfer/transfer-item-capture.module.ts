@@ -6,6 +6,7 @@ import {
 } from '@nestjs/mongoose';
 import type { Connection } from 'mongoose';
 import { ManualGenealogyTransfer } from '../../context/animal-genealogy/application/manual-genealogy-transfer';
+import { MongoGenealogyRequests } from '../../context/animal-genealogy/infrastructure/mongo-genealogy-requests';
 import { MongoManualRelatives } from '../../context/animal-genealogy/infrastructure/mongo-manual-relatives';
 import { MongoRegisteredGenealogy } from '../../context/animal-genealogy/infrastructure/mongo-registered-genealogy';
 import { ManualGenealogyStorageModule } from '../animal-genealogy/manual-genealogy-storage.module';
@@ -732,6 +733,7 @@ export class TransferItemCaptureModule {
           ManualGenealogyTransfer,
           MongoManualRelatives,
           MongoRegisteredGenealogy,
+          MongoGenealogyRequests,
         ],
         useFactory: (
           store: MongoTransferItemCapture,
@@ -744,6 +746,7 @@ export class TransferItemCaptureModule {
           genealogy: ManualGenealogyTransfer,
           genealogyStore: MongoManualRelatives,
           registeredGenealogy: MongoRegisteredGenealogy,
+          genealogyRequests: MongoGenealogyRequests,
         ) =>
           new DirectTransferItemProgress(
             {
@@ -770,6 +773,12 @@ export class TransferItemCaptureModule {
                     );
                     await registeredGenealogy.captureForPeriod(
                       definition,
+                      session,
+                      connection,
+                    );
+                    await genealogyRequests.closeForOwnershipChange(
+                      definition.animalId,
+                      at,
                       session,
                       connection,
                     );

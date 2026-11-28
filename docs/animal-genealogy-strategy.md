@@ -32,8 +32,8 @@ preparan al arrancar en la conexión Mongo del backend. Cada alta guarda el
 pariente y el vínculo en la misma fila. El ítem nuevo solo se puede unir a
 la raíz o a una referencia existente del mismo árbol.
 
-La integración completa con Flutter queda pendiente de las solicitudes
-entre tutores y sus notificaciones.
+La integración completa con Flutter queda pendiente de las notificaciones
+de solicitudes entre tutores.
 
 ## Fotos de parientes manuales
 
@@ -185,6 +185,45 @@ se guarda junto al corte manual y la ficha activa conserva los vínculos.
   genealogía. La lectura puede extenderse por páginas o por ramas del árbol,
   con límites explícitos, aplicando el mismo control a cada referencia.
 
+## Solicitudes entre tutores
+
+Las rutas requieren Bearer. El backend resuelve el destinatario desde
+el dueño vigente de la otra ficha. Guarda una vista mínima de cada animal
+para que la solicitud se pueda consultar aunque luego cambie el nombre.
+
+| Ruta | Uso |
+| --- | --- |
+| `POST /animal-genealogy/requests` | Enviar `{ animalId, relativeAnimalId, relationship }` con `Idempotency-Key` UUID. Devuelve 201 o 200 al repetir la misma intención. |
+| `GET /animal-genealogy/requests` | Usar `direction=INCOMING` o `OUTGOING`, `limit` de 1 a 50 y `cursor` opcional. Devuelve `{ items, nextCursor? }`. |
+| `GET /animal-genealogy/requests/{requestId}` | Consultar el estado como emisor o receptor. Una cuenta ajena recibe 404. |
+| `POST /animal-genealogy/requests/{requestId}/decision` | El receptor envía `{ decision: "ACCEPT" }` o `{ decision: "REJECT" }`. |
+| `POST /animal-genealogy/requests/{requestId}/cancel` | El emisor cancela sin datos adicionales. |
+
+Cada solicitud devuelve `id`, `direction`, `source` y `target` con
+`{ animalId, name, code }`, `relationship`, `status`, `createdAt`,
+`expiresAt` y, cuando existe, `resolvedAt`. Al aceptar incluye `linkId`.
+El árbol contiene vínculos confirmados. Para mostrar «Confirmación
+pendiente», Flutter puede cruzar la lista de solicitudes enviadas.
+
+- Los estados son `PENDING`, `ACCEPTED`, `REJECTED`, `CANCELLED` y
+  `EXPIRED`. Repetir un resultado idéntico devuelve el estado guardado. Un
+  resultado distinto sobre una solicitud resuelta devuelve 409. Tras un
+  fallo de red al enviar, reutilizar la clave y el contenido originales.
+- Se mantiene una solicitud pendiente por vínculo. En el modo `direct-s3`,
+  cambiar el dueño de cualquiera de los animales cierra las pendientes
+  como `CANCELLED` con `closureReason: "OWNER_CHANGED"`. La API también
+  compara las versiones actuales de propiedad aunque el animal haya
+  regresado a la misma cuenta. Para solicitar otra vez, iniciar una
+  intención con una clave nueva.
+- A los 30 días, la lectura ya devuelve `EXPIRED` y la decisión devuelve
+  409. El ejecutor del backend guarda el vencimiento en lotes y libera
+  el vínculo para otra solicitud. La solicitud vencida sigue consultable.
+- La aceptación verifica en una transacción ambos dueños y la reserva de
+  transferencia, crea el vínculo con la misma validación de ciclos que
+  el alta directa y registra el resultado. La colección
+  `animal_genealogy_requests` y sus índices se preparan al arrancar.
+  La campanita y el push corresponden al siguiente bloque.
+
 ## Canales de notificación y navegación
 
 Reglas de `Notificaciones.docx`, salvo donde se indica una propuesta. La
@@ -220,7 +259,7 @@ plano se guarde después.
 | --- | --- |
 | Vínculo confirmado entre animales registrados | Sigue asociado a los IDs estables de ambos animales. El nuevo dueño ve el árbol vigente y el parentesco aprobado queda visible desde ambos lados. |
 | Pariente manual del animal transferido | El registro y su foto acompañan la genealogía del animal al nuevo dueño. Solo se transfieren datos del pariente, sin información privada de la cuenta anterior. |
-| Solicitud pendiente y cambia uno de los dueños | Propuesta: cerrar por cambio de propietario. El nuevo dueño puede iniciar otra. El tutor anterior pierde la facultad de responder. |
+| Solicitud pendiente y cambia uno de los dueños | Cierra por cambio de propietario. El nuevo dueño puede iniciar otra. |
 | Transferencia pendiente, rechazada o vencida | Mientras no cambie la propiedad, se conserva la solicitud de parentesco y su plazo. Durante una reserva de aceptación se respetan los bloqueos de escritura y se vuelve a consultar el estado. |
 | Dueño anterior | Accede desde su ficha histórica a una copia de solo lectura del árbol tal como era al transferir ese animal. La copia permanece fija aunque después agreguen parientes, editen datos o cambien fotos. |
 
@@ -284,7 +323,7 @@ consultar la ficha activa de otro tutor.
 
 - Hermandad explícita sin copiar progenitores. Confirmar también si se pueden
   retirar vínculos ya confirmados y qué consentimiento se pide para hacerlo.
-- Cierre propuesto de las solicitudes pendientes al cambiar el propietario
-  y tratamiento del aviso asociado.
+- Tratamiento del aviso asociado a solicitudes cerradas por cambio de
+  propietario.
 - Confirmar los campos visibles del tutor, la obligatoriedad de los datos
   manuales y las restricciones de parentesco por especie o edad.

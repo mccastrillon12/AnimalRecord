@@ -8,21 +8,21 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-11-28. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
-- **Genealogía — búsqueda y vínculos registrados, 2026-11-28.** Base
-  `b06f785` en `feature/animal-genealogy`, coincidente con su referencia
-  remota. La búsqueda exacta por código ofrece una vista mínima autenticada.
-  Dos animales del mismo tutor pueden enlazarse de inmediato, sin avisos.
-  El vínculo canónico se lee desde ambos lados, el backend bloquea ciclos y
-  el cierre `direct-s3` conserva su proyección por período. Las rutas de
-  parientes manuales mantienen su paginación. La colección e índices de los
-  vínculos se preparan al arrancar.
+- **Genealogía — solicitudes entre tutores, 2026-11-28.** Base
+  `a253434` en `feature/animal-genealogy`, coincidente con su referencia
+  remota. Implementadas las rutas para enviar, listar, consultar, decidir y
+  cancelar. La solicitud vence a los 30 días, guarda un vínculo canónico al
+  aceptar y cierra las pendientes por cambio de dueño en el traspaso
+  `direct-s3`. La decisión verifica y actualiza ambos controles de propiedad
+  en la misma transacción. Colección e índices se preparan al arrancar.
   **Validación local.** Compilación y ESLint focalizado correctos. Pasaron
-  219 pruebas de genealogía y aceptación con Mongo y S3 simulados, incluidas
-  cuatro de búsqueda, enlaces, bloqueos y corte histórico por HTTP.
-  **Siguiente.** Implementar solicitudes entre tutores con plazo de 30 días
-  y comprobación de propiedad al decidir, luego campanita y push.
-  Verificar el prefijo de fotos y el traspaso en AWS antes de habilitar.
-  [Contrato de vínculos](./animal-genealogy-strategy.md#animales-registrados-del-mismo-tutor).
+  224 pruebas en nueve suites de genealogía y transferencias con Mongo y S3
+  simulados, incluidas las cinco nuevas sobre solicitudes HTTP.
+  **Siguiente.** Añadir la campanita y después el push al receptor de una
+  solicitud nueva. Los motivos de cierre permiten consultar el estado al
+  abrir un aviso. Verificar el prefijo de fotos y el traspaso en AWS antes
+  de habilitar.
+  [Contrato de solicitudes](./animal-genealogy-strategy.md#solicitudes-entre-tutores).
 - **Base verificada.** `290815e` en `codex/transfer-notifications`, con
   árbol limpio al iniciar el bloque 346.
   El bloque **331** implementa el primer traspaso en el mismo backend con

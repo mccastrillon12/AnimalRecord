@@ -95,42 +95,9 @@ export class MongoRegisteredGenealogy
   }
 
   async saveLink(link: RegisteredGenealogyLink) {
-    const db = this.db();
-    const links = db.collection<RegisteredGenealogyLink>(registeredLinks.name);
     try {
       return await this.connection.transaction(
-        async (session) => {
-          // Disjoint new edges can form a cycle together. Order all graph mutations before reading reachability.
-          const lock = await db
-            .collection<{ _id: string; revision: number }>(registeredLinks.name)
-            .updateOne(
-              { _id: mutationGuard },
-              { $inc: { revision: 1 } },
-              { session },
-            );
-          if (lock.modifiedCount !== 1)
-            throw new ServiceUnavailableException(
-              'Registered genealogy topology is unavailable',
-            );
-
-          const existing = await links.findOne({ _id: link._id }, { session });
-          if (existing) {
-            if (
-              existing.kind !== link.kind ||
-              existing.leftId !== link.leftId ||
-              existing.rightId !== link.rightId ||
-              (link.parentRole !== undefined &&
-                existing.parentRole !== link.parentRole)
-            )
-              throw new ConflictError(
-                'A different relationship already exists for these animals',
-              );
-            return { link: existing, created: false };
-          }
-          if (link.kind === 'PARENT') await this.assertNoCycle(link, session);
-          await links.insertOne(link, { session });
-          return { link, created: true };
-        },
+        (session) => this.saveLinkInTransaction(link, session, this.connection),
         {
           readPreference: 'primary',
           readConcern: { level: 'snapshot' },
@@ -147,6 +114,56 @@ export class MongoRegisteredGenealogy
         'The genealogy link outcome could not be verified; retry the same link',
       );
     }
+  }
+
+  async hasLink(id: string, session: ClientSession) {
+    const existing = await this.db()
+      .collection<RegisteredGenealogyLink>(registeredLinks.name)
+      .findOne({ _id: id }, { session, projection: { _id: 1 } });
+    return !!existing;
+  }
+
+  async saveLinkInTransaction(
+    link: RegisteredGenealogyLink,
+    session: ClientSession,
+    connection: Connection,
+  ) {
+    if (this.connection !== connection || !session.inTransaction())
+      throw new ConflictError(
+        'Registered genealogy requires the application transaction',
+      );
+    const db = this.db();
+    const links = db.collection<RegisteredGenealogyLink>(registeredLinks.name);
+    // Disjoint new edges can form a cycle together. Order all graph mutations before reading reachability.
+    const lock = await db
+      .collection<{ _id: string; revision: number }>(registeredLinks.name)
+      .updateOne(
+        { _id: mutationGuard },
+        { $inc: { revision: 1 } },
+        { session },
+      );
+    if (lock.modifiedCount !== 1)
+      throw new ServiceUnavailableException(
+        'Registered genealogy topology is unavailable',
+      );
+
+    const existing = await links.findOne({ _id: link._id }, { session });
+    if (existing) {
+      if (
+        existing.kind !== link.kind ||
+        existing.leftId !== link.leftId ||
+        existing.rightId !== link.rightId ||
+        (link.parentRole !== undefined &&
+          existing.parentRole !== link.parentRole)
+      )
+        throw new ConflictError(
+          'A different relationship already exists for these animals',
+        );
+      return { link: existing, created: false };
+    }
+    if (link.kind === 'PARENT') await this.assertNoCycle(link, session);
+    await links.insertOne(link, { session });
+    return { link, created: true };
   }
 
   private async assertNoCycle(

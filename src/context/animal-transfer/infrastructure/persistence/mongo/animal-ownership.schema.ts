@@ -78,6 +78,8 @@ export type AnimalOwnershipControlDocument =
 export class AnimalOwnershipControlEntity {
   @Prop()
   transferRequestRevision?: number;
+  @Prop()
+  genealogyRequestRevision?: number;
   @Prop({ unique: true, required: true })
   animalId: string;
 
