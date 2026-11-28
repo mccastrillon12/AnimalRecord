@@ -32,9 +32,8 @@ preparan al arrancar en la conexión Mongo del backend. Cada alta guarda el
 pariente y el vínculo en la misma fila. El ítem nuevo solo se puede unir a
 la raíz o a una referencia existente del mismo árbol.
 
-La primera integración con Flutter queda pendiente de las solicitudes entre
-tutores y del histórico al transferir. La copia del árbol de cada período
-debe quedar integrada antes de habilitar genealogía para los usuarios.
+La primera integración completa con Flutter queda pendiente de los vínculos
+entre animales registrados y las solicitudes entre tutores.
 
 ## Fotos de parientes manuales
 
@@ -70,10 +69,38 @@ de lectura autenticada al prefijo
 `users/*/animals/*/genealogy/*` según el aislamiento ya usado por
 transferencias. El bucket debe emitir identificadores de versión y la
 identidad que ya usa el backend debe poder cargar y leer dichas versiones.
-La copia al prefijo del nuevo dueño y la lectura de la foto histórica siguen
-pendientes. La ruta de foto activa firma exclusivamente el prefijo de su
-propietario vigente una vez preparada la foto.
+La ruta de foto activa firma exclusivamente el prefijo de su propietario vigente.
 [Aislamiento de objetos de transferencia](./application-map.md#aislamiento-y-eventos-de-s3).
+
+## Histórico publicado con la transferencia
+
+En el modo `direct-s3`, cada animal aceptado genera un corte de sus parientes
+manuales mientras está reservado. El backend lee la versión exacta de cada
+foto, verifica sus bytes y prepara dos destinos protegidos. El anterior queda
+bajo `ownership-archives/{archiveId}/genealogy/` y el activo bajo
+`genealogy/` del nuevo dueño. Ambos aprovechan el bucket, titular y retención
+de la transferencia. Las claves deterministas y el PUT condicional permiten
+conciliar un reintento sin reemplazar fotos guardadas. Las copias se realizan
+antes de abrir la transacción final.
+
+La transacción vuelve a comparar el árbol, publica la copia y actualiza las
+versiones activas al confirmar el cambio de dueño. Una copia pendiente de
+validar deja el traspaso en proceso. Los parientes sin foto se incluyen y
+el árbol vacío también guarda un corte. La colección
+`animal_genealogy_history` se prepara con su índice al arrancar en la
+conexión de la aplicación. Solo el dueño del período cerrado puede consultar
+su copia.
+
+- `GET /animal-ownership-history/{periodId}/genealogy` admite `limit` y
+  `cursor`. Devuelve `{ animalId, periodId, capturedAt, readOnly, items, nextCursor? }`.
+  Flutter puede usar el `ownershipHistory.periodId` de la tarjeta histórica.
+- `GET /animal-ownership-history/{periodId}/genealogy/manual-relatives/{relativeId}/photo/download-url`
+  devuelve el enlace temporal de la versión archivada. Un período ajeno o
+  anterior a esta captura devuelve 404. Las transferencias previas a este
+  cambio conservan sus expedientes existentes.
+- La captura actual cubre parientes manuales. Cuando se implementen los
+  parentescos entre fichas registradas, sus proyecciones también deberán
+  incorporarse al corte.
 
 ## Flujo de parentesco
 

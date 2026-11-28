@@ -37,7 +37,10 @@ interface DirectTransferStore {
     plan: DirectCopyPlan,
     receipt?: DirectCopyReceipt,
   ): Promise<{ record: DirectCopyRecord; authorized: boolean }>;
-  commitDirectOwnership(input: DirectManifest): Promise<unknown>;
+  commitDirectOwnership(
+    input: DirectManifest,
+    archive: OwnershipArchive,
+  ): Promise<unknown>;
 }
 
 export interface DirectTransferStorage {
@@ -131,6 +134,6 @@ export class DirectTransferItemProgress implements TransferAcceptanceProgress {
         );
       }
     }
-    await this.store.commitDirectOwnership(input);
+    await this.store.commitDirectOwnership(input, archive);
   }
 }

@@ -26,7 +26,9 @@ function assertCalendarDate(date?: string): void {
   }
 }
 
-function visible(relative: ManualRelativeRecord): ManualRelative {
+export function manualRelativeView(
+  relative: ManualRelativeRecord,
+): ManualRelative {
   const {
     _id,
     anchorId,
@@ -75,7 +77,7 @@ export class AnimalGenealogy {
     const page = rows.slice(0, limit);
     return {
       animalId,
-      items: page.map(visible),
+      items: page.map(manualRelativeView),
       ...(rows.length > limit && { nextCursor: page[page.length - 1]._id }),
     };
   }
@@ -157,6 +159,6 @@ export class AnimalGenealogy {
       throw new ConflictError(
         'Idempotency-Key is already used for a different manual relative',
       );
-    return { relative: visible(record), created };
+    return { relative: manualRelativeView(record), created };
   }
 }

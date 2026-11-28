@@ -14,6 +14,12 @@ export type ManualRelativePhoto = {
   size: number;
 };
 
+export type ManualPhotoCopyTarget = {
+  bucket: string;
+  expectedBucketOwner: string;
+  retainUntil: string;
+};
+
 export function manualPhotoKey(
   ownerId: string,
   animalId: string,
@@ -21,6 +27,16 @@ export function manualPhotoKey(
   revision: string,
 ): string {
   return `users/${ownerId}/animals/${animalId}/genealogy/${relativeId}/photos/${revision}`;
+}
+
+export function historicalManualPhotoKey(
+  ownerId: string,
+  animalId: string,
+  archiveId: string,
+  relativeId: string,
+  revision: string,
+): string {
+  return `users/${ownerId}/animals/${animalId}/ownership-archives/${archiveId}/genealogy/${relativeId}/photos/${revision}`;
 }
 
 export interface ManualPhotoStorage {
@@ -36,4 +52,10 @@ export interface ManualPhotoStorage {
     key: string,
     versionId: string,
   ): Promise<{ downloadUrl: string; expiresIn: number }>;
+  copyForTransfer(
+    sourceKey: string,
+    photo: ManualRelativePhoto,
+    destinations: readonly string[],
+    target: ManualPhotoCopyTarget,
+  ): Promise<string[]>;
 }

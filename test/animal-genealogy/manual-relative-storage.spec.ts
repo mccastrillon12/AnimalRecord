@@ -5,27 +5,40 @@ import { MongoManualRelatives } from '../../src/context/animal-genealogy/infrast
 describe('Manual genealogy startup preparation', () => {
   function fixture(existing: boolean) {
     const name = 'animal_genealogy_manual_relatives';
-    let created = existing;
-    let indexed = existing;
+    const history = 'animal_genealogy_history';
+    const created = new Set(existing ? [name, history] : []);
+    const indexes = new Map<string, object>(
+      existing
+        ? [
+            [name, { animalId: 1, _id: 1 }],
+            [history, { periodId: 1, kind: 1, _id: 1 }],
+          ]
+        : [],
+    );
     const listCollections = jest.fn(() => ({
       toArray: () =>
-        Promise.resolve(created ? [{ name, type: 'collection' }] : []),
+        Promise.resolve(
+          [...created].map((name) => ({ name, type: 'collection' })),
+        ),
     }));
-    const createCollection = jest.fn(() => {
-      created = true;
+    const createCollection = jest.fn((name: string) => {
+      created.add(name);
       return Promise.resolve();
     });
-    const createIndex = jest.fn(() => {
-      indexed = true;
-      return Promise.resolve();
-    });
+    const createIndex = jest.fn();
     const findOne = jest.fn().mockResolvedValue(null);
-    const collection = jest.fn(() => ({
+    const collection = jest.fn((name: string) => ({
       listIndexes: () => ({
         toArray: () =>
-          Promise.resolve(indexed ? [{ key: { animalId: 1, _id: 1 } }] : []),
+          Promise.resolve(
+            indexes.has(name) ? [{ key: indexes.get(name) }] : [],
+          ),
       }),
-      createIndex,
+      createIndex: (key: object, options: object) => {
+        indexes.set(name, key);
+        createIndex(key, options);
+        return Promise.resolve();
+      },
       findOne,
     }));
     const db = { listCollections, createCollection, collection };
@@ -33,6 +46,7 @@ describe('Manual genealogy startup preparation', () => {
     return {
       adapter,
       name,
+      history,
       createCollection,
       createIndex,
       collection,
@@ -44,9 +58,13 @@ describe('Manual genealogy startup preparation', () => {
     const f = fixture(false);
     await f.adapter.onModuleInit();
     await f.adapter.onModuleInit();
-    expect(f.createCollection).toHaveBeenCalledTimes(1);
+    expect(f.createCollection).toHaveBeenCalledTimes(2);
     expect(f.createCollection).toHaveBeenCalledWith(f.name, expect.any(Object));
-    expect(f.createIndex).toHaveBeenCalledTimes(1);
+    expect(f.createCollection).toHaveBeenCalledWith(
+      f.history,
+      expect.any(Object),
+    );
+    expect(f.createIndex).toHaveBeenCalledTimes(2);
     expect(f.createIndex).toHaveBeenCalledWith(
       { animalId: 1, _id: 1 },
       expect.objectContaining({ collation: { locale: 'simple' } }),

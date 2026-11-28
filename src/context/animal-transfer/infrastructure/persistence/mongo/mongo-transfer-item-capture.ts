@@ -6112,6 +6112,12 @@ export class MongoTransferItemCapture
     urls: ArchiveProjectionUrls,
     source: MongoOwnershipArchiveSource,
     models: OwnershipCommitModels,
+    applyGenealogy?: (
+      definition: ArchiveDefinition,
+      effectiveAt: string,
+      session: ClientSession,
+      connection: Connection,
+    ) => Promise<void>,
   ) {
     return this.withPublishedHistorySnapshot(async (session) => {
       this.assertOwnershipCommitModels(models);
@@ -6188,12 +6194,19 @@ export class MongoTransferItemCapture
             version,
           ),
         (outcome) => ({ 'directTransfer.hash': outcome.consumptionHash }),
-        () =>
-          source.applyItemOwnershipResourceChanges(
+        async () => {
+          await source.applyItemOwnershipResourceChanges(
             definition,
             resourceChanges,
             session,
-          ),
+          );
+          await applyGenealogy?.(
+            definition,
+            effectiveAt,
+            session,
+            this.requests.db,
+          );
+        },
       );
     });
   }
