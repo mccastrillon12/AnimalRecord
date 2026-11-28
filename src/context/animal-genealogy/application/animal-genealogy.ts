@@ -1,0 +1,160 @@
+import { createHash } from 'node:crypto';
+import { Inject, Injectable } from '@nestjs/common';
+import { validate as isUuid, v5 as uuidFromKey } from 'uuid';
+import { AnimalAccessPolicy } from '../../animal/application/animal-access-policy';
+import { AnimalWriteCoordinator } from '../../animal-transfer/application/animal-write-coordinator';
+import { ConflictError } from '../../shared/domain/errors/ConflictError';
+import { InvalidArgumentError } from '../../shared/domain/errors/InvalidArgumentError';
+import { ResourceNotFoundError } from '../../shared/domain/errors/ResourceNotFoundError';
+import {
+  type AddManualRelative,
+  MANUAL_RELATIVE_STORE,
+  type ManualRelative,
+  type ManualRelativeRecord,
+  type ManualRelativeStore,
+} from '../domain/manual-relative';
+
+function assertCalendarDate(date?: string): void {
+  if (date === undefined) return;
+  const time = Date.parse(date);
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+    !Number.isFinite(time) ||
+    new Date(time).toISOString().slice(0, 10) !== date
+  ) {
+    throw new InvalidArgumentError('Dates must be valid YYYY-MM-DD values');
+  }
+}
+
+function visible(relative: ManualRelativeRecord): ManualRelative {
+  const {
+    _id,
+    anchorId,
+    relationship,
+    name,
+    sex,
+    birthDate,
+    isAlive,
+    deathDate,
+    createdAt,
+  } = relative;
+  return {
+    id: _id,
+    anchorId,
+    relationship,
+    name,
+    sex,
+    birthDate,
+    isAlive,
+    deathDate,
+    createdAt,
+  };
+}
+
+@Injectable()
+export class AnimalGenealogy {
+  constructor(
+    private readonly access: AnimalAccessPolicy,
+    private readonly writes: AnimalWriteCoordinator,
+    @Inject(MANUAL_RELATIVE_STORE)
+    private readonly relatives: ManualRelativeStore,
+  ) {}
+
+  async list(
+    actorId: string,
+    animalId: string,
+    limit: number,
+    cursor?: string,
+  ) {
+    await this.access.findOwnedAnimal(animalId, actorId);
+    const rows = await this.relatives.list(animalId, limit + 1, cursor);
+    // A transfer may finish between the authorization and the tree read.
+    await this.access.findOwnedAnimal(animalId, actorId);
+    const page = rows.slice(0, limit);
+    return {
+      animalId,
+      items: page.map(visible),
+      ...(rows.length > limit && { nextCursor: page[page.length - 1]._id }),
+    };
+  }
+
+  async addManual(
+    actorId: string,
+    animalId: string,
+    key: string,
+    input: AddManualRelative,
+  ) {
+    if (!isUuid(key))
+      throw new InvalidArgumentError('Idempotency-Key must be a UUID');
+    const name = input.name.trim();
+    if (!name)
+      throw new InvalidArgumentError('A manual relative must have a name');
+    const { relationship, sex, birthDate, deathDate } = input;
+    const anchorId = input.anchorId ?? animalId;
+    const isAlive = input.isAlive ?? true;
+    assertCalendarDate(birthDate);
+    assertCalendarDate(deathDate);
+    if (isAlive && deathDate)
+      throw new InvalidArgumentError(
+        'A living relative cannot have a death date',
+      );
+    if (birthDate && deathDate && deathDate < birthDate)
+      throw new InvalidArgumentError('Death date cannot precede birth date');
+
+    const fields = {
+      anchorId,
+      relationship,
+      name,
+      sex,
+      birthDate,
+      isAlive,
+      deathDate,
+    };
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify(fields))
+      .digest('hex');
+    const id = uuidFromKey(
+      `https://animalrecord.app/genealogy/manual/${animalId}/${actorId}/${key.toLowerCase()}`,
+      uuidFromKey.URL,
+    );
+
+    return this.writes.run(
+      [animalId],
+      actorId,
+      async () => {
+        const previous = await this.relatives.find(animalId, id);
+        if (previous) return this.result(previous, fingerprint, false);
+
+        if (
+          anchorId !== animalId &&
+          !(await this.relatives.find(animalId, anchorId))
+        )
+          throw new ResourceNotFoundError(
+            'Genealogy anchor was not found in this tree',
+          );
+
+        const { record, created } = await this.relatives.save({
+          ...fields,
+          _id: id,
+          animalId,
+          fingerprint,
+          createdAt: new Date().toISOString(),
+        });
+        return this.result(record, fingerprint, created);
+      },
+      { kind: 'GENEALOGY_MANUAL_CREATE' },
+    );
+  }
+
+  private result(
+    record: ManualRelativeRecord,
+    fingerprint: string,
+    created: boolean,
+  ) {
+    if (record.fingerprint !== fingerprint)
+      throw new ConflictError(
+        'Idempotency-Key is already used for a different manual relative',
+      );
+    return { relative: visible(record), created };
+  }
+}

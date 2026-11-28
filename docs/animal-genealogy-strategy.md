@@ -1,0 +1,194 @@
+# Estrategia de genealogía animal
+
+Plan del 28 de noviembre de 2026, revisado sobre `fa751c3`. El plan inicial ya
+preveía una referencia tipada por recurso en la campanita y el uso del mismo
+backend para las fechas. El código actual sirve avisos y push de transferencias
+con un modelo ligado a `transferId`. La genealogía se plantea como un módulo
+propio. Las reglas identificadas como propuestas siguen abiertas.
+[Plan inicial](./animal-transfer-strategy.md#extensión-común-y-revisión-de-fechas--propuesta-del-2026-11-25).
+
+## Primer bloque de backend
+
+El árbol activo se consulta con `GET /animals/{animalId}/genealogy`. Requiere la
+sesión del dueño actual y devuelve `{ animalId, items, nextCursor? }`. El límite
+por página es de 1 a 50 y por defecto es 20. Un árbol nuevo devuelve `items: []`.
+La raíz se identifica con `animalId`. Los parientes manuales aparecen como
+ítems y su `anchorId` puede apuntar a la raíz o a un ítem de otra página.
+
+`POST /animals/{animalId}/genealogy/manual-relatives` agrega de inmediato un
+pariente sin notificar. Recibe `relationship` (`FATHER`, `MOTHER`, `CHILD`,
+`SIBLING`, `PARTNER`) desde la perspectiva del nodo de referencia y `name`
+de hasta 100 caracteres. El nuevo ítem es el familiar indicado de ese nodo.
+`anchorId` se puede omitir para vincularlo a la raíz. Se admiten `sex`
+(`MALE`, `FEMALE`), `birthDate`, `isAlive` (por defecto `true`) y
+`deathDate`. Las fechas son civiles `YYYY-MM-DD` y el fallecimiento
+requiere `isAlive: false`. El alta usa `Idempotency-Key` UUID y devuelve
+201. Repetir la misma intención devuelve el mismo ítem con 200. Reusar la
+clave con otro contenido devuelve 409. Una referencia fuera del árbol
+devuelve 404 y una reserva de transferencia impide el alta.
+
+La colección `animal_genealogy_manual_relatives` y su índice de página se
+preparan al arrancar en la conexión Mongo del backend. Cada alta guarda el
+pariente y el vínculo en la misma fila. El ítem nuevo solo se puede unir a
+la raíz o a una referencia existente del mismo árbol.
+
+La primera integración con Flutter queda pendiente del soporte de fotos,
+las solicitudes entre tutores y el histórico al transferir. La copia del
+árbol de cada período debe quedar integrada antes de habilitar genealogía
+para los usuarios.
+
+## Flujo de parentesco
+
+1. Desde la ficha de un animal propio, el tutor elige el parentesco y cómo
+   agregarlo. En el formulario, indicar siempre la perspectiva. Por ejemplo,
+   «Berlín es progenitor de Thor» aparece como «Thor es cría de Berlín» para
+   quien abre el árbol desde Berlín.
+2. **Buscar por ID.** Usar el código AnimalRecord completo, leído como texto. El
+   generador incluye letra de especie (`AR-C…`, `AR-F…`, `AR-B…` o `AR-E…`)
+   y ceros iniciales. El ejemplo numérico del prototipo es ilustrativo. Buscar
+   por coincidencia exacta y devolver una vista previa autorizada con código,
+   nombre y foto si corresponde. La maqueta muestra nombre y contacto
+   enmascarado del propietario. La propuesta inicial prescinde del contacto y
+   deja el nombre del tutor sujeto a confirmación de producto.
+3. **Solicitar a otro tutor.** El servidor verifica quién puede actuar sobre el
+   animal de origen e identifica al dueño vigente del animal encontrado. El
+   emisor ve «Confirmación pendiente» y puede cancelar mientras esté pendiente.
+   El receptor consulta el detalle y acepta o rechaza. Al aceptar, se crea un
+   único vínculo visible desde ambos animales con su dirección correcta. Al
+   rechazar o cancelar, la solicitud conserva su estado y el vínculo pendiente
+   sale del árbol.
+4. **Agregar detalles.** Crear un registro manual y su vínculo en una sola
+   operación, con efecto inmediato y sin avisos. El formulario muestra nombre,
+   foto, fecha de nacimiento, sexo, si vive y, cuando aplica, fecha de
+   fallecimiento. Propuesta inicial: nombre obligatorio y foto y fechas
+   opcionales. Guardar fechas de calendario y validar coherencia si se conocen.
+   Usar un ID local al árbol y el almacenamiento existente para las fotos.
+   Permitir extender el árbol desde sus referencias manuales dentro de ese
+   mismo ámbito. Cualquier vinculación posterior a un animal registrado usa el
+   flujo de consentimiento que corresponda.
+
+### Relaciones y validaciones
+
+- **Padre, madre y cría.** Una relación dirigida de progenitor a cría, con rol
+  de padre o madre cuando se conoce. La vista inversa sale del mismo vínculo.
+  El límite propuesto es de dos progenitores biológicos por cría. El diseño
+  puede presentar «Progenitor 1» y «Progenitor 2» donde el rol aún es desconocido.
+- **Hermano y pareja.** Relaciones recíprocas. La solicitud de hermano descrita
+  en el prototipo se traduce en un vínculo de hermandad. La propuesta es
+  mantenerla explícita sin adjudicar los progenitores de un animal al otro.
+  Una pareja tampoco establece parentesco con las crías del otro animal.
+- Rechazar vínculos consigo mismo, duplicados directos o inversos y ciclos de
+  ascendencia. Revalidar los límites y las versiones al aceptar. La verificación
+  de ciclos requiere coordinación transaccional de cambios de topología,
+  incluso al confirmar solicitudes concurrentes entre parejas de nodos
+  distintas. Confirmar reglas de especie y edad antes de convertirlas en
+  bloqueos. Permitir datos de fecha desconocida cuando no se puedan verificar.
+- Entre dos animales del mismo tutor, crear el vínculo de inmediato y sin
+  avisos. Para animales de cuentas distintas, la
+  creación y decisión validan parentesco y permisos en el backend. La vista
+  previa y el nodo de otro tutor muestran solo los datos autorizados para la
+  genealogía. La lectura puede extenderse por páginas o por ramas del árbol,
+  con límites explícitos, aplicando el mismo control a cada referencia.
+
+## Canales de notificación y navegación
+
+Reglas de `Notificaciones.docx`, salvo donde se indica una propuesta. La
+campanita conserva los avisos después de leerlos, del más reciente al más
+antiguo, y mantiene las acciones de leído existentes. Leer un aviso y tomar
+una decisión son operaciones separadas.
+
+| Evento | Quién recibe | Campanita | Push | Acción o destino |
+| --- | --- | --- | --- | --- |
+| Solicitud nueva por otro tutor | Receptor | Sí | Sí | Abrir la decisión vigente. Al confirmar va a la genealogía del animal. Al rechazar conserva la vista. |
+| El otro tutor aceptó | Solicitante | Sí | — | El aviso abre la genealogía del animal del solicitante. |
+| El otro tutor rechazó | Solicitante | Sí | — | Informativo. |
+| Confirmación de la propia respuesta | Receptor | Sí | — | Informativo, tanto para aceptación como para rechazo. |
+| Solicitud vencida | Solicitante | Sí | — | Informar que venció sin respuesta y que los animales quedaron sin enlazar. |
+| El receptor abre el aviso original vencido | Receptor | Aviso existente | — | Mostrar «El tiempo para enlazar los animales expiró» y ocultar las acciones. |
+| Alta manual | — | — | — | El vínculo aparece al guardar. |
+| Enlace entre animales del mismo tutor | — | — | — | El vínculo aparece confirmado al guardar. |
+
+Cada solicitud de genealogía tiene inicialmente **30 días para responder**.
+El servidor guarda su vencimiento al crearla, de modo que un cambio futuro
+del plazo puede aplicarse a solicitudes nuevas. La recomendación del Word
+de mostrar los avisos durante 60 días corresponde a la bandeja. Las
+transferencias conservan su plazo de decisión de 60 días. La
+cancelación por el emisor aparece en el diseño. Se propone que el aviso
+original abra el estado vigente, sin generar otro aviso hasta acordarlo
+con producto. La regla de vencimiento aplica a pendientes y
+debe bloquear decisiones a partir de `expiresAt`, aunque el cierre en segundo
+plano se guarde después.
+
+## Qué pasa cuando se transfiere un animal
+
+| Situación | Comportamiento |
+| --- | --- |
+| Vínculo confirmado entre animales registrados | Sigue asociado a los IDs estables de ambos animales. El nuevo dueño ve el árbol vigente y el parentesco aprobado queda visible desde ambos lados. |
+| Pariente manual del animal transferido | El registro y su foto acompañan la genealogía del animal al nuevo dueño. Solo se transfieren datos del pariente, sin información privada de la cuenta anterior. |
+| Solicitud pendiente y cambia uno de los dueños | Propuesta: cerrar por cambio de propietario. El nuevo dueño puede iniciar otra. El tutor anterior pierde la facultad de responder. |
+| Transferencia pendiente, rechazada o vencida | Mientras no cambie la propiedad, se conserva la solicitud de parentesco y su plazo. Durante una reserva de aceptación se respetan los bloqueos de escritura y se vuelve a consultar el estado. |
+| Dueño anterior | Accede desde su ficha histórica a una copia de solo lectura del árbol tal como era al transferir ese animal. La copia permanece fija aunque después agreguen parientes, editen datos o cambien fotos. |
+
+Vincular la copia al período de propiedad que se cierra para **cada animal**
+y usar el corte de captura de su transferencia aceptada bajo la reserva.
+Guardar los vínculos confirmados y los datos visibles autorizados en el árbol
+para ese tutor en el corte. Las relaciones y las fotos del histórico deben
+resolverse desde la copia y desde versiones preservadas del archivo. Así, si
+B amplía el árbol después de recibir al animal de A y luego lo transfiere a
+C, A conserva su corte, B recibe su propia copia y C administra el árbol
+vigente. Un retorno posterior a A le devuelve el acceso al árbol activo como
+dueño actual y conserva su copia anterior asociada a su primer período.
+
+Guardar los dueños y las versiones de propiedad de ambos animales al crear la
+solicitud. Al aceptar o enviar el push, revalidar esas versiones y el estado
+actual. Coordinar las escrituras con el control de propiedad y la reserva de
+transferencia, de modo que el resultado se produzca antes del cambio de dueño o
+se rechace por versión obsoleta. El coordinador actual autoriza un único actor
+propietario para todas las escrituras en una operación. Reutilizar sus
+invariantes y acordar cómo aplicar el control entre dos tutores sin otorgar
+permisos generales sobre la ficha del otro. Una solicitud genealógica
+pendiente nunca reserva el animal para transferencias.
+
+Un vínculo confirmado y un cambio de dueño son eventos independientes. La
+transferencia sigue trabajando con la misma identidad del animal y con las
+reglas actuales de captura, escritura e histórico. Para fotos manuales,
+resolver el acceso del árbol activo con la propiedad vigente y el de la
+copia con los permisos del período archivado. Diseñar la preparación de
+versiones antes de habilitar genealogía y verificar si puede reutilizar el
+flujo de copia existente. Abrir el histórico no concede permisos para
+consultar la ficha activa de otro tutor.
+
+## Entregas del backend
+
+1. **Árbol y registro manual.** Módulo hexagonal con casos de uso, puertos,
+   persistencia, proyección autorizada y validaciones. Guardar relaciones
+   aparte del animal y del historial de nombres. Preparar de forma aditiva las
+   colecciones e índices requeridos al iniciar el backend con la conexión Mongo
+   existente, independientemente del estado de push. Cubrir árbol vacío,
+   extensión manual, fechas, permisos, recíprocos y ciclos.
+2. **Solicitudes y campanita.** Agregar la búsqueda exacta de código y los casos
+   de enviar, consultar, aceptar, rechazar, cancelar y vencer. Usar
+   idempotencia, control de versión, plazo en UTC, índices y procesamiento
+   acotado en el mismo backend. Coordinar las escrituras con las versiones
+   de propiedad antes de habilitar decisiones. Guardar decisión, vínculo y
+   avisos juntos cuando corresponda. Añadir una referencia tipada a la
+   solicitud en el modelo común y conservar los avisos y payloads de
+   transferencia.
+3. **Push e integración con transferencias.** Extender el proveedor FCM
+   existente con un tipo explícito para la solicitud recibida y una
+   comprobación de vigencia y destinatario. Abrir el detalle con la sesión
+   actual antes de habilitar acciones. Validar cambio de cualquiera de los
+   dueños antes de responder y aceptación simultánea. Verificar A → B → C y
+   retorno a A, incluida la preservación de altas, ediciones, retiros y fotos
+   del árbol en cada corte. Habilitar genealogía con la copia histórica
+   integrada. Entregar el contrato a Flutter al cerrar la API y probar la
+   campanita y el push con el equipo móvil.
+
+## Decisiones para confirmar
+
+- Hermandad explícita sin copiar progenitores. Confirmar también si se pueden
+  retirar vínculos ya confirmados y qué consentimiento se pide para hacerlo.
+- Cierre propuesto de las solicitudes pendientes al cambiar el propietario
+  y tratamiento del aviso asociado.
+- Confirmar los campos visibles del tutor, la obligatoriedad de los datos
+  manuales y las restricciones de parentesco por especie o edad.

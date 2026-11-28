@@ -5,9 +5,23 @@ Una tarea propuesta no representa funcionalidad implementada.
 
 ## Punto de reanudación actual
 
-Actualizado 2026-11-26. Consultar el detalle técnico enlazado para decisiones o
+Actualizado 2026-11-28. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Genealogía — árbol y alta manual, 2026-11-28.** Rama local
+  `feature/animal-genealogy` desde `fa751c3`. Implementadas la consulta
+  paginada y el alta idempotente de familiares manuales, con acceso del dueño,
+  bloqueo durante la reserva de transferencia y preparación al arranque en
+  la conexión Mongo existente. Las rutas de genealogía son aditivas.
+  **Validación local.** Compilación y ESLint focalizado correctos. Pasaron
+  3877 pruebas en 140 suites de genealogía y transferencias, incluidas
+  11 nuevas de HTTP, permisos, reintento y preparación simulada.
+  **Pendiente.** Preparar fotos para el árbol activo y la copia por período de
+  propiedad, y después integrar búsqueda, solicitudes, campanita y push.
+  Los 30 días, el alta inmediata sin avisos entre animales del mismo tutor
+  y el histórico al corte son reglas aprobadas para los siguientes bloques.
+  Sin acceso a Mongo real ni despliegue.
+  [Estrategia y rutas](./animal-genealogy-strategy.md#primer-bloque-de-backend).
 - **Base verificada.** `290815e` en `codex/transfer-notifications`, con
   árbol limpio al iniciar el bloque 346.
   El bloque **331** implementa el primer traspaso en el mismo backend con
