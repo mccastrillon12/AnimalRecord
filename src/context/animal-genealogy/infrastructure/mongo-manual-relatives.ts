@@ -9,6 +9,10 @@ import { type Connection, mongo } from 'mongoose';
 import { prepareTransferFlowStorage } from '../../animal-transfer/infrastructure/persistence/mongo/prepare-transfer-flow-storage';
 import { type FlowCollection } from '../../animal-transfer/domain/transfer-flow-mongo-requirements';
 import {
+  NO_MANUAL_PHOTO,
+  type ManualRelativePhoto,
+} from '../domain/manual-relative-photo';
+import {
   type ManualRelativeRecord,
   type ManualRelativeStore,
 } from '../domain/manual-relative';
@@ -87,6 +91,32 @@ export class MongoManualRelatives implements ManualRelativeStore, OnModuleInit {
         'Manual relative outcome could not be confirmed; retry with the same Idempotency-Key',
       );
     return { record, created };
+  }
+
+  async replacePhoto(
+    animalId: string,
+    id: string,
+    expectedRevision: string,
+    photo: ManualRelativePhoto,
+  ): Promise<boolean> {
+    try {
+      const result = await this.collection().updateOne(
+        {
+          animalId,
+          _id: id,
+          ...(expectedRevision === NO_MANUAL_PHOTO
+            ? { photo: { $exists: false } }
+            : { 'photo.revision': expectedRevision }),
+        },
+        { $set: { photo } },
+        { writeConcern: { w: 'majority' }, collation: { locale: 'simple' } },
+      );
+      return result.modifiedCount === 1;
+    } catch {
+      throw new ServiceUnavailableException(
+        'Photo update could not be confirmed; retry with the same Idempotency-Key',
+      );
+    }
   }
 
   private collection() {

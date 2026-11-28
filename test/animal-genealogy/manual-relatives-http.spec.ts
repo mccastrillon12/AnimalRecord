@@ -8,10 +8,17 @@ import { Test } from '@nestjs/testing';
 import type { Server } from 'node:http';
 import * as request from 'supertest';
 import { AnimalGenealogyController } from '../../src/app/animal-genealogy/animal-genealogy.controller';
+import { ManualRelativePhotoController } from '../../src/app/animal-genealogy/manual-relative-photo.controller';
 import { JwtAuthGuard } from '../../src/app/auth/jwt-auth.guard';
 import { HttpExceptionFilter } from '../../src/app/shared/filters/http-exception.filter';
 import { AnimalAccessPolicy } from '../../src/context/animal/application/animal-access-policy';
 import { AnimalGenealogy } from '../../src/context/animal-genealogy/application/animal-genealogy';
+import { ManualRelativePhotos } from '../../src/context/animal-genealogy/application/manual-relative-photos';
+import {
+  MANUAL_PHOTO_STORAGE,
+  MANUAL_PHOTO_MAX_BYTES,
+  type ManualPhotoStorage,
+} from '../../src/context/animal-genealogy/domain/manual-relative-photo';
 import {
   MANUAL_RELATIVE_STORE,
   type ManualRelative,
@@ -20,6 +27,7 @@ import {
 } from '../../src/context/animal-genealogy/domain/manual-relative';
 import { AnimalWriteCoordinator } from '../../src/context/animal-transfer/application/animal-write-coordinator';
 import { ConflictError } from '../../src/context/shared/domain/errors/ConflictError';
+import { ExternalServiceError } from '../../src/context/shared/domain/errors/ExternalServiceError';
 import { ForbiddenError } from '../../src/context/shared/domain/errors/ForbiddenError';
 
 const animal = '740b6db8-bcb1-4534-8fdb-89f924ed16bd';
@@ -27,6 +35,8 @@ const otherAnimal = '5cf7bd4a-7a15-40ff-8e0e-4b5379ce0863';
 const url = (id = animal) => `/animals/${id}/genealogy`;
 const key = (i: number) =>
   `0aee1259-d265-4752-bc46-${String(i).padStart(12, '0')}`;
+const photoUrl = (id: string) => `${url()}/manual-relatives/${id}/photo`;
+const jpeg = Buffer.from('ffd8ffe000104a46494600010100000100010000ffd9', 'hex');
 
 describe('Manual genealogy HTTP and ownership', () => {
   let app: INestApplication<Server>;
@@ -34,6 +44,10 @@ describe('Manual genealogy HTTP and ownership', () => {
   let transferReserved: boolean;
   let rows: Map<string, ManualRelativeRecord>;
   let store: ManualRelativeStore;
+  let storage: {
+    write: jest.MockedFunction<ManualPhotoStorage['write']>;
+    download: jest.MockedFunction<ManualPhotoStorage['download']>;
+  };
 
   beforeEach(async () => {
     owner = 'owner';
@@ -62,12 +76,31 @@ describe('Manual genealogy HTTP and ownership', () => {
         rows.set(row._id, row);
         return Promise.resolve({ record: row, created: true });
       },
+      replacePhoto(animalId, id, expected, photo) {
+        const row = rows.get(id);
+        if (
+          row?.animalId !== animalId ||
+          (row.photo?.revision ?? '0') !== expected
+        )
+          return Promise.resolve(false);
+        rows.set(id, { ...row, photo });
+        return Promise.resolve(true);
+      },
+    };
+    storage = {
+      write: jest.fn().mockResolvedValue('s3-version-1'),
+      download: jest.fn().mockResolvedValue({
+        downloadUrl: 'https://example.invalid/signed',
+        expiresIn: 300,
+      }),
     };
     const module = await Test.createTestingModule({
-      controllers: [AnimalGenealogyController],
+      controllers: [AnimalGenealogyController, ManualRelativePhotoController],
       providers: [
         AnimalGenealogy,
+        ManualRelativePhotos,
         { provide: MANUAL_RELATIVE_STORE, useValue: store },
+        { provide: MANUAL_PHOTO_STORAGE, useValue: storage },
         {
           provide: AnimalAccessPolicy,
           useValue: { findOwnedAnimal: assertOwner },
@@ -128,6 +161,23 @@ describe('Manual genealogy HTTP and ownership', () => {
       .post(`${url(id)}/manual-relatives`)
       .set('Authorization', `Bearer ${actor}`)
       .set('Idempotency-Key', key(index));
+
+  const photo = (
+    relativeId: string,
+    index: number,
+    expected = '"0"',
+    actor = 'owner',
+    file = jpeg,
+  ) =>
+    request(app.getHttpServer())
+      .put(photoUrl(relativeId))
+      .set('Authorization', `Bearer ${actor}`)
+      .set('Idempotency-Key', key(index))
+      .set('If-Match', expected)
+      .attach('file', file, {
+        filename: 'photo.jpg',
+        contentType: 'image/jpeg',
+      });
 
   it('starts empty, creates a relative and only replays the same intent', async () => {
     await get().expect(200, { animalId: animal, items: [] });
@@ -209,5 +259,101 @@ describe('Manual genealogy HTTP and ownership', () => {
     await post(1).send({ name: 'Madera', relationship: 'MOTHER' }).expect(403);
     const current = await get('newOwner').expect(200);
     expect(current.body).toMatchObject({ items: [{ name: 'Madera' }] });
+  });
+
+  it('writes and reads a versioned photo, preserving the source reference on replacement', async () => {
+    const created = await post(1)
+      .send({ name: 'Madera', relationship: 'MOTHER' })
+      .expect(201);
+    const relativeId = (created.body as ManualRelative).id;
+    const first = await photo(relativeId, 2).expect(200);
+    const { photoRevision } = first.body as { photoRevision: string };
+    const source = `users/owner/animals/${animal}/genealogy/${relativeId}/photos/${photoRevision}`;
+    expect(storage.write).toHaveBeenCalledWith(
+      source,
+      jpeg,
+      expect.objectContaining({
+        contentType: 'image/jpeg',
+        expectedRevision: '0',
+      }),
+    );
+    await photo(relativeId, 2).expect(200, first.body);
+    await photo(
+      relativeId,
+      2,
+      '"0"',
+      'owner',
+      Buffer.concat([jpeg, Buffer.from('other')]),
+    ).expect(409);
+    expect(storage.write).toHaveBeenCalledTimes(1);
+    const tree = await get().expect(200);
+    expect(tree.body).toMatchObject({
+      items: [{ id: relativeId, photoRevision }],
+    });
+    expect(
+      (tree.body as { items: ManualRelative[] }).items[0],
+    ).not.toHaveProperty('photo');
+    await request(app.getHttpServer())
+      .get(`${photoUrl(relativeId)}/download-url`)
+      .set('Authorization', 'Bearer owner')
+      .expect(200, {
+        downloadUrl: 'https://example.invalid/signed',
+        expiresIn: 300,
+        photoRevision,
+      });
+    expect(storage.download).toHaveBeenCalledWith(source, 's3-version-1');
+
+    storage.write.mockResolvedValueOnce('s3-version-2');
+    await photo(relativeId, 3, `"${photoRevision}"`).expect(200);
+    await photo(relativeId, 2).expect(409);
+    expect(storage.write).toHaveBeenCalledTimes(2);
+    expect(storage.write.mock.calls[1][0]).not.toBe(source);
+    expect(rows.get(relativeId)?.photo?.versionId).toBe('s3-version-2');
+  });
+
+  it('rejects foreign, reserved, false format and oversized uploads before S3', async () => {
+    const created = await post(1)
+      .send({ name: 'Madera', relationship: 'MOTHER' })
+      .expect(201);
+    const relativeId = (created.body as ManualRelative).id;
+    await photo(relativeId, 2, '"0"', 'newOwner').expect(403);
+    await photo(relativeId, 2, '"0"', 'owner', Buffer.from('<html>')).expect(
+      400,
+    );
+    await photo(
+      relativeId,
+      2,
+      '"0"',
+      'owner',
+      Buffer.alloc(MANUAL_PHOTO_MAX_BYTES + 1),
+    ).expect(413);
+    transferReserved = true;
+    await photo(relativeId, 2).expect(409);
+    expect(storage.write).not.toHaveBeenCalled();
+  });
+
+  it('preserves the current photo on S3 failure and denies live downloads by the former owner', async () => {
+    const created = await post(1)
+      .send({ name: 'Madera', relationship: 'MOTHER' })
+      .expect(201);
+    const relativeId = (created.body as ManualRelative).id;
+    const first = await photo(relativeId, 2).expect(200);
+    const { photoRevision } = first.body as { photoRevision: string };
+    storage.write.mockRejectedValueOnce(
+      new ExternalServiceError('Photo verification failed'),
+    );
+    await photo(relativeId, 3, `"${photoRevision}"`).expect(502);
+    expect(rows.get(relativeId)?.photo?.revision).toBe(photoRevision);
+    await photo(relativeId, 3, `"${photoRevision}"`).expect(200);
+    owner = 'newOwner';
+    await request(app.getHttpServer())
+      .get(`${photoUrl(relativeId)}/download-url`)
+      .set('Authorization', 'Bearer owner')
+      .expect(403);
+    await request(app.getHttpServer())
+      .get(`${photoUrl(relativeId)}/download-url`)
+      .set('Authorization', 'Bearer newOwner')
+      .expect(409);
+    expect(storage.download).not.toHaveBeenCalled();
   });
 });

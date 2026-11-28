@@ -37,6 +37,7 @@ function visible(relative: ManualRelativeRecord): ManualRelative {
     isAlive,
     deathDate,
     createdAt,
+    photo,
   } = relative;
   return {
     id: _id,
@@ -48,6 +49,7 @@ function visible(relative: ManualRelativeRecord): ManualRelative {
     isAlive,
     deathDate,
     createdAt,
+    ...(photo && { photoRevision: photo.revision }),
   };
 }
 

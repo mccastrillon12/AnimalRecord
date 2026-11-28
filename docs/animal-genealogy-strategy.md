@@ -32,10 +32,48 @@ preparan al arrancar en la conexión Mongo del backend. Cada alta guarda el
 pariente y el vínculo en la misma fila. El ítem nuevo solo se puede unir a
 la raíz o a una referencia existente del mismo árbol.
 
-La primera integración con Flutter queda pendiente del soporte de fotos,
-las solicitudes entre tutores y el histórico al transferir. La copia del
-árbol de cada período debe quedar integrada antes de habilitar genealogía
-para los usuarios.
+La primera integración con Flutter queda pendiente de las solicitudes entre
+tutores y del histórico al transferir. La copia del árbol de cada período
+debe quedar integrada antes de habilitar genealogía para los usuarios.
+
+## Fotos de parientes manuales
+
+El tutor crea primero el pariente. Si tiene una foto, la envía al backend
+con `PUT /animals/{animalId}/genealogy/manual-relatives/{relativeId}/photo`.
+La petición multipart usa el campo `file` para JPEG, PNG o WebP de hasta
+2 MiB, con formato comprobado por la cabecera del archivo. Requiere sesión
+del dueño, `Idempotency-Key` UUID e `If-Match: "0"` para la primera foto.
+Para reemplazar una existente, usar la revisión entre comillas que devuelve
+el árbol en `items[].photoRevision`. Un **200** devuelve `{ photoRevision }`.
+Tras un fallo de red, **502** o **503**, repetir la misma clave, archivo y
+revisión original. Ante un **409**, volver a consultar el árbol antes de
+decidir si se intenta otro reemplazo. Durante la reserva del animal, el
+backend impide el reemplazo.
+
+Para mostrar la foto, consultar
+`GET /animals/{animalId}/genealogy/manual-relatives/{relativeId}/photo/download-url`
+con la sesión del dueño actual. Devuelve `{ downloadUrl, expiresIn, photoRevision }`,
+con un enlace de 300 segundos a la versión exacta. Los parientes ya guardados
+pueden venir sin `photoRevision`. Usar una imagen genérica en ese caso y
+renovar el enlace si vence. El árbol solo publica el ID de revisión.
+
+El backend usa el bucket S3 actual, en
+`users/{ownerId}/animals/{animalId}/genealogy/{relativeId}/photos/{revision}`.
+El PUT condicional y la verificación del tamaño, checksum y versión preservan
+cada objeto. El cambio se publica en Mongo con comparación de la revisión
+vigente después de verificar S3. Un reemplazo concurrente que pierda esa
+comparación puede dejar una versión sin referencia. La operación conserva
+las fotos anteriores para futuras capturas y conciliación.
+
+Antes de habilitar el flujo en el ambiente compartido, aplicar la política
+de lectura autenticada al prefijo
+`users/*/animals/*/genealogy/*` según el aislamiento ya usado por
+transferencias. El bucket debe emitir identificadores de versión y la
+identidad que ya usa el backend debe poder cargar y leer dichas versiones.
+La copia al prefijo del nuevo dueño y la lectura de la foto histórica siguen
+pendientes. La ruta de foto activa firma exclusivamente el prefijo de su
+propietario vigente una vez preparada la foto.
+[Aislamiento de objetos de transferencia](./application-map.md#aislamiento-y-eventos-de-s3).
 
 ## Flujo de parentesco
 

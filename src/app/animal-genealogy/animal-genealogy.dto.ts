@@ -83,6 +83,7 @@ export class ManualRelativeResponseDto extends OmitType(
   @ApiProperty({ format: 'uuid' }) anchorId: string;
   @ApiProperty() isAlive: boolean;
   @ApiProperty({ format: 'date-time' }) createdAt: string;
+  @ApiPropertyOptional({ format: 'uuid' }) photoRevision?: string;
 }
 
 export class AnimalGenealogyResponseDto {

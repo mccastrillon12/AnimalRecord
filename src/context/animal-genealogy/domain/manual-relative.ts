@@ -1,3 +1,5 @@
+import type { ManualRelativePhoto } from './manual-relative-photo';
+
 export const MANUAL_RELATIONSHIPS = [
   'FATHER',
   'MOTHER',
@@ -30,12 +32,17 @@ export type ManualRelative = {
   isAlive: boolean;
   deathDate?: string;
   createdAt: string;
+  photoRevision?: string;
 };
 
-export type ManualRelativeRecord = Omit<ManualRelative, 'id'> & {
+export type ManualRelativeRecord = Omit<
+  ManualRelative,
+  'id' | 'photoRevision'
+> & {
   _id: string;
   animalId: string;
   fingerprint: string;
+  photo?: ManualRelativePhoto;
 };
 
 export const MANUAL_RELATIVE_STORE = Symbol('ManualRelativeStore');
@@ -50,4 +57,10 @@ export interface ManualRelativeStore {
   save(
     relative: ManualRelativeRecord,
   ): Promise<{ record: ManualRelativeRecord; created: boolean }>;
+  replacePhoto(
+    animalId: string,
+    id: string,
+    expectedRevision: string,
+    photo: ManualRelativePhoto,
+  ): Promise<boolean>;
 }
