@@ -16,6 +16,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { ManualGenealogyHistoryReader } from '../../context/animal-genealogy/application/manual-genealogy-history';
+import { RegisteredGenealogy } from '../../context/animal-genealogy/application/registered-genealogy';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import type { AuthenticatedRequest } from '../shared/authenticated-request';
 import {
@@ -34,7 +35,10 @@ class ManualGenealogyHistoryResponse extends AnimalGenealogyResponseDto {
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth('access-token')
 export class ManualGenealogyHistoryController {
-  constructor(private readonly history: ManualGenealogyHistoryReader) {}
+  constructor(
+    private readonly history: ManualGenealogyHistoryReader,
+    private readonly registered: RegisteredGenealogy,
+  ) {}
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
@@ -49,6 +53,25 @@ export class ManualGenealogyHistoryController {
     @Query() query: AnimalGenealogyPageDto,
   ): Promise<ManualGenealogyHistoryResponse> {
     return this.history.list(req.user.id, periodId, query.limit, query.cursor);
+  }
+
+  @Get('registered-links')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary:
+      'Read registered genealogy links captured in a past ownership period',
+  })
+  listRegistered(
+    @Request() req: AuthenticatedRequest,
+    @Param('periodId', ParseUUIDPipe) periodId: string,
+    @Query() query: AnimalGenealogyPageDto,
+  ) {
+    return this.registered.listHistorical(
+      req.user.id,
+      periodId,
+      query.limit,
+      query.cursor,
+    );
   }
 
   @Get('manual-relatives/:relativeId/photo/download-url')

@@ -8,21 +8,21 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-11-28. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
-- **Genealogía — histórico de parientes manuales, 2026-11-28.** Base
-  `bfa8b6b` en `feature/animal-genealogy`, coincidente con su referencia
-  remota. El traspaso `direct-s3` verifica las copias al histórico y al
-  prefijo del nuevo dueño antes de publicar el corte en la misma transacción
-  que cierra el período. La API histórica entrega solo el corte del titular.
-  Los períodos anteriores a este cambio siguen accesibles por sus rutas
-  existentes. El nuevo almacenamiento se prepara al arrancar.
+- **Genealogía — búsqueda y vínculos registrados, 2026-11-28.** Base
+  `b06f785` en `feature/animal-genealogy`, coincidente con su referencia
+  remota. La búsqueda exacta por código ofrece una vista mínima autenticada.
+  Dos animales del mismo tutor pueden enlazarse de inmediato, sin avisos.
+  El vínculo canónico se lee desde ambos lados, el backend bloquea ciclos y
+  el cierre `direct-s3` conserva su proyección por período. Las rutas de
+  parientes manuales mantienen su paginación. La colección e índices de los
+  vínculos se preparan al arrancar.
   **Validación local.** Compilación y ESLint focalizado correctos. Pasaron
-  215 pruebas en siete suites de genealogía y aceptación de transferencias
-  con Mongo y S3 simulados, incluido A → B → C y el reintento del traspaso.
-  **Siguiente.** Buscar por código AnimalRecord y enlazar las fichas de un
-  mismo tutor. Incorporar estos vínculos al corte antes de habilitarlos.
-  Solicitudes entre tutores, campanita y push pendientes. Verificación del
-  prefijo en AWS y despliegue requieren el ambiente autorizado.
-  [Contrato del histórico](./animal-genealogy-strategy.md#histórico-publicado-con-la-transferencia).
+  219 pruebas de genealogía y aceptación con Mongo y S3 simulados, incluidas
+  cuatro de búsqueda, enlaces, bloqueos y corte histórico por HTTP.
+  **Siguiente.** Implementar solicitudes entre tutores con plazo de 30 días
+  y comprobación de propiedad al decidir, luego campanita y push.
+  Verificar el prefijo de fotos y el traspaso en AWS antes de habilitar.
+  [Contrato de vínculos](./animal-genealogy-strategy.md#animales-registrados-del-mismo-tutor).
 - **Base verificada.** `290815e` en `codex/transfer-notifications`, con
   árbol limpio al iniciar el bloque 346.
   El bloque **331** implementa el primer traspaso en el mismo backend con

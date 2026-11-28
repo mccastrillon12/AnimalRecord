@@ -32,8 +32,8 @@ preparan al arrancar en la conexión Mongo del backend. Cada alta guarda el
 pariente y el vínculo en la misma fila. El ítem nuevo solo se puede unir a
 la raíz o a una referencia existente del mismo árbol.
 
-La primera integración completa con Flutter queda pendiente de los vínculos
-entre animales registrados y las solicitudes entre tutores.
+La integración completa con Flutter queda pendiente de las solicitudes
+entre tutores y sus notificaciones.
 
 ## Fotos de parientes manuales
 
@@ -98,9 +98,40 @@ su copia.
   devuelve el enlace temporal de la versión archivada. Un período ajeno o
   anterior a esta captura devuelve 404. Las transferencias previas a este
   cambio conservan sus expedientes existentes.
-- La captura actual cubre parientes manuales. Cuando se implementen los
-  parentescos entre fichas registradas, sus proyecciones también deberán
-  incorporarse al corte.
+- `GET /animal-ownership-history/{periodId}/genealogy/registered-links`
+  devuelve el mismo formato paginado que la ruta activa, con `periodId`,
+  `capturedAt` y `readOnly: true`. Conserva el parentesco, código y nombre
+  registrados al cerrar ese período. Un período ajeno devuelve 404.
+
+## Animales registrados del mismo tutor
+
+- `GET /animals/{animalId}/genealogy/registered-animals?code=AR-F012`
+  busca coincidencia exacta de código completo. Requiere ser dueño de la
+  ficha de origen. Devuelve `{ id, name, code, sameOwner }` para que Flutter
+  pueda distinguir un vínculo directo de una futura solicitud. El resultado
+  omite datos de la cuenta, fotos y documentos. Un código incompleto devuelve
+  400 y una búsqueda sin coincidencia devuelve 404.
+- `POST /animals/{animalId}/genealogy/registered-links` recibe
+  `{ relativeAnimalId, relationship }` con `FATHER`, `MOTHER`, `CHILD`,
+  `SIBLING` o `PARTNER`. Devuelve 201 al crearlo y 200 al repetir el
+  mismo vínculo, incluso desde la perspectiva inversa. Ambos animales deben
+  ser del tutor y estar disponibles para escritura. El vínculo se confirma
+  de inmediato y sin avisos. Un ciclo de ascendencia devuelve 409.
+- `GET /animals/{animalId}/genealogy/registered-links` devuelve
+  `{ animalId, items, nextCursor? }`. Cada ítem incluye `id`,
+  `relativeAnimalId`, `relationship`, `createdAt` y, cuando la ficha existe,
+  `animal: { id, name, code }`. La respuesta puede usar `PARENT` cuando la
+  relación está confirmada y el rol del progenitor es desconocido. Del lado
+  inverso se muestra `CHILD`. La paginación de vínculos y la de parientes
+  manuales son independientes.
+
+El backend guarda una sola relación canónica por par y tipo. Una escritura
+transaccional de control precede a la comprobación de ascendencia para
+ordenar altas simultáneas, incluso con cuatro animales distintos. Las
+relaciones de pareja y hermandad se guardan explícitamente. La colección
+`animal_genealogy_registered_links`, sus índices y su control se preparan
+al arrancar. Al cerrar un traspaso `direct-s3`, la proyección de los vínculos
+se guarda junto al corte manual y la ficha activa conserva los vínculos.
 
 ## Flujo de parentesco
 
@@ -111,10 +142,9 @@ su copia.
 2. **Buscar por ID.** Usar el código AnimalRecord completo, leído como texto. El
    generador incluye letra de especie (`AR-C…`, `AR-F…`, `AR-B…` o `AR-E…`)
    y ceros iniciales. El ejemplo numérico del prototipo es ilustrativo. Buscar
-   por coincidencia exacta y devolver una vista previa autorizada con código,
-   nombre y foto si corresponde. La maqueta muestra nombre y contacto
-   enmascarado del propietario. La propuesta inicial prescinde del contacto y
-   deja el nombre del tutor sujeto a confirmación de producto.
+   por coincidencia exacta y devolver una vista previa con código y nombre.
+   La maqueta muestra foto y datos enmascarados del propietario. Su inclusión
+   queda sujeta a confirmación de producto.
 3. **Solicitar a otro tutor.** El servidor verifica quién puede actuar sobre el
    animal de origen e identifica al dueño vigente del animal encontrado. El
    emisor ve «Confirmación pendiente» y puede cancelar mientras esté pendiente.
@@ -231,8 +261,9 @@ consultar la ficha activa de otro tutor.
    colecciones e índices requeridos al iniciar el backend con la conexión Mongo
    existente, independientemente del estado de push. Cubrir árbol vacío,
    extensión manual, fechas, permisos, recíprocos y ciclos.
-2. **Solicitudes y campanita.** Agregar la búsqueda exacta de código y los casos
-   de enviar, consultar, aceptar, rechazar, cancelar y vencer. Usar
+2. **Solicitudes y campanita.** Sobre la búsqueda exacta de código y el
+   vínculo registrado ya disponibles, agregar los casos de enviar, consultar,
+   aceptar, rechazar, cancelar y vencer. Usar
    idempotencia, control de versión, plazo en UTC, índices y procesamiento
    acotado en el mismo backend. Coordinar las escrituras con las versiones
    de propiedad antes de habilitar decisiones. Guardar decisión, vínculo y

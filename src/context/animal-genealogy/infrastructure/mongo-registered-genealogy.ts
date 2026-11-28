@@ -1,0 +1,282 @@
+import {
+  Injectable,
+  Logger,
+  type OnModuleInit,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { InjectConnection } from '@nestjs/mongoose';
+import type { ClientSession, Connection } from 'mongoose';
+import type { FlowCollection } from '../../animal-transfer/domain/transfer-flow-mongo-requirements';
+import type { ArchiveDefinition } from '../../animal-transfer/domain/ownership-archive';
+import { prepareTransferFlowStorage } from '../../animal-transfer/infrastructure/persistence/mongo/prepare-transfer-flow-storage';
+import { ConflictError } from '../../shared/domain/errors/ConflictError';
+import {
+  registeredLinkView,
+  type GenealogyAnimal,
+  type RegisteredGenealogyLink,
+  type RegisteredGenealogyLinkView,
+  type RegisteredGenealogyStore,
+} from '../domain/registered-genealogy';
+
+const registeredLinks: FlowCollection = {
+  name: 'animal_genealogy_registered_links',
+  management: 'OWNED',
+  indexes: [
+    { id: 'GENEALOGY_REGISTERED_LEFT', key: { leftId: 1, _id: 1 } },
+    { id: 'GENEALOGY_REGISTERED_RIGHT', key: { rightId: 1, _id: 1 } },
+  ],
+};
+const historyRowId = (periodId: string, linkId: string) =>
+  `${periodId}:${linkId}`;
+const mutationGuard = 'GRAPH_TOPOLOGY';
+const readOptions = {
+  collation: { locale: 'simple' },
+  maxTimeMS: 5000,
+} as const;
+const majorityRead = {
+  ...readOptions,
+  readPreference: 'primary',
+  readConcern: { level: 'majority' },
+} as const;
+
+type ArchivedRegisteredLink = {
+  _id: string;
+  periodId: string;
+  kind: 'REGISTERED_LINK';
+  link: RegisteredGenealogyLinkView;
+};
+
+@Injectable()
+export class MongoRegisteredGenealogy
+  implements RegisteredGenealogyStore, OnModuleInit
+{
+  private readonly logger = new Logger(MongoRegisteredGenealogy.name);
+  private prepared = false;
+
+  constructor(@InjectConnection() private readonly connection: Connection) {}
+
+  async onModuleInit() {
+    const db = this.connection.db;
+    const prepared = await prepareTransferFlowStorage(
+      db,
+      [registeredLinks.name],
+      this.logger,
+      'registered-genealogy',
+      [registeredLinks],
+    );
+    if (!prepared || !db) return;
+    try {
+      await db
+        .collection<{ _id: string; revision: number }>(registeredLinks.name)
+        .updateOne(
+          { _id: mutationGuard },
+          { $setOnInsert: { revision: 0 } },
+          {
+            upsert: true,
+            writeConcern: { w: 'majority' },
+          },
+        );
+      this.prepared = true;
+    } catch {
+      this.logger.warn('registered-genealogy-topology-preparation-failed');
+    }
+  }
+
+  findAnimalByCode(code: string) {
+    return this.db()
+      .collection<GenealogyAnimal>('animals')
+      .findOne(
+        { code },
+        {
+          ...majorityRead,
+          projection: { _id: 0, id: 1, name: 1, code: 1, ownerId: 1 },
+        },
+      );
+  }
+
+  async saveLink(link: RegisteredGenealogyLink) {
+    const db = this.db();
+    const links = db.collection<RegisteredGenealogyLink>(registeredLinks.name);
+    try {
+      return await this.connection.transaction(
+        async (session) => {
+          // Disjoint new edges can form a cycle together. Order all graph mutations before reading reachability.
+          const lock = await db
+            .collection<{ _id: string; revision: number }>(registeredLinks.name)
+            .updateOne(
+              { _id: mutationGuard },
+              { $inc: { revision: 1 } },
+              { session },
+            );
+          if (lock.modifiedCount !== 1)
+            throw new ServiceUnavailableException(
+              'Registered genealogy topology is unavailable',
+            );
+
+          const existing = await links.findOne({ _id: link._id }, { session });
+          if (existing) {
+            if (
+              existing.kind !== link.kind ||
+              existing.leftId !== link.leftId ||
+              existing.rightId !== link.rightId ||
+              (link.parentRole !== undefined &&
+                existing.parentRole !== link.parentRole)
+            )
+              throw new ConflictError(
+                'A different relationship already exists for these animals',
+              );
+            return { link: existing, created: false };
+          }
+          if (link.kind === 'PARENT') await this.assertNoCycle(link, session);
+          await links.insertOne(link, { session });
+          return { link, created: true };
+        },
+        {
+          readPreference: 'primary',
+          readConcern: { level: 'snapshot' },
+          writeConcern: { w: 'majority' },
+        },
+      );
+    } catch (error) {
+      if (
+        error instanceof ConflictError ||
+        error instanceof ServiceUnavailableException
+      )
+        throw error;
+      throw new ServiceUnavailableException(
+        'The genealogy link outcome could not be verified; retry the same link',
+      );
+    }
+  }
+
+  private async assertNoCycle(
+    link: RegisteredGenealogyLink,
+    session: ClientSession,
+  ) {
+    const seen = new Set([link.rightId]);
+    const frontier = [link.rightId];
+    const links = this.db().collection<RegisteredGenealogyLink>(
+      registeredLinks.name,
+    );
+    for (let offset = 0; offset < frontier.length; ) {
+      const parents = frontier.slice(offset, offset + 50);
+      offset += parents.length;
+      const descendants = links.find(
+        { leftId: { $in: parents }, kind: 'PARENT' },
+        {
+          ...readOptions,
+          session,
+          projection: { rightId: 1 },
+        },
+      );
+      for await (const edge of descendants) {
+        if (edge.rightId === link.leftId)
+          throw new ConflictError(
+            'This parental relationship would create a genealogy cycle',
+          );
+        if (!seen.has(edge.rightId)) {
+          seen.add(edge.rightId);
+          frontier.push(edge.rightId);
+        }
+      }
+    }
+  }
+
+  async listLinks(animalId: string, limit: number, after?: string) {
+    return this.readLinks(animalId, limit, after);
+  }
+
+  async listArchivedLinks(periodId: string, limit: number, after?: string) {
+    const rows = await this.db()
+      .collection<ArchivedRegisteredLink>('animal_genealogy_history')
+      .find(
+        {
+          periodId,
+          kind: 'REGISTERED_LINK',
+          ...(after && { _id: { $gt: historyRowId(periodId, after) } }),
+        },
+        majorityRead,
+      )
+      .sort({ _id: 1 })
+      .limit(limit)
+      .toArray();
+    return rows.map(({ link }) => link);
+  }
+
+  async captureForPeriod(
+    archive: ArchiveDefinition,
+    session: ClientSession,
+    connection: Connection,
+  ) {
+    if (this.connection !== connection || !session.inTransaction())
+      throw new ConflictError(
+        'Registered genealogy must use the transfer ownership transaction',
+      );
+    const history = this.db().collection<ArchivedRegisteredLink>(
+      'animal_genealogy_history',
+    );
+    let after: string | undefined;
+    for (;;) {
+      const page = await this.readLinks(archive.animalId, 50, after, session);
+      if (!page.length) return;
+      await history.insertMany(
+        page.map((link) => ({
+          _id: historyRowId(archive.periodId, link.id),
+          periodId: archive.periodId,
+          kind: 'REGISTERED_LINK' as const,
+          link,
+        })),
+        { session },
+      );
+      after = page[page.length - 1].id;
+    }
+  }
+
+  private async readLinks(
+    animalId: string,
+    limit: number,
+    after?: string,
+    session?: ClientSession,
+  ) {
+    const db = this.db();
+    const options = session ? { ...readOptions, session } : majorityRead;
+    const links = await db
+      .collection<RegisteredGenealogyLink>(registeredLinks.name)
+      .find(
+        {
+          $or: [{ leftId: animalId }, { rightId: animalId }],
+          ...(after && { _id: { $gt: after } }),
+        },
+        options,
+      )
+      .sort({ _id: 1 })
+      .limit(limit)
+      .toArray();
+    if (!links.length) return [];
+    const ids = links.map((link) =>
+      link.leftId === animalId ? link.rightId : link.leftId,
+    );
+    const animals = await db
+      .collection<GenealogyAnimal>('animals')
+      .find(
+        { id: { $in: ids } },
+        {
+          ...options,
+          projection: { _id: 0, id: 1, name: 1, code: 1 },
+        },
+      )
+      .toArray();
+    const byId = new Map(animals.map((animal) => [animal.id, animal]));
+    return links.map((link, index) =>
+      registeredLinkView(animalId, link, byId.get(ids[index])),
+    );
+  }
+
+  private db() {
+    if (!this.prepared || !this.connection.db)
+      throw new ServiceUnavailableException(
+        'Registered genealogy storage is unavailable',
+      );
+    return this.connection.db;
+  }
+}

@@ -7,6 +7,7 @@ import {
 import type { Connection } from 'mongoose';
 import { ManualGenealogyTransfer } from '../../context/animal-genealogy/application/manual-genealogy-transfer';
 import { MongoManualRelatives } from '../../context/animal-genealogy/infrastructure/mongo-manual-relatives';
+import { MongoRegisteredGenealogy } from '../../context/animal-genealogy/infrastructure/mongo-registered-genealogy';
 import { ManualGenealogyStorageModule } from '../animal-genealogy/manual-genealogy-storage.module';
 import { archiveDefinitionOnly } from '../../context/animal-transfer/domain/ownership-archive-reservation';
 import {
@@ -730,6 +731,7 @@ export class TransferItemCaptureModule {
           getModelToken(TRANSFER_NOTICE_MODEL),
           ManualGenealogyTransfer,
           MongoManualRelatives,
+          MongoRegisteredGenealogy,
         ],
         useFactory: (
           store: MongoTransferItemCapture,
@@ -741,6 +743,7 @@ export class TransferItemCaptureModule {
           notices: OwnershipCommitModels['notices'],
           genealogy: ManualGenealogyTransfer,
           genealogyStore: MongoManualRelatives,
+          registeredGenealogy: MongoRegisteredGenealogy,
         ) =>
           new DirectTransferItemProgress(
             {
@@ -757,14 +760,20 @@ export class TransferItemCaptureModule {
                   urls,
                   source,
                   { users, events, notices },
-                  (definition, at, session, connection) =>
-                    genealogyStore.commitCut(
+                  async (definition, at, session, connection) => {
+                    await genealogyStore.commitCut(
                       cut,
                       definition,
                       at,
                       session,
                       connection,
-                    ),
+                    );
+                    await registeredGenealogy.captureForPeriod(
+                      definition,
+                      session,
+                      connection,
+                    );
+                  },
                 );
               },
             },
