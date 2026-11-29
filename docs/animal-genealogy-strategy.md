@@ -32,8 +32,8 @@ preparan al arrancar en la conexión Mongo del backend. Cada alta guarda el
 pariente y el vínculo en la misma fila. El ítem nuevo solo se puede unir a
 la raíz o a una referencia existente del mismo árbol.
 
-La integración completa con Flutter queda pendiente de las notificaciones
-de solicitudes entre tutores.
+La integración con Flutter incluye la [campanita compartida](#contrato-de-avisos-para-flutter)
+y el push de solicitudes entrantes.
 
 ## Fotos de parientes manuales
 
@@ -103,17 +103,26 @@ su copia.
   `capturedAt` y `readOnly: true`. Conserva el parentesco, código y nombre
   registrados al cerrar ese período. Un período ajeno devuelve 404.
 
-## Animales registrados del mismo tutor
+## Búsqueda y vínculos de animales registrados
 
 - `GET /animals/{animalId}/genealogy/registered-animals?code=AR-F012`
   busca coincidencia exacta de código completo. Requiere ser dueño de la
-  ficha de origen. Devuelve `{ id, name, code, sameOwner }` para que Flutter
-  pueda distinguir un vínculo directo de una futura solicitud. El resultado
-  omite datos de la cuenta, fotos y documentos. Un código incompleto devuelve
-  400 y una búsqueda sin coincidencia devuelve 404.
+  ficha de origen. Devuelve `{ id, name, code, sameOwner, profilePictureUrl? }`.
+  Un código incompleto devuelve 400 y una búsqueda sin coincidencia devuelve 404.
+- Para sugerencias, `GET /animals/{animalId}/genealogy/registered-animals?q=AR-F01`
+  acepta un prefijo con la letra de especie y al menos dos dígitos. Normaliza
+  mayúsculas y espacios exteriores. Devuelve `{ items }` con hasta 10 resultados
+  ordenados por código y excluye al animal de origen. Sin coincidencias devuelve
+  `200 { "items": [] }`. Enviar solo uno de `code` o `q`.
+- `profilePictureUrl` es opcional en ambas búsquedas y dura 300 segundos.
+  El backend firma exclusivamente la foto de perfil registrada bajo la ruta
+  del animal y su tutor vigente. La vista previa también está disponible para
+  animales de otros tutores. Usar la imagen genérica si falta el campo y repetir
+  la búsqueda si vence. El detalle del animal conserva su autorización de dueño.
+  Los resultados no incluyen datos del tutor ni documentos.
 - `POST /animals/{animalId}/genealogy/registered-links` recibe
   `{ relativeAnimalId, relationship }` con `FATHER`, `MOTHER`, `CHILD`,
-  `SIBLING` o `PARTNER`. Devuelve 201 al crearlo y 200 al repetir el
+  `SIBLING`, `PARTNER` o `PARENT`. Devuelve 201 al crearlo y 200 al repetir el
   mismo vínculo, incluso desde la perspectiva inversa. Ambos animales deben
   ser del tutor y estar disponibles para escritura. El vínculo se confirma
   de inmediato y sin avisos. Un ciclo de ascendencia devuelve 409.
@@ -139,12 +148,10 @@ se guarda junto al corte manual y la ficha activa conserva los vínculos.
    agregarlo. En el formulario, indicar siempre la perspectiva. Por ejemplo,
    «Berlín es progenitor de Thor» aparece como «Thor es cría de Berlín» para
    quien abre el árbol desde Berlín.
-2. **Buscar por ID.** Usar el código AnimalRecord completo, leído como texto. El
-   generador incluye letra de especie (`AR-C…`, `AR-F…`, `AR-B…` o `AR-E…`)
-   y ceros iniciales. El ejemplo numérico del prototipo es ilustrativo. Buscar
-   por coincidencia exacta y devolver una vista previa con código y nombre.
-   La maqueta muestra foto y datos enmascarados del propietario. Su inclusión
-   queda sujeta a confirmación de producto.
+2. **Buscar por ID.** Usar el código AnimalRecord como texto, con letra de
+   especie (`AR-C…`, `AR-F…`, `AR-B…` o `AR-E…`) y ceros iniciales. Para sugerencias
+   consultar `q` al escribir, con una pausa breve y descartando respuestas de
+   búsquedas anteriores. Enviar el UUID `id` del resultado como `relativeAnimalId`.
 3. **Solicitar a otro tutor.** El servidor verifica quién puede actuar sobre el
    animal de origen e identifica al dueño vigente del animal encontrado. El
    emisor ve «Confirmación pendiente» y puede cancelar mientras esté pendiente.
@@ -166,8 +173,11 @@ se guarda junto al corte manual y la ficha activa conserva los vínculos.
 
 - **Padre, madre y cría.** Una relación dirigida de progenitor a cría, con rol
   de padre o madre cuando se conoce. La vista inversa sale del mismo vínculo.
+  En la búsqueda de registrados, «Progenitor 1» y «Progenitor 2» envían `PARENT`.
+  El backend deduce el rol a partir del sexo registrado del pariente. Los roles
+  explícitos `FATHER` y `MOTHER` devuelven 400 si contradicen el sexo.
   El límite propuesto es de dos progenitores biológicos por cría. El diseño
-  puede presentar «Progenitor 1» y «Progenitor 2» donde el rol aún es desconocido.
+  puede representar el parentesco genérico cuando el rol aún es desconocido.
 - **Hermano y pareja.** Relaciones recíprocas. La solicitud de hermano descrita
   en el prototipo se traduce en un vínculo de hermandad. La propuesta es
   mantenerla explícita sin adjudicar los progenitores de un animal al otro.
@@ -193,7 +203,7 @@ para que la solicitud se pueda consultar aunque luego cambie el nombre.
 
 | Ruta | Uso |
 | --- | --- |
-| `POST /animal-genealogy/requests` | Enviar `{ animalId, relativeAnimalId, relationship }` con `Idempotency-Key` UUID. Devuelve 201 o 200 al repetir la misma intención. |
+| `POST /animal-genealogy/requests` | Enviar `{ animalId, relativeAnimalId, relationship }` con `Idempotency-Key` UUID. Admite `PARENT` para «Progenitor 1/2». Devuelve 201 o 200 al repetir la misma intención. |
 | `GET /animal-genealogy/requests` | Usar `direction=INCOMING` o `OUTGOING`, `limit` de 1 a 50 y `cursor` opcional. Devuelve `{ items, nextCursor? }`. |
 | `GET /animal-genealogy/requests/{requestId}` | Consultar el estado como emisor o receptor. Una cuenta ajena recibe 404. |
 | `POST /animal-genealogy/requests/{requestId}/decision` | El receptor envía `{ decision: "ACCEPT" }` o `{ decision: "REJECT" }`. |
@@ -303,6 +313,73 @@ El payload `data` lleva cuatro cadenas: `schemaVersion: "1"`,
 en iOS. En el dispositivo, verificar recepción en segundo plano y apertura
 de la solicitud con la cuenta receptora. Probar también el rechazo, la
 apertura tras vencimiento y la convivencia con los avisos de transferencias.
+
+### Preparación en AWS y Lightsail antes de la prueba integrada
+
+1. En S3, abrir las propiedades del bucket existente
+   `animal-record-profile-pictures` en `us-east-1`. Confirmar versionado y
+   Object Lock para conservar las versiones copiadas durante el traspaso.
+   La retención del traspaso se pasa desde Lightsail por
+   `TRANSFER_S3_RETENTION_UNTIL` y debe seguir vigente. El modo es
+   `TRANSFER_ACCEPTANCE_MODE=direct-s3`. La identidad AWS actual del
+   backend necesita leer objetos y versiones, escribir y usar la retención
+   en ambos prefijos. Reutilizar la configuración del traspaso.
+   [Guía de operación](./application-map.md#activación-del-primer-traspaso-en-lightsail).
+2. Revisar la política vigente en **S3 → Permisos → Política de bucket**.
+   Si aún existe una concesión pública que alcanza la genealogía y falta
+   una denegación que cubra estos recursos, guardar la política actual y
+   agregar esta regla al arreglo `Statement`. La regla cubre las fotos
+   activas y las archivadas. Los enlaces firmados conservan los permisos
+   de la identidad del backend y las demás rutas siguen con su política
+   actual. Si el histórico completo ya está protegido, la nueva regla
+   puede limitarse al primer recurso.
+
+   ```json
+   {
+     "Sid": "DenyAnonymousGenealogyPhotoRead",
+     "Effect": "Deny",
+     "Principal": "*",
+     "Action": ["s3:GetObject", "s3:GetObjectVersion"],
+     "Resource": [
+       "arn:aws:s3:::animal-record-profile-pictures/users/*/animals/*/genealogy/*",
+       "arn:aws:s3:::animal-record-profile-pictures/users/*/animals/*/ownership-archives/*/genealogy/*"
+     ],
+     "Condition": { "StringEquals": { "aws:PrincipalAccount": "anonymous" } }
+   }
+   ```
+
+3. En Lightsail, abrir `nano ~/docker-compose.yml`. En
+   `services.app.environment`, conservar la configuración existente de
+   Firebase, `TRANSFER_PUSH_ENABLED=true` y el corte de transferencias.
+   Agregar `- GENEALOGY_PUSH_FROM=<fecha UTC de inicio del piloto>` usando
+   el formato UTC con milisegundos. Puede quedar configurado antes de la
+   prueba con una fecha futura acordada. Si la prueba va a comenzar en ese
+   momento, obtener el valor con `date -u +%Y-%m-%dT%H:%M:%S.000Z`.
+   Recrear solo `app` desde el directorio del Compose.
+
+   ```bash
+   cd ~
+   sudo docker compose --compatibility config --quiet &&
+   sudo docker compose --compatibility up -d --no-deps app
+   ```
+
+4. Confirmar el corte efectivo y el arranque. El comando lee solo esa
+   variable y eventos conocidos del backend.
+
+   ```bash
+   sudo docker compose --compatibility exec -T app printenv GENEALOGY_PUSH_FROM
+   sudo docker logs ubuntu_app_1 2>&1 | grep -E '(animal-genealogy|registered-genealogy|genealogy-requests)-storage-(prepared|preparation-failed)|genealogy-push-configuration-invalid|transfer-(push|acceptance)-(mounted|disabled)'
+   ```
+
+La primera prueba de Flutter usa una compilación que admite la campanita
+mixta, vincula el aviso a la solicitud y crea el canal Android
+`animal_genealogy`. Crear una solicitud entre dos cuentas después del
+corte. Validar la campanita, el push con la app en segundo plano y la
+aceptación desde el aviso. Probar las fotos con un pariente manual y un
+traspaso real de prueba. El GET anónimo de cada foto existente debe dar
+403. El propietario vigente puede solicitar un enlace a la foto activa y
+el dueño del período cerrado puede solicitar el del histórico. Probar
+también que una cuenta ajena no pueda obtener esos enlaces mediante la API.
 
 ## Qué pasa cuando se transfiere un animal
 

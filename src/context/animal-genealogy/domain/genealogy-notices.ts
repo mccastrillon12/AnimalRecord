@@ -40,6 +40,7 @@ function notice(
 const roles = {
   FATHER: 'padre',
   MOTHER: 'madre',
+  PARENT: 'progenitor o progenitora',
   CHILD: 'cría',
   SIBLING: 'hermano o hermana',
   PARTNER: 'pareja',

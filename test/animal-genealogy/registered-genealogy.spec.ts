@@ -34,6 +34,9 @@ const periodId = uuid(10);
 const at = '2026-11-28T20:05:00.000Z';
 const endpoint = (animal: string, suffix = 'registered-links') =>
   `/animals/${animal}/genealogy/${suffix}`;
+const foreignPhotoKey = `users/other/animals/${foreign}/profile_1.jpeg`;
+const storedForeignPhoto = `https://bucket.example/${foreignPhotoKey}`;
+const signedPhoto = 'https://bucket.example/preview?signature=synthetic';
 
 type Row = Record<string, unknown>;
 function matches(row: Row, filter: Row): boolean {
@@ -41,10 +44,23 @@ function matches(row: Row, filter: Row): boolean {
     if (field === '$or')
       return (value as Row[]).some((clause) => matches(row, clause));
     if (value && typeof value === 'object') {
-      const predicate = value as { $in?: unknown[]; $gt?: string };
+      const predicate = value as {
+        $in?: unknown[];
+        $gt?: string;
+        $ne?: string;
+        $gte?: string;
+        $lt?: string;
+      };
       if (predicate.$in) return predicate.$in.includes(row[field]);
       if (predicate.$gt)
         return typeof row[field] === 'string' && row[field] > predicate.$gt;
+      if (predicate.$ne) return row[field] !== predicate.$ne;
+      if (predicate.$gte && predicate.$lt)
+        return (
+          typeof row[field] === 'string' &&
+          row[field] >= predicate.$gte &&
+          row[field] < predicate.$lt
+        );
     }
     return row[field] === value;
   });
@@ -54,12 +70,15 @@ function collection(rows: Row[]) {
   const find = (filter: Row) => {
     const results = rows.filter((row) => matches(row, filter));
     return {
-      sort: () => ({
+      sort: (order: { code?: 1 }) => ({
         limit: (limit: number) => ({
           toArray: () =>
             Promise.resolve(
               results
-                .sort((a, b) => String(a._id).localeCompare(String(b._id)))
+                .sort((a, b) => {
+                  const field = order.code ? 'code' : '_id';
+                  return String(a[field]).localeCompare(String(b[field]));
+                })
                 .slice(0, limit),
             ),
         }),
@@ -111,6 +130,7 @@ function fixture() {
       sex: 'Macho',
       ownerId: 'other',
       email: 'private@example.invalid',
+      profilePictureUrl: storedForeignPhoto,
     },
   ];
   const reserved = new Set<string>();
@@ -177,6 +197,12 @@ function fixture() {
         actor === cut.ownerId && period === periodId ? cut : null,
       ),
   };
+  const photoStorage = {
+    getFileKey: (url: string) => new URL(url).pathname.slice(1),
+    signAnimalMediaDownload: jest
+      .fn()
+      .mockResolvedValue({ downloadUrl: signedPhoto, expiresIn: 300 }),
+  };
   return {
     store,
     writes,
@@ -187,6 +213,7 @@ function fixture() {
     reserved,
     orderWrite,
     lookup: animalRows.findOne,
+    photoStorage,
     linkRows,
     owned,
   };
@@ -207,6 +234,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
         { provide: ManualGenealogyHistoryReader, useValue: {} },
         { provide: REGISTERED_GENEALOGY, useValue: f.store },
         { provide: MANUAL_GENEALOGY_HISTORY, useValue: f.historyStore },
+        { provide: 'IStorageService', useValue: f.photoStorage },
         { provide: AnimalWriteCoordinator, useValue: f.writes },
         {
           provide: AnimalAccessPolicy,
@@ -274,19 +302,98 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       name: 'Cedro',
       code: 'AR-F004',
       sameOwner: false,
+      profilePictureUrl: signedPhoto,
     });
     expect(f.lookup).toHaveBeenCalledWith(
       { code: 'AR-F004' },
       expect.objectContaining({
-        projection: { _id: 0, id: 1, name: 1, code: 1, ownerId: 1 },
+        projection: {
+          _id: 0,
+          id: 1,
+          name: 1,
+          code: 1,
+          ownerId: 1,
+          profilePictureUrl: 1,
+        },
       }),
+    );
+    expect(f.photoStorage.signAnimalMediaDownload).toHaveBeenCalledWith(
+      foreignPhotoKey,
     );
     await link(child, foreign, 'SIBLING').expect(403);
     expect(f.linkRows).toHaveLength(0);
   });
 
+  it('suggests an ordered and bounded list by partial code without including the source animal', async () => {
+    const path = endpoint(child, 'registered-animals');
+    for (let index = 16; index >= 0; index--)
+      f.animals.push({
+        id: uuid(100 + index),
+        code: `AR-F01${String(index).padStart(2, '0')}`,
+        name: 'Familiar',
+        sex: 'Hembra',
+        ownerId: 'other',
+      });
+    await get(path, 'other').query({ q: 'AR-F00' }).expect(403);
+    await get(path).query({ q: 'AR-F0' }).expect(400);
+    await get(path).query({ q: 'AR-F00', code: 'AR-F004' }).expect(400);
+    await get(path).expect(400);
+    await get(path).query({ q: 'AR-E00' }).expect(200, { items: [] });
+    await get(path)
+      .query({ q: ' ar-f00 ' })
+      .expect(200)
+      .expect(({ body }) => {
+        const { items } = body as { items: Array<{ code: string }> };
+        expect(items.map((item) => item.code)).toEqual([
+          'AR-F001',
+          'AR-F003',
+          'AR-F004',
+        ]);
+        expect(items[2]).toEqual({
+          id: foreign,
+          name: 'Cedro',
+          code: 'AR-F004',
+          sameOwner: false,
+          profilePictureUrl: signedPhoto,
+        });
+      });
+    await get(path)
+      .query({ q: 'AR-F01' })
+      .expect(200)
+      .expect(({ body }) => {
+        const { items } = body as { items: Array<{ code: string }> };
+        expect(items.map((item) => item.code)).toEqual(
+          Array.from({ length: 10 }, (_, index) => `AR-F010${index}`),
+        );
+      });
+  });
+
+  it('omits a photo outside the relative’s profile path or when signing fails', async () => {
+    const path = endpoint(child, 'registered-animals');
+    const expected = {
+      id: foreign,
+      name: 'Cedro',
+      code: 'AR-F004',
+      sameOwner: false,
+    };
+    f.animals[3].profilePictureUrl = storedForeignPhoto.replace(foreign, child);
+    await get(path).query({ code: 'AR-F004' }).expect(200, expected);
+    expect(f.photoStorage.signAnimalMediaDownload).not.toHaveBeenCalled();
+    f.animals[3].profilePictureUrl = storedForeignPhoto;
+    f.photoStorage.signAnimalMediaDownload.mockRejectedValueOnce(
+      new Error('Signing failed'),
+    );
+    await get(path).query({ code: 'AR-F004' }).expect(200, expected);
+  });
+
   it('uses a single link and displays inverse parental and symmetric relationships', async () => {
-    await link(child, mother, 'MOTHER').expect(201);
+    await link(child, mother, 'FATHER').expect(400);
+    await link(child, mother, 'PARENT')
+      .expect(201)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({ relationship: 'MOTHER' });
+      });
+    await link(child, mother, 'MOTHER').expect(200);
     await link(mother, child, 'CHILD').expect(200);
     await link(child, grandchild, 'SIBLING').expect(201);
     await link(grandchild, child, 'SIBLING').expect(200);

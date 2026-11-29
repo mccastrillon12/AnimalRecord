@@ -1,4 +1,4 @@
-import type { ManualRelationship } from './manual-relative';
+import type { RegisteredRelationship } from './registered-genealogy';
 import type { RegisteredGenealogyLink } from './registered-genealogy';
 
 export const GENEALOGY_REQUESTS = Symbol('GenealogyRequests');
@@ -21,7 +21,7 @@ export const genealogyOutcome = {
 export type GenealogyRequestInput = {
   animalId: string;
   relativeAnimalId: string;
-  relationship: ManualRelationship;
+  relationship: RegisteredRelationship;
 };
 export type GenealogyParticipant = {
   animalId: string;
@@ -36,7 +36,7 @@ export type GenealogyRequest = {
   recipientId: string;
   source: GenealogyParticipant;
   target: GenealogyParticipant;
-  relationship: ManualRelationship;
+  relationship: RegisteredRelationship;
   link: RegisteredGenealogyLink;
   activeLinkId?: string;
   status: GenealogyStatus;

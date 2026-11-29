@@ -8,6 +8,33 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-11-29. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Búsqueda de registrados y progenitor en genealogía, 2026-11-29.** Base
+  `e947def` en `feature/animal-genealogy`. Se agregó búsqueda parcial por
+  código, vista previa de foto firmada y `PARENT` para vínculos directos y
+  solicitudes entre tutores. Se conserva la búsqueda exacta y la validación
+  de los roles explícitos. Pasaron 38 pruebas de genealogía con Mongo y S3
+  simulados, compilación y lint de los archivos modificados. **Siguiente.**
+  Tras desplegar, integrar `q`, `profilePictureUrl` y `PARENT` en Flutter y
+  verificar el flujo entre tutores con una foto real en S3.
+  [Contrato de búsqueda](./animal-genealogy-strategy.md#búsqueda-y-vínculos-de-animales-registrados).
+
+- **Preparación del piloto de genealogía, 2026-11-29.** Las rutas de
+  genealogía aparecen en el Swagger público. Preparar backend y AWS antes
+  de la primera prueba integrada de Flutter con campanita y push.
+  El [runbook](./animal-genealogy-strategy.md#preparación-en-aws-y-lightsail-antes-de-la-prueba-integrada)
+  documenta el alcance de la política, el corte y las comprobaciones.
+  Las capturas de S3 confirman versionado y Object Lock habilitados y
+  retención predeterminada deshabilitada. La política compartida ya cubre
+  el histórico. Se indicó ampliar esa regla a las fotos activas del árbol.
+  Lightsail confirmó `direct-s3`, retención hasta
+  `2026-12-30T23:00:00.000Z` y push de transferencias activo. Después de
+  recrear `app`, el contenedor expone el corte de genealogía
+  `2026-11-29T16:16:03.000Z`. El log de arranque confirmó
+  `genealogy-requests-storage-prepared`, `notification-push-storage-prepared`
+  y `transfer-push-mounted`. **Siguiente.** Probar desde Flutter una
+  solicitud nueva con campanita y push en Android y iOS. Confirmar la
+  regla guardada de S3 antes de probar las fotos y el histórico.
+
 - **Respuesta de una decisión de transferencia confirmada, 2026-11-29.**
   Base `2991412` en `feature/animal-genealogy`. Flutter reportó un 503
   después de guardar la decisión parcial y confirmó un 200 posterior.

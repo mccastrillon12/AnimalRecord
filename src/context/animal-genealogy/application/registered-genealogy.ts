@@ -1,5 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AnimalAccessPolicy } from '../../animal/application/animal-access-policy';
+import {
+  animalProfilePictureKey,
+  type AnimalMediaDownloadStorage,
+} from '../../animal-media/domain/animal-media-download-storage';
 import { AnimalWriteCoordinator } from '../../animal-transfer/application/animal-write-coordinator';
 import { InvalidArgumentError } from '../../shared/domain/errors/InvalidArgumentError';
 import { ResourceNotFoundError } from '../../shared/domain/errors/ResourceNotFoundError';
@@ -7,13 +11,14 @@ import {
   MANUAL_GENEALOGY_HISTORY,
   type ManualGenealogyHistoryStore,
 } from '../domain/manual-genealogy-history';
-import type { ManualRelationship } from '../domain/manual-relative';
 import {
   REGISTERED_GENEALOGY,
   registeredLink,
   registeredLinkView,
+  type GenealogyAnimal,
   type RegisteredGenealogyStore,
   type RegisteredGenealogyLinkView,
+  type RegisteredRelationship,
 } from '../domain/registered-genealogy';
 
 @Injectable()
@@ -25,6 +30,8 @@ export class RegisteredGenealogy {
     private readonly store: RegisteredGenealogyStore,
     @Inject(MANUAL_GENEALOGY_HISTORY)
     private readonly history: ManualGenealogyHistoryStore,
+    @Inject('IStorageService')
+    private readonly photoStorage: AnimalMediaDownloadStorage,
   ) {}
 
   async lookup(actor: string, animalId: string, codeInput: string) {
@@ -37,20 +44,60 @@ export class RegisteredGenealogy {
       throw new ResourceNotFoundError(
         'No other animal matches this AnimalRecord code',
       );
+    const preview = await this.preview(actor, match);
     await this.access.findOwnedAnimal(animalId, actor);
-    return {
-      id: match.id,
-      code: match.code,
-      name: match.name,
-      sameOwner: match.ownerId === actor,
+    return preview;
+  }
+
+  async search(actor: string, animalId: string, prefixInput: string) {
+    const prefix = prefixInput.trim().toUpperCase();
+    if (!/^AR-[A-Z][0-9]{2,20}$/.test(prefix))
+      throw new InvalidArgumentError(
+        'Enter an AnimalRecord code prefix with at least two digits',
+      );
+    await this.access.findOwnedAnimal(animalId, actor);
+    const matches = await this.store.findAnimalsByCodePrefix(
+      prefix,
+      animalId,
+      10,
+    );
+    const items = await Promise.all(
+      matches.map((match) => this.preview(actor, match)),
+    );
+    await this.access.findOwnedAnimal(animalId, actor);
+    return { items };
+  }
+
+  private async preview(actor: string, animal: GenealogyAnimal) {
+    const preview = {
+      id: animal.id,
+      code: animal.code,
+      name: animal.name,
+      sameOwner: animal.ownerId === actor,
     };
+    try {
+      const key = animalProfilePictureKey(
+        this.photoStorage,
+        animal.ownerId,
+        animal.id,
+        animal.profilePictureUrl,
+      );
+      if (key) {
+        const { downloadUrl } =
+          await this.photoStorage.signAnimalMediaDownload(key);
+        return { ...preview, profilePictureUrl: downloadUrl };
+      }
+    } catch {
+      // A missing preview must not prevent selecting the animal.
+    }
+    return preview;
   }
 
   async add(
     actor: string,
     animalId: string,
     relativeId: string,
-    relationship: ManualRelationship,
+    relationship: RegisteredRelationship,
   ) {
     if (animalId === relativeId)
       throw new InvalidArgumentError('An animal cannot be its own relative');

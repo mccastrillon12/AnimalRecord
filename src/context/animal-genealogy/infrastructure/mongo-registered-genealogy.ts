@@ -38,6 +38,14 @@ const majorityRead = {
   readPreference: 'primary',
   readConcern: { level: 'majority' },
 } as const;
+const lookupProjection = {
+  _id: 0,
+  id: 1,
+  name: 1,
+  code: 1,
+  ownerId: 1,
+  profilePictureUrl: 1,
+} as const;
 
 type ArchivedRegisteredLink = {
   _id: string;
@@ -85,13 +93,27 @@ export class MongoRegisteredGenealogy
   findAnimalByCode(code: string): Promise<GenealogyAnimal | null> {
     return this.db()
       .collection<GenealogyAnimal>('animals')
-      .findOne(
-        { code },
+      .findOne({ code }, { ...majorityRead, projection: lookupProjection });
+  }
+
+  findAnimalsByCodePrefix(
+    prefix: string,
+    excludeAnimalId: string,
+    limit: number,
+  ): Promise<GenealogyAnimal[]> {
+    // In simple collation, ':' sorts immediately after the final ASCII digit.
+    return this.db()
+      .collection<GenealogyAnimal>('animals')
+      .find(
         {
-          ...majorityRead,
-          projection: { _id: 0, id: 1, name: 1, code: 1, ownerId: 1 },
+          code: { $gte: prefix, $lt: `${prefix}:` },
+          id: { $ne: excludeAnimalId },
         },
-      );
+        { ...majorityRead, projection: lookupProjection },
+      )
+      .sort({ code: 1 })
+      .limit(limit)
+      .toArray();
   }
 
   async saveLink(

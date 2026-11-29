@@ -6,6 +6,7 @@ import { ManualRelativePhotos } from '../../context/animal-genealogy/application
 import { RegisteredGenealogy } from '../../context/animal-genealogy/application/registered-genealogy';
 import { AnimalModule } from '../animal/animal.module';
 import { AuthModule } from '../auth/auth.module';
+import { UserModule } from '../user/user.module';
 import { AnimalGenealogyController } from './animal-genealogy.controller';
 import { GenealogyRequestsController } from './genealogy-requests.controller';
 import { GenealogyRequestExpirationRunner } from './genealogy-request-expiration.runner';
@@ -15,7 +16,7 @@ import { ManualRelativePhotoController } from './manual-relative-photo.controlle
 import { RegisteredGenealogyController } from './registered-genealogy.controller';
 
 @Module({
-  imports: [AnimalModule, AuthModule, ManualGenealogyStorageModule],
+  imports: [AnimalModule, AuthModule, UserModule, ManualGenealogyStorageModule],
   controllers: [
     AnimalGenealogyController,
     GenealogyRequestsController,

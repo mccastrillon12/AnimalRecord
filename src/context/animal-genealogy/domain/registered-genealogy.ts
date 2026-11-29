@@ -1,14 +1,20 @@
 import { v5 as uuidFromKey } from 'uuid';
 import { InvalidArgumentError } from '../../shared/domain/errors/InvalidArgumentError';
-import type { ManualRelationship } from './manual-relative';
+import { MANUAL_RELATIONSHIPS } from './manual-relative';
 
 export const REGISTERED_GENEALOGY = Symbol('RegisteredGenealogy');
+export const REGISTERED_RELATIONSHIPS = [
+  ...MANUAL_RELATIONSHIPS,
+  'PARENT',
+] as const;
+export type RegisteredRelationship = (typeof REGISTERED_RELATIONSHIPS)[number];
 
 export type GenealogyAnimal = {
   id: string;
   name: string;
   code: string;
   ownerId: string;
+  profilePictureUrl?: string;
 };
 
 export type RegisteredGenealogyLink = {
@@ -23,13 +29,18 @@ export type RegisteredGenealogyLink = {
 export type RegisteredGenealogyLinkView = {
   id: string;
   relativeAnimalId: string;
-  relationship: ManualRelationship | 'PARENT';
+  relationship: RegisteredRelationship;
   createdAt: string;
   animal?: Pick<GenealogyAnimal, 'id' | 'name' | 'code'>;
 };
 
 export interface RegisteredGenealogyStore {
   findAnimalByCode(code: string): Promise<GenealogyAnimal | null>;
+  findAnimalsByCodePrefix(
+    prefix: string,
+    excludeAnimalId: string,
+    limit: number,
+  ): Promise<GenealogyAnimal[]>;
   saveLink(
     link: RegisteredGenealogyLink,
   ): Promise<{ link: RegisteredGenealogyLink; created: boolean }>;
@@ -59,7 +70,7 @@ function parentSex(sex: string) {
 export function registeredLink(
   animal: { id: string; sex: string },
   relative: { id: string; sex: string },
-  relationship: ManualRelationship,
+  relationship: RegisteredRelationship,
   createdAt: string,
 ): RegisteredGenealogyLink {
   if (animal.id === relative.id)
@@ -79,7 +90,10 @@ export function registeredLink(
   const parent = relationship === 'CHILD' ? animal : relative;
   const child = relationship === 'CHILD' ? relative : animal;
   const knownRole = parentSex(parent.sex);
-  const parentRole = relationship === 'CHILD' ? knownRole : relationship;
+  const parentRole =
+    relationship === 'CHILD' || relationship === 'PARENT'
+      ? knownRole
+      : relationship;
   if (knownRole && knownRole !== parentRole)
     throw new InvalidArgumentError(
       'The parental relationship conflicts with the registered sex',
