@@ -98,26 +98,45 @@ export class RegisteredGenealogy {
     animalId: string,
     relativeId: string,
     relationship: RegisteredRelationship,
+    familyPartnerId?: string,
   ) {
     if (animalId === relativeId)
       throw new InvalidArgumentError('An animal cannot be its own relative');
+    if (
+      familyPartnerId !== undefined &&
+      (relationship !== 'CHILD' ||
+        familyPartnerId === animalId ||
+        familyPartnerId === relativeId)
+    )
+      throw new InvalidArgumentError(
+        'A shared child requires two distinct parents',
+      );
+    const ids = [animalId, relativeId];
+    if (familyPartnerId) ids.push(familyPartnerId);
     return this.writes.run(
-      [animalId, relativeId],
+      ids,
       actor,
       async () => {
-        const animals = await this.access.findOwnedAnimals(
-          [animalId, relativeId],
-          actor,
-        );
+        const animals = await this.access.findOwnedAnimals(ids, actor);
         const animal = animals.get(animalId)!;
         const relative = animals.get(relativeId)!;
+        const at = new Date().toISOString();
+        const source = { id: animalId, sex: animal.sex.value };
+        const target = { id: relativeId, sex: relative.sex.value };
+        const link = registeredLink(source, target, relationship, at);
+        const partner = familyPartnerId && {
+          id: familyPartnerId,
+          sex: animals.get(familyPartnerId)!.sex.value,
+        };
         const result = await this.store.saveLink(
-          registeredLink(
-            { id: animalId, sex: animal.sex.value },
-            { id: relativeId, sex: relative.sex.value },
-            relationship,
-            new Date().toISOString(),
-          ),
+          link,
+          partner
+            ? {
+                partnerLinkId: registeredLink(source, partner, 'PARTNER', at)
+                  ._id,
+                secondParentLink: registeredLink(partner, target, 'CHILD', at),
+              }
+            : undefined,
         );
         return {
           created: result.created,

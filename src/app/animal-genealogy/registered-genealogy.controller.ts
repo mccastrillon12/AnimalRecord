@@ -21,7 +21,14 @@ import {
   ApiTags,
   getSchemaPath,
 } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import {
+  IsIn,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  ValidateIf,
+} from 'class-validator';
 import type { Response } from 'express';
 import { RegisteredGenealogy } from '../../context/animal-genealogy/application/registered-genealogy';
 import {
@@ -86,6 +93,14 @@ class RegisteredLinkBody {
   @ApiProperty({ enum: REGISTERED_RELATIONSHIPS })
   @IsIn(REGISTERED_RELATIONSHIPS)
   relationship: RegisteredRelationship;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Other parent in the confirmed pair. Only for CHILD.',
+  })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsUUID()
+  familyPartnerId?: string;
 }
 
 @ApiTags('animal-genealogy')
@@ -140,7 +155,8 @@ export class RegisteredGenealogyController {
   @Post('registered-links')
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({
-    summary: 'Confirm a genealogy link between animals of the same owner',
+    summary:
+      'Confirm a genealogy link or add a child to a pair of the same owner',
   })
   async add(
     @Request() req: AuthenticatedRequest,
@@ -153,6 +169,7 @@ export class RegisteredGenealogyController {
       animalId,
       body.relativeAnimalId,
       body.relationship,
+      body.familyPartnerId,
     );
     response.status(result.created ? 201 : 200);
     return result.link;

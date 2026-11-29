@@ -142,8 +142,15 @@ function fixture() {
   const session = { inTransaction: () => true } as ClientSession;
   const orderWrite = jest.fn().mockResolvedValue({ modifiedCount: 1 });
   const connection = {
-    transaction: (work: (session: ClientSession) => Promise<unknown>) =>
-      work(session),
+    transaction: async (work: (session: ClientSession) => Promise<unknown>) => {
+      const linksBefore = [...linkRows];
+      try {
+        return await work(session);
+      } catch (error) {
+        linkRows.splice(0, linkRows.length, ...linksBefore);
+        throw error;
+      }
+    },
     db: {
       listCollections: () => ({
         toArray: () =>
@@ -283,11 +290,12 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
     animal: string,
     relativeAnimalId: string,
     relationship: string,
+    familyPartnerId?: string,
   ) =>
     request(app.getHttpServer())
       .post(endpoint(animal))
       .set('Authorization', 'Bearer owner')
-      .send({ relativeAnimalId, relationship });
+      .send({ relativeAnimalId, relationship, familyPartnerId });
 
   it('looks up the exact code with minimal data and rejects direct links to another owner', async () => {
     const path = endpoint(child, 'registered-animals');
@@ -431,6 +439,111 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
     f.reserved.add(grandchild);
     await link(mother, grandchild, 'SIBLING').expect(409);
     expect(f.linkRows).toHaveLength(2);
+  });
+
+  it('adds a registered child to both parents of a confirmed pair and replays without duplicates', async () => {
+    await link(mother, child, 'PARTNER').expect(201);
+    await link(child, grandchild, 'CHILD', mother)
+      .expect(201)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          relativeAnimalId: grandchild,
+          relationship: 'CHILD',
+        });
+      });
+    await link(mother, grandchild, 'CHILD', child).expect(200);
+    expect(f.linkRows).toHaveLength(3);
+    const { items } = (await get(endpoint(grandchild)).expect(200)).body as {
+      items: Array<{ relativeAnimalId: string; relationship: string }>;
+    };
+    expect(items).toContainEqual(
+      expect.objectContaining({
+        relativeAnimalId: mother,
+        relationship: 'MOTHER',
+      }),
+    );
+    expect(items).toContainEqual(
+      expect.objectContaining({
+        relativeAnimalId: child,
+        relationship: 'FATHER',
+      }),
+    );
+  });
+
+  it('keeps the existing child link and adds the missing parent exactly once', async () => {
+    await link(mother, child, 'PARTNER').expect(201);
+    await link(mother, grandchild, 'CHILD').expect(201);
+    await link(mother, grandchild, 'CHILD', child).expect(201);
+    await link(mother, grandchild, 'CHILD', child).expect(200);
+    expect(f.linkRows).toHaveLength(3);
+  });
+
+  it('lets one registered parent have multiple children with each confirmed partner', async () => {
+    const secondPartner = uuid(20);
+    const firstFamily = [grandchild, uuid(21)];
+    const secondFamily = [uuid(22), uuid(23)];
+    for (const [index, id] of [
+      secondPartner,
+      uuid(21),
+      ...secondFamily,
+    ].entries()) {
+      f.animals.push({
+        id,
+        name: `Familiar ${index}`,
+        code: `AR-F02${index}`,
+        sex: 'Hembra',
+        ownerId: 'owner',
+      });
+    }
+    await link(child, mother, 'PARTNER').expect(201);
+    await link(child, secondPartner, 'PARTNER').expect(201);
+    await expect(
+      f.store.hasConfirmedPartnerPair(secondPartner, child),
+    ).resolves.toBe(true);
+    await expect(
+      f.store.hasConfirmedPartnerPair(mother, secondPartner),
+    ).resolves.toBe(false);
+    for (const id of firstFamily)
+      await link(child, id, 'CHILD', mother).expect(201);
+    for (const id of secondFamily)
+      await link(child, id, 'CHILD', secondPartner).expect(201);
+    for (const [parent, expected] of [
+      [child, [...firstFamily, ...secondFamily]],
+      [mother, firstFamily],
+      [secondPartner, secondFamily],
+    ] as const) {
+      const { items } = (await get(endpoint(parent)).expect(200)).body as {
+        items: Array<{ relativeAnimalId: string; relationship: string }>;
+      };
+      expect(
+        items
+          .filter(({ relationship }) => relationship === 'CHILD')
+          .map(({ relativeAnimalId }) => relativeAnimalId)
+          .sort(),
+      ).toEqual([...expected].sort());
+    }
+    expect(f.linkRows).toHaveLength(10);
+  });
+
+  it('requires a confirmed pair, three owned animals and an available reservation state', async () => {
+    await link(mother, grandchild, 'CHILD', child).expect(409);
+    await link(mother, grandchild, 'CHILD', foreign).expect(403);
+    await link(mother, foreign, 'CHILD', child).expect(403);
+    await link(mother, grandchild, 'SIBLING', child).expect(400);
+    await link(mother, grandchild, 'CHILD', grandchild).expect(400);
+    expect(f.linkRows).toHaveLength(0);
+    await link(mother, child, 'PARTNER').expect(201);
+    f.reserved.add(child);
+    await link(mother, grandchild, 'CHILD', child).expect(409);
+    expect(f.linkRows).toHaveLength(1);
+  });
+
+  it('leaves neither proposed parent link if the second one would make a cycle', async () => {
+    await link(mother, child, 'PARTNER').expect(201);
+    await link(grandchild, child, 'CHILD').expect(201);
+    const before = [...f.linkRows];
+    await link(mother, grandchild, 'CHILD', child).expect(409);
+    expect(f.linkRows).toEqual(before);
   });
 
   it('keeps the historical relationship and old name after a later change', async () => {

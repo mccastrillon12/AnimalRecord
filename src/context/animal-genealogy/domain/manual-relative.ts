@@ -14,6 +14,7 @@ export type ManualRelativeSex = (typeof MANUAL_RELATIVE_SEXES)[number];
 
 export type AddManualRelative = {
   anchorId?: string;
+  familyPartnerId?: string;
   relationship: ManualRelationship;
   name: string;
   sex?: ManualRelativeSex;
@@ -25,6 +26,7 @@ export type AddManualRelative = {
 export type ManualRelative = {
   id: string;
   anchorId: string;
+  familyPartnerId?: string;
   relationship: ManualRelationship;
   name: string;
   sex?: ManualRelativeSex;

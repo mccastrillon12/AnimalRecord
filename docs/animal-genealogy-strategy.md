@@ -32,6 +32,14 @@ preparan al arrancar en la conexión Mongo del backend. Cada alta guarda el
 pariente y el vínculo en la misma fila. El ítem nuevo solo se puede unir a
 la raíz o a una referencia existente del mismo árbol.
 
+Para agregar una cría manual desde el «+» de una pareja, enviar
+`relationship: "CHILD"` y `familyPartnerId` con el ID del segundo progenitor.
+`anchorId` identifica al primero, o se omite para usar la raíz. La pareja
+manual debe existir en el mismo árbol. Si el segundo progenitor es un animal
+registrado, se exige un vínculo de pareja confirmado con la raíz. La cría se
+guarda una vez en el árbol de origen y sus lecturas activas e históricas
+incluyen `familyPartnerId`. La foto sigue asociada al ID de la cría manual.
+
 La integración con Flutter incluye la [campanita compartida](#contrato-de-avisos-para-flutter)
 y el push de solicitudes entrantes.
 
@@ -126,6 +134,13 @@ su copia.
   mismo vínculo, incluso desde la perspectiva inversa. Ambos animales deben
   ser del tutor y estar disponibles para escritura. El vínculo se confirma
   de inmediato y sin avisos. Un ciclo de ascendencia devuelve 409.
+- Para agregar una cría registrada desde una pareja confirmada, enviar
+  `{ relativeAnimalId, relationship: "CHILD", familyPartnerId }` en esa ruta.
+  `animalId` y `familyPartnerId` identifican los dos padres. Los tres animales
+  deben pertenecer al tutor que llama. La escritura guarda ambos vínculos en
+  una transacción y devuelve el vínculo visto desde `animalId`. Responde 201
+  si agregó algún vínculo y 200 si ambos ya existían. Flutter puede recargar
+  los vínculos de los padres y la cría para mostrar el nuevo estado.
 - `GET /animals/{animalId}/genealogy/registered-links` devuelve
   `{ animalId, items, nextCursor? }`. Cada ítem incluye `id`,
   `relativeAnimalId`, `relationship`, `createdAt` y, cuando la ficha existe,
@@ -181,7 +196,11 @@ se guarda junto al corte manual y la ficha activa conserva los vínculos.
 - **Hermano y pareja.** Relaciones recíprocas. La solicitud de hermano descrita
   en el prototipo se traduce en un vínculo de hermandad. La propuesta es
   mantenerla explícita sin adjudicar los progenitores de un animal al otro.
-  Una pareja tampoco establece parentesco con las crías del otro animal.
+  La pareja por sí sola no establece parentesco con crías. El alta explícita
+  desde una pareja confirmada vincula a los dos padres con la cría indicada.
+  Un animal admite varias parejas y cada pareja admite varias crías. Se elige
+  la pareja en cada alta, sea una cría manual o registrada. Las crías de las
+  demás parejas conservan sus vínculos.
 - Rechazar vínculos consigo mismo, duplicados directos o inversos y ciclos de
   ascendencia. Revalidar los límites y las versiones al aceptar. La verificación
   de ciclos requiere coordinación transaccional de cambios de topología,
@@ -449,6 +468,9 @@ consultar la ficha activa de otro tutor.
 
 ## Decisiones para confirmar
 
+- Consentimiento para el alta conjunta de una cría registrada con animales
+  registrados de distintos tutores. Asociación de una cría registrada con un
+  segundo progenitor manual, que solo tiene identidad en su árbol de origen.
 - Hermandad explícita sin copiar progenitores. Confirmar también si se pueden
   retirar vínculos ya confirmados y qué consentimiento se pide para hacerlo.
 - Tratamiento del aviso asociado a solicitudes cerradas por cambio de

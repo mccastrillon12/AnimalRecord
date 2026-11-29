@@ -11,6 +11,7 @@ import type { ArchiveDefinition } from '../../animal-transfer/domain/ownership-a
 import { prepareTransferFlowStorage } from '../../animal-transfer/infrastructure/persistence/mongo/prepare-transfer-flow-storage';
 import { ConflictError } from '../../shared/domain/errors/ConflictError';
 import {
+  registeredLinkId,
   registeredLinkView,
   type GenealogyAnimal,
   type RegisteredGenealogyLink,
@@ -118,10 +119,27 @@ export class MongoRegisteredGenealogy
 
   async saveLink(
     link: RegisteredGenealogyLink,
+    family?: Parameters<RegisteredGenealogyStore['saveLink']>[1],
   ): ReturnType<RegisteredGenealogyStore['saveLink']> {
     try {
       return await this.connection.transaction(
-        (session) => this.saveLinkInTransaction(link, session, this.connection),
+        async (session) => {
+          await this.lockTopology(session, this.connection);
+          if (family && !(await this.hasLink(family.partnerLinkId, session)))
+            throw new ConflictError(
+              'The parents must be a confirmed genealogy pair',
+            );
+          const primary = await this.saveLinkWithTopologyLock(link, session);
+          if (!family) return primary;
+          const secondary = await this.saveLinkWithTopologyLock(
+            family.secondParentLink,
+            session,
+          );
+          return {
+            link: primary.link,
+            created: primary.created || secondary.created,
+          };
+        },
         {
           readPreference: 'primary',
           readConcern: { level: 'snapshot' },
@@ -140,10 +158,21 @@ export class MongoRegisteredGenealogy
     }
   }
 
-  async hasLink(id: string, session: ClientSession) {
+  hasConfirmedPartnerPair(
+    animalId: string,
+    partnerId: string,
+  ): Promise<boolean> {
+    const [leftId, rightId] = [animalId, partnerId].sort();
+    return this.hasLink(registeredLinkId(leftId, rightId, 'PARTNER'));
+  }
+
+  async hasLink(id: string, session?: ClientSession) {
     const existing = await this.db()
       .collection<RegisteredGenealogyLink>(registeredLinks.name)
-      .findOne({ _id: id }, { session, projection: { _id: 1 } });
+      .findOne(
+        { _id: id },
+        { ...(session ? { session } : majorityRead), projection: { _id: 1 } },
+      );
     return !!existing;
   }
 
@@ -152,14 +181,17 @@ export class MongoRegisteredGenealogy
     session: ClientSession,
     connection: Connection,
   ): ReturnType<RegisteredGenealogyStore['saveLink']> {
+    await this.lockTopology(session, connection);
+    return this.saveLinkWithTopologyLock(link, session);
+  }
+
+  private async lockTopology(session: ClientSession, connection: Connection) {
     if (this.connection !== connection || !session.inTransaction())
       throw new ConflictError(
         'Registered genealogy requires the application transaction',
       );
-    const db = this.db();
-    const links = db.collection<RegisteredGenealogyLink>(registeredLinks.name);
     // Disjoint new edges can form a cycle together. Order all graph mutations before reading reachability.
-    const lock = await db
+    const lock = await this.db()
       .collection<{ _id: string; revision: number }>(registeredLinks.name)
       .updateOne(
         { _id: mutationGuard },
@@ -170,7 +202,15 @@ export class MongoRegisteredGenealogy
       throw new ServiceUnavailableException(
         'Registered genealogy topology is unavailable',
       );
+  }
 
+  private async saveLinkWithTopologyLock(
+    link: RegisteredGenealogyLink,
+    session: ClientSession,
+  ): ReturnType<RegisteredGenealogyStore['saveLink']> {
+    const links = this.db().collection<RegisteredGenealogyLink>(
+      registeredLinks.name,
+    );
     const existing = await links.findOne({ _id: link._id }, { session });
     if (existing) {
       if (
