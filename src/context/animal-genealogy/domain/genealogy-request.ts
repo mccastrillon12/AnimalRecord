@@ -44,6 +44,7 @@ export type GenealogyRequest = {
   expiresAt: string;
   resolvedAt?: string;
   closureReason?: 'OWNER_CHANGED';
+  inboundPushRevision?: number;
 };
 export type GenealogyRequestCursor = { at: string; id: string };
 export type GenealogyOwnerStamp = Pick<

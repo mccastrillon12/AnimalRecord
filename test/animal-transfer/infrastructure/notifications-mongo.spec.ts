@@ -39,7 +39,9 @@ describe('Notification Mongo query contracts, no Mongo connection', () => {
       Object.keys(f.calls[0].settings.projection as object).sort(),
     ).toEqual([
       '_id',
+      'animalId',
       'createdAt',
+      'genealogyRequestId',
       'itemIds',
       'readAt',
       'text',

@@ -222,7 +222,6 @@ pendiente», Flutter puede cruzar la lista de solicitudes enviadas.
   transferencia, crea el vínculo con la misma validación de ciclos que
   el alta directa y registra el resultado. La colección
   `animal_genealogy_requests` y sus índices se preparan al arrancar.
-  La campanita y el push corresponden al siguiente bloque.
 
 ## Canales de notificación y navegación
 
@@ -252,6 +251,58 @@ original abra el estado vigente, sin generar otro aviso hasta acordarlo
 con producto. La regla de vencimiento aplica a pendientes y
 debe bloquear decisiones a partir de `expiresAt`, aunque el cierre en segundo
 plano se guarde después.
+
+### Contrato de avisos para Flutter
+
+Las rutas existentes `GET /notifications`, `GET /notifications/{id}`,
+`GET /notifications/unread-count`, `PATCH /notifications/{id}/read` y
+`PATCH /notifications/read-all` incluyen genealogía. Cada aviso lleva
+`id`, `type`, `genealogyRequestId`, `animalId` del animal del tutor que
+recibe ese aviso, `itemIds: []`, `title`, `text`, `createdAt` y, cuando
+se lee, `readAt`. El modelo compartido de Flutter debe tolerar referencias
+opcionales y tipos nuevos. Los avisos de transferencia conservan
+`transferId` y su formato actual.
+
+| `type` | Uso |
+| --- | --- |
+| `ANIMAL_GENEALOGY_REQUEST_RECEIVED` | Consultar `GET /animal-genealogy/requests/{genealogyRequestId}` al abrir desde la campanita o el push. Ofrecer Confirmar y Rechazar si el detalle es entrante y sigue en `PENDING`. Tras confirmar, abrir la genealogía de `animalId`. |
+| `ANIMAL_GENEALOGY_ACCEPTED` | El solicitante abre la genealogía de `animalId`. |
+| `ANIMAL_GENEALOGY_REJECTED` | Informativo para el solicitante. |
+| `ANIMAL_GENEALOGY_RESPONSE_ACCEPTED`, `ANIMAL_GENEALOGY_RESPONSE_REJECTED` | Confirmación informativa para el receptor. |
+| `ANIMAL_GENEALOGY_EXPIRED` | Informativo para el solicitante. |
+
+Al abrir un aviso recibido con la solicitud en `EXPIRED`, mostrar el
+vencimiento. Para `CANCELLED`, `ACCEPTED` y `REJECTED`, mostrar su
+resultado y ocultar los botones. Si una decisión devuelve 409, refrescar
+el detalle. Al marcar leído, conservar la solicitud y su estado. La
+política general de retención de 60 días de avisos queda pendiente.
+
+### Push y activación
+
+El backend guarda la solicitud, el aviso inicial y su entrada de envío
+en la misma transacción. Las respuestas y el vencimiento guardan sus
+avisos en la transacción que cambia el estado. Los índices de solicitudes
+y bandeja se preparan al arranque con la conexión Mongo existente.
+El aviso inicial se crea desde este despliegue. Una solicitud previa
+conserva su estado y generará los avisos de respuesta o vencimiento cuando
+se resuelva.
+
+Solo el aviso recibido puede salir por FCM. Antes de conceder el envío se
+comprueban destinatario, vigencia, versiones de propiedad de ambos animales
+y registro actual del dispositivo. El bloque reutiliza el mismo proyecto
+Firebase y el registro de instalaciones de transferencias. Con
+`TRANSFER_PUSH_ENABLED=true`, agregar `GENEALOGY_PUSH_FROM` en UTC
+ISO 8601 con milisegundos para incorporar solo las solicitudes nuevas desde
+ese instante. Si se omite, la campanita sigue disponible. El valor de
+`TRANSFER_PUSH_FROM` sigue aplicando a transferencias.
+
+El payload `data` lleva cuatro cadenas: `schemaVersion: "1"`,
+`type: "ANIMAL_GENEALOGY_REQUEST_RECEIVED"`, `notificationId` y
+`genealogyRequestId`. Flutter debe crear el canal Android
+`animal_genealogy` antes de habilitar el push y usar el mismo registro FCM
+en iOS. En el dispositivo, verificar recepción en segundo plano y apertura
+de la solicitud con la cuenta receptora. Probar también el rechazo, la
+apertura tras vencimiento y la convivencia con los avisos de transferencias.
 
 ## Qué pasa cuando se transfiere un animal
 

@@ -1,0 +1,115 @@
+import { v5 as uuidFromKey } from 'uuid';
+import type {
+  GenealogyNoticeType,
+  NotificationRecord,
+} from '../../notification/domain/notification';
+import {
+  GENEALOGY_PUSH_PROTOCOL,
+  GENEALOGY_RECEIVED_NOTICE,
+  type PushOutbox,
+} from '../../notification/domain/notification-push';
+import type {
+  GenealogyParticipant,
+  GenealogyRequest,
+} from './genealogy-request';
+
+function notice(
+  request: GenealogyRequest,
+  participant: GenealogyParticipant,
+  type: GenealogyNoticeType,
+  title: string,
+  text: string,
+  at: string,
+): NotificationRecord {
+  return {
+    _id: uuidFromKey(
+      `https://animalrecord.app/genealogy/notice/${request._id}/${type}`,
+      uuidFromKey.URL,
+    ),
+    userId: participant.ownerId,
+    animalId: participant.animalId,
+    genealogyRequestId: request._id,
+    type,
+    itemIds: [],
+    title,
+    text,
+    createdAt: at,
+  };
+}
+
+const roles = {
+  FATHER: 'padre',
+  MOTHER: 'madre',
+  CHILD: 'cría',
+  SIBLING: 'hermano o hermana',
+  PARTNER: 'pareja',
+} as const;
+
+export function receivedGenealogyNotice(request: GenealogyRequest) {
+  const received = notice(
+    request,
+    request.target,
+    GENEALOGY_RECEIVED_NOTICE,
+    'Solicitud de parentesco',
+    `¿Confirmas que ${request.target.name} es ${roles[request.relationship]} de ${request.source.name}?`,
+    request.createdAt,
+  );
+  const outbox: PushOutbox = {
+    _id: uuidFromKey(
+      `https://animalrecord.app/genealogy/outbox/${received._id}`,
+      uuidFromKey.URL,
+    ),
+    pushProtocol: GENEALOGY_PUSH_PROTOCOL,
+    genealogyRequestId: request._id,
+    userId: received.userId,
+    notificationId: received._id,
+    status: 'PENDING',
+    revision: 0,
+    attempts: 0,
+    createdAt: received.createdAt,
+  };
+  return { received, outbox };
+}
+
+export function genealogyResolutionNotices(
+  request: GenealogyRequest,
+  status: GenealogyRequest['status'],
+  at: string,
+): NotificationRecord[] {
+  const { source, target } = request;
+  if (status === 'EXPIRED')
+    return [
+      notice(
+        request,
+        source,
+        'ANIMAL_GENEALOGY_EXPIRED',
+        'Solicitud de parentesco vencida',
+        `Venció el plazo para enlazar a ${source.name} y ${target.name}. La solicitud quedó sin respuesta.`,
+        at,
+      ),
+    ];
+  if (status !== 'ACCEPTED' && status !== 'REJECTED') return [];
+
+  const accepted = status === 'ACCEPTED';
+  const label = accepted ? 'aceptada' : 'rechazada';
+  return [
+    notice(
+      request,
+      source,
+      accepted ? 'ANIMAL_GENEALOGY_ACCEPTED' : 'ANIMAL_GENEALOGY_REJECTED',
+      `Solicitud de parentesco ${label}`,
+      `El otro tutor ${accepted ? 'aceptó' : 'rechazó'} el vínculo entre ${source.name} y ${target.name}.`,
+      at,
+    ),
+    notice(
+      request,
+      target,
+      accepted
+        ? 'ANIMAL_GENEALOGY_RESPONSE_ACCEPTED'
+        : 'ANIMAL_GENEALOGY_RESPONSE_REJECTED',
+      `Solicitud de parentesco ${label}`,
+      `${accepted ? 'Aceptaste' : 'Rechazaste'} el vínculo entre ${source.name} y ${target.name}.`,
+      at,
+    ),
+  ];
+}

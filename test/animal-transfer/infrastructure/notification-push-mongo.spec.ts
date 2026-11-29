@@ -9,9 +9,73 @@ import { NotificationDeviceSchema } from '../../../src/context/notification/infr
 import { TransferOutboxSchema } from '../../../src/context/animal-transfer/infrastructure/persistence/mongo/transfer-request.schema';
 import { pushFixture } from '../fixtures/notification-push.fixture';
 import { promotionTestId as id } from '../fixtures/media-promotion.fixture';
+import { otpActor } from '../fixtures/transfer-otp.fixture';
+import {
+  GENEALOGY_PUSH_PROTOCOL,
+  GENEALOGY_RECEIVED_NOTICE,
+} from '../../../src/context/notification/domain/notification-push';
+import type { MongoGenealogyRequests } from '../../../src/context/animal-genealogy/infrastructure/mongo-genealogy-requests';
 
 describe('push Mongo adapter contract (no database connection)', () => {
   const activation = '2026-10-29T12:00:00.000Z';
+
+  it.each([
+    ['disabled', undefined, true, []],
+    ['before cutoff', '2026-10-29T12:00:00.001Z', true, []],
+    ['stale', activation, false, ['NOT_GRANTED']],
+    ['pending', activation, true, ['ACCEPTED']],
+  ] as const)(
+    'handles a genealogy delivery when %s',
+    async (_case, cutoff, current, outcomes) => {
+      const fence = jest.fn().mockResolvedValue(current);
+      const genealogy = {
+        fencePendingPush: fence,
+      } as unknown as MongoGenealogyRequests;
+      const f = pushFixture(activation, cutoff, genealogy);
+      const outbox = f.tables.notification_outbox.get(id(1))!;
+      delete outbox.transferId;
+      Object.assign(outbox, {
+        genealogyRequestId: id(3),
+        pushProtocol: GENEALOGY_PUSH_PROTOCOL,
+      });
+      const notice = f.tables.notifications.get(id(2))!;
+      delete notice.transferId;
+      Object.assign(notice, {
+        genealogyRequestId: id(3),
+        animalId: id(4),
+        itemIds: [],
+        type: GENEALOGY_RECEIVED_NOTICE,
+      });
+      await expect(f.processor.work()).resolves.toEqual(outcomes);
+      expect(
+        f.tables.animal_transfers.get(id(3))?.inboundPushRevision,
+      ).toBeUndefined();
+      if (outcomes.length)
+        expect(fence).toHaveBeenCalledWith(
+          id(3),
+          otpActor,
+          id(4),
+          activation,
+          activation,
+          f.session,
+          f.connection,
+        );
+      else expect(fence).not.toHaveBeenCalled();
+      if (current && cutoff === activation) {
+        expect(f.send).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: {
+              genealogyRequestId: id(3),
+              notificationId: id(2),
+              recipientId: otpActor,
+            },
+          }),
+        );
+        await expect(f.processor.work()).resolves.toEqual([]);
+        expect(f.send).toHaveBeenCalledTimes(1);
+      } else expect(f.send).not.toHaveBeenCalled();
+    },
+  );
 
   it('filters old outbox and ready work even when they have the current protocol marker', async () => {
     const older = pushFixture('2026-10-29T12:00:00.001Z');

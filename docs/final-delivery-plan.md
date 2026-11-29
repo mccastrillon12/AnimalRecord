@@ -8,21 +8,23 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-11-28. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
-- **Genealogía — solicitudes entre tutores, 2026-11-28.** Base
-  `a253434` en `feature/animal-genealogy`, coincidente con su referencia
-  remota. Implementadas las rutas para enviar, listar, consultar, decidir y
-  cancelar. La solicitud vence a los 30 días, guarda un vínculo canónico al
-  aceptar y cierra las pendientes por cambio de dueño en el traspaso
-  `direct-s3`. La decisión verifica y actualiza ambos controles de propiedad
-  en la misma transacción. Colección e índices se preparan al arrancar.
+- **Genealogía — campanita y push, 2026-11-28.** Base `379166a` en
+  `feature/animal-genealogy`, coincidente con su referencia remota. La bandeja
+  compartida incluye solicitud recibida, respuestas y vencimiento. La
+  solicitud vence a los 30 días y la aceptación registra el vínculo. El
+  traspaso `direct-s3` cierra las pendientes afectadas por cambios de dueño.
+  Los índices se preparan al arrancar. Solo la solicitud recibida admite push.
+  Su corte `GENEALOGY_PUSH_FROM` es opcional y reutiliza la instalación y
+  el proyecto Firebase existentes. El envío comprueba la vigencia y ambos
+  dueños en la misma transacción que concede el intento.
   **Validación local.** Compilación y ESLint focalizado correctos. Pasaron
-  224 pruebas en nueve suites de genealogía y transferencias con Mongo y S3
-  simulados, incluidas las cinco nuevas sobre solicitudes HTTP.
-  **Siguiente.** Añadir la campanita y después el push al receptor de una
-  solicitud nueva. Los motivos de cierre permiten consultar el estado al
-  abrir un aviso. Verificar el prefijo de fotos y el traspaso en AWS antes
-  de habilitar.
-  [Contrato de solicitudes](./animal-genealogy-strategy.md#solicitudes-entre-tutores).
+  3908 pruebas en 144 suites de genealogía y transferencias. Verificados el
+  contrato HTTP mixto, los avisos sin duplicados y el envío con Mongo, FCM y
+  S3 simulados.
+  **Siguiente.** Integrar la bandeja mixta y el canal Android en Flutter antes
+  de configurar el corte para nuevas solicitudes. Verificar el push en Android
+  y iOS y el traspaso con fotos en AWS. Este bloque se verificó localmente.
+  [Contrato de avisos](./animal-genealogy-strategy.md#contrato-de-avisos-para-flutter).
 - **Base verificada.** `290815e` en `codex/transfer-notifications`, con
   árbol limpio al iniciar el bloque 346.
   El bloque **331** implementa el primer traspaso en el mismo backend con

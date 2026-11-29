@@ -80,22 +80,26 @@ function collection(rows: Row[]) {
       Promise.resolve(structuredClone(select(filter)[0] ?? null)),
     find: (filter: Row) => ({
       toArray: () => Promise.resolve(structuredClone(select(filter))),
-      sort: (sort: Sort) => ({
-        limit: (limit: number) => ({
-          toArray: () => {
-            const page = select(filter).sort((a, b) => {
-              for (const [field, direction] of Object.entries(sort)) {
-                const order = String(a[field]).localeCompare(String(b[field]));
-                if (order) return order * direction;
-              }
-              return 0;
-            });
-            return Promise.resolve(structuredClone(page.slice(0, limit)));
-          },
-        }),
-      }),
+      sort: (sort: Sort) => {
+        const page = select(filter).sort((a, b) => {
+          for (const [field, direction] of Object.entries(sort)) {
+            const order = String(a[field]).localeCompare(String(b[field]));
+            if (order) return order * direction;
+          }
+          return 0;
+        });
+        return {
+          toArray: () => Promise.resolve(structuredClone(page)),
+          limit: (limit: number) => ({
+            toArray: () =>
+              Promise.resolve(structuredClone(page.slice(0, limit))),
+          }),
+        };
+      },
     }),
     insertOne: (row: Row) => Promise.resolve(rows.push(structuredClone(row))),
+    insertMany: (batch: Row[]) =>
+      Promise.resolve(rows.push(...structuredClone(batch))),
     updateOne: jest.fn(
       (filter: Row, mutation: Parameters<typeof change>[1]) => {
         const row = select(filter)[0];
@@ -113,6 +117,8 @@ function collection(rows: Row[]) {
 
 function fixture() {
   const rows: Row[] = [];
+  const notices: Row[] = [];
+  const outbox: Row[] = [];
   const controls = [
     {
       animalId: source,
@@ -153,13 +159,19 @@ function fixture() {
         toArray: () =>
           Promise.resolve([
             { name: 'animal_genealogy_requests', type: 'collection' },
+            { name: 'notifications', type: 'collection' },
+            { name: 'notification_outbox', type: 'collection' },
           ]),
       }),
       collection: (name: string) => {
         if (name === 'animal_ownership_controls') return ownerRows;
         if (name === 'animals') return animalRows;
         return {
-          ...requestRows,
+          ...(name === 'notifications'
+            ? collection(notices)
+            : name === 'notification_outbox'
+              ? collection(outbox)
+              : requestRows),
           listIndexes: () => ({ toArray: () => Promise.resolve(indexes) }),
           createIndex: (key: Row, options: Row) =>
             Promise.resolve(indexes.push({ key, ...options })),
@@ -181,6 +193,8 @@ function fixture() {
     store,
     controls,
     rows,
+    notices,
+    outbox,
     stored,
     saveLink,
     indexes,
@@ -285,6 +299,19 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
       }),
     );
     expect(f.rows).toHaveLength(1);
+    expect(f.notices).toHaveLength(1);
+    expect(f.notices[0]).toMatchObject({
+      userId: recipient,
+      type: 'ANIMAL_GENEALOGY_REQUEST_RECEIVED',
+      genealogyRequestId: body.id,
+      animalId: target,
+      itemIds: [],
+    });
+    expect(f.outbox).toHaveLength(1);
+    expect(f.outbox[0]).toMatchObject({
+      notificationId: f.notices[0]._id,
+      pushProtocol: 'GENEALOGY_RECEIVED_V1',
+    });
   });
 
   it('accepts only as recipient, saves the link in the same transaction, and replays the outcome', async () => {
@@ -329,6 +356,15 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
     await decide(id, recipient, 'ACCEPT').expect(200, accepted.body);
     await decide(id, recipient, 'REJECT').expect(409);
     expect(f.saveLink).toHaveBeenCalledTimes(2);
+    expect(f.notices.slice(1)).toMatchObject([
+      { userId: actor, animalId: source, type: 'ANIMAL_GENEALOGY_ACCEPTED' },
+      {
+        userId: recipient,
+        animalId: target,
+        type: 'ANIMAL_GENEALOGY_RESPONSE_ACCEPTED',
+      },
+    ]);
+    expect(f.outbox).toHaveLength(1);
   });
 
   it('releases the pending slot on cancellation, rejection and expiry', async () => {
@@ -352,10 +388,33 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
     });
     expect(f.stored(expiring).status).toBe('PENDING');
     await f.store.expireBatch(100);
+    await f.store.expireBatch(100);
     expect(f.stored(expiring)).toMatchObject({ status: 'EXPIRED' });
     expect(f.stored(expiring).activeLinkId).toBeUndefined();
     await decide(expiring, recipient, 'ACCEPT').expect(409);
     await send(13).expect(201);
+    expect(
+      f.notices.filter(
+        (row) => row.type !== 'ANIMAL_GENEALOGY_REQUEST_RECEIVED',
+      ),
+    ).toMatchObject([
+      {
+        genealogyRequestId: next,
+        userId: actor,
+        type: 'ANIMAL_GENEALOGY_REJECTED',
+      },
+      {
+        genealogyRequestId: next,
+        userId: recipient,
+        type: 'ANIMAL_GENEALOGY_RESPONSE_REJECTED',
+      },
+      {
+        genealogyRequestId: expiring,
+        userId: actor,
+        type: 'ANIMAL_GENEALOGY_EXPIRED',
+      },
+    ]);
+    expect(f.outbox).toHaveLength(4);
     expect(f.saveLink).not.toHaveBeenCalled();
   });
 
@@ -404,5 +463,30 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
     await get(recipient)
       .query({ direction: 'OUTGOING', cursor: nextCursor })
       .expect(400);
+  });
+
+  it('fences a pending push to the current owner and suppresses expired or resolved requests', async () => {
+    const id = idOf(await send(10).expect(201));
+    const row = f.stored(id);
+    const fence = (at: string, user = recipient) =>
+      f.store.fencePendingPush(
+        id,
+        user,
+        target,
+        row.createdAt,
+        at,
+        f.session,
+        f.connection,
+      );
+    await expect(fence(row.createdAt, actor)).resolves.toBe(false);
+    await expect(fence(row.expiresAt)).resolves.toBe(false);
+    f.controls[0].ownershipVersion = 2;
+    await expect(fence(row.createdAt)).resolves.toBe(false);
+    f.controls[0].ownershipVersion = 1;
+    await expect(fence(row.createdAt)).resolves.toBe(true);
+    expect(row.inboundPushRevision).toBe(1);
+    await decide(id, recipient, 'REJECT').expect(200);
+    await expect(fence(row.createdAt)).resolves.toBe(false);
+    expect(row.inboundPushRevision).toBe(1);
   });
 });

@@ -1,16 +1,26 @@
 // New requests opt in explicitly. Rows from the dormant generic queue stay isolated.
 export const PUSH_PROTOCOL = 'TRANSFER_RECEIVED_V1' as const;
+export const GENEALOGY_PUSH_PROTOCOL = 'GENEALOGY_RECEIVED_V1' as const;
 export const TRANSFER_RECEIVED_NOTICE = 'ANIMAL_TRANSFER_RECEIVED' as const;
+export const GENEALOGY_RECEIVED_NOTICE =
+  'ANIMAL_GENEALOGY_REQUEST_RECEIVED' as const;
 export const PUSH_ACTIVATION_FROM = Symbol('PushActivationFrom');
+export const GENEALOGY_PUSH_ACTIVATION_FROM = Symbol(
+  'GenealogyPushActivationFrom',
+);
+export type PushProtocol =
+  | typeof PUSH_PROTOCOL
+  | typeof GENEALOGY_PUSH_PROTOCOL;
 export type PushOutbox = {
   _id: string;
   notificationId: string;
   userId: string;
-  transferId: string;
+  transferId?: string;
+  genealogyRequestId?: string;
   status: 'PENDING' | 'EXPANDING' | 'EXPANDED';
   createdAt: string;
   attempts: number; // Legacy field; physical attempts live in separate rows.
-  pushProtocol?: 'DEVICE_REVISION_V1' | typeof PUSH_PROTOCOL;
+  pushProtocol?: 'DEVICE_REVISION_V1' | PushProtocol;
   cursor?: string;
   revision?: number;
 };
@@ -22,11 +32,12 @@ export type PushOutcome =
   | 'UNKNOWN';
 export type PushDelivery = {
   _id: string;
-  pushProtocol?: typeof PUSH_PROTOCOL;
+  pushProtocol?: PushProtocol;
   sourceCreatedAt?: string;
   outboxId: string;
   notificationId: string;
-  transferId: string;
+  transferId?: string;
+  genealogyRequestId?: string;
   userId: string;
   installationId: string;
   deviceRevision: number;
@@ -56,7 +67,8 @@ export type PushGrant = {
   animalCount: number;
   data: Readonly<{
     notificationId: string;
-    transferId: string;
+    transferId?: string;
+    genealogyRequestId?: string;
     recipientId: string;
   }>;
 };

@@ -2,6 +2,7 @@ import { request } from 'node:https';
 import {
   type NotificationPushProvider,
   type PushProviderResult,
+  GENEALOGY_RECEIVED_NOTICE,
   TRANSFER_RECEIVED_NOTICE,
 } from '../domain/notification-push';
 
@@ -135,6 +136,9 @@ export class FcmNotificationPush {
     if (!bearer) throw new Error('FCM access token is unavailable');
     return {
       send: async ({ token, animalCount, data }) => {
+        if (Boolean(data.genealogyRequestId) === Boolean(data.transferId))
+          throw new Error('A push requires one notification resource');
+        const genealogy = Boolean(data.genealogyRequestId);
         const count =
           animalCount === 1 ? '1 animal' : `${animalCount} animales`;
         const reply = await this.post(
@@ -143,22 +147,38 @@ export class FcmNotificationPush {
           JSON.stringify({
             message: {
               token,
-              notification: {
-                title: `¡Te acaban de transferir ${count}!`,
-                body:
-                  animalCount === 1
-                    ? 'Acéptalo y hazle seguimiento a su información.'
-                    : 'Acéptalos y hazle seguimiento a su información.',
-              },
+              notification: genealogy
+                ? {
+                    title: 'Solicitud de parentesco',
+                    body: 'Tienes una solicitud de parentesco pendiente.',
+                  }
+                : {
+                    title: `¡Te acaban de transferir ${count}!`,
+                    body:
+                      animalCount === 1
+                        ? 'Acéptalo y hazle seguimiento a su información.'
+                        : 'Acéptalos y hazle seguimiento a su información.',
+                  },
               data: {
                 schemaVersion: '1',
-                type: TRANSFER_RECEIVED_NOTICE,
                 notificationId: data.notificationId,
-                transferId: data.transferId,
+                ...(genealogy
+                  ? {
+                      type: GENEALOGY_RECEIVED_NOTICE,
+                      genealogyRequestId: data.genealogyRequestId,
+                    }
+                  : {
+                      type: TRANSFER_RECEIVED_NOTICE,
+                      transferId: data.transferId,
+                    }),
               },
               android: {
                 priority: 'HIGH',
-                notification: { channel_id: 'animal_transfers' },
+                notification: {
+                  channel_id: genealogy
+                    ? 'animal_genealogy'
+                    : 'animal_transfers',
+                },
               },
               apns: {
                 headers: { 'apns-push-type': 'alert', 'apns-priority': '10' },

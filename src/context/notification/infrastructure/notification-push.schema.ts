@@ -1,6 +1,7 @@
 import { Schema } from 'mongoose';
 import {
   PUSH_PROTOCOL,
+  GENEALOGY_PUSH_PROTOCOL,
   PushAttempt,
   PushDelivery,
 } from '../domain/notification-push';
@@ -23,11 +24,25 @@ const options = (collection: string) => ({
 export const PushDeliverySchema = new Schema<PushDelivery>(
   {
     _id: id,
-    pushProtocol: { type: String, enum: [PUSH_PROTOCOL] },
+    pushProtocol: {
+      type: String,
+      enum: [PUSH_PROTOCOL, GENEALOGY_PUSH_PROTOCOL],
+    },
     sourceCreatedAt: String,
     outboxId: id,
     notificationId: id,
-    transferId: id,
+    transferId: {
+      type: String,
+      required: function (this: PushDelivery) {
+        return this.pushProtocol !== GENEALOGY_PUSH_PROTOCOL;
+      },
+    },
+    genealogyRequestId: {
+      type: String,
+      required: function (this: PushDelivery) {
+        return this.pushProtocol === GENEALOGY_PUSH_PROTOCOL;
+      },
+    },
     userId: id,
     installationId: id,
     deviceRevision: { type: Number, required: true },

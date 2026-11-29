@@ -7,12 +7,21 @@ import {
 } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { type ClientSession, type Connection, mongo } from 'mongoose';
-import type { FlowCollection } from '../../animal-transfer/domain/transfer-flow-mongo-requirements';
+import {
+  FLOW_REQUIREMENTS,
+  type FlowCollection,
+} from '../../animal-transfer/domain/transfer-flow-mongo-requirements';
 import { prepareTransferFlowStorage } from '../../animal-transfer/infrastructure/persistence/mongo/prepare-transfer-flow-storage';
 import { ConflictError } from '../../shared/domain/errors/ConflictError';
 import { DomainError } from '../../shared/domain/DomainError';
 import { ForbiddenError } from '../../shared/domain/errors/ForbiddenError';
 import { ResourceNotFoundError } from '../../shared/domain/errors/ResourceNotFoundError';
+import type { NotificationRecord } from '../../notification/domain/notification';
+import type { PushOutbox } from '../../notification/domain/notification-push';
+import {
+  genealogyResolutionNotices,
+  receivedGenealogyNotice,
+} from '../domain/genealogy-notices';
 import {
   genealogyExpiresAt,
   genealogyOutcome,
@@ -95,10 +104,10 @@ export class MongoGenealogyRequests
   async onModuleInit() {
     this.prepared = await prepareTransferFlowStorage(
       this.connection.db,
-      [requests.name],
+      [requests.name, 'notifications', 'notification_outbox'],
       this.logger,
       'genealogy-requests',
-      [requests],
+      [requests, ...FLOW_REQUIREMENTS],
     );
   }
 
@@ -183,6 +192,11 @@ export class MongoGenealogyRequests
           expiresAt: genealogyExpiresAt(now),
         };
         await rows.insertOne(row, { session });
+        const { received, outbox } = receivedGenealogyNotice(row);
+        await this.notices().insertOne(received, { session });
+        await this.db()
+          .collection<PushOutbox>('notification_outbox')
+          .insertOne(outbox, { session });
         return { row, created: true };
       });
     } catch (error) {
@@ -285,21 +299,8 @@ export class MongoGenealogyRequests
   }
 
   async expireBatch(limit: number): Promise<void> {
-    const at = new Date().toISOString();
-    const filter = { status: 'PENDING' as const, expiresAt: { $lte: at } };
-    const due = await this.rows()
-      .find(filter, { ...majority, projection: { _id: 1 } })
-      .sort({ expiresAt: 1, _id: 1 })
-      .limit(limit)
-      .toArray();
-    if (!due.length) return;
-    await this.rows().updateMany(
-      { ...filter, _id: { $in: due.map(({ _id }) => _id) } },
-      {
-        $set: { status: 'EXPIRED', resolvedAt: at },
-        $unset: { activeLinkId: '' },
-      },
-      { writeConcern },
+    await this.transaction((session) =>
+      this.expireMatching({}, new Date().toISOString(), session, limit),
     );
   }
 
@@ -317,14 +318,7 @@ export class MongoGenealogyRequests
       status: 'PENDING' as const,
       $or: [{ 'source.animalId': animalId }, { 'target.animalId': animalId }],
     };
-    await this.rows().updateMany(
-      { ...filter, expiresAt: { $lte: at } },
-      {
-        $set: { status: 'EXPIRED', resolvedAt: at },
-        $unset: { activeLinkId: '' },
-      },
-      { session },
-    );
+    await this.expireMatching(filter, at, session);
     await this.rows().updateMany(
       { ...filter, expiresAt: { $gt: at } },
       {
@@ -337,6 +331,81 @@ export class MongoGenealogyRequests
       },
       { session },
     );
+  }
+
+  private async expireMatching(
+    filter: mongo.Filter<GenealogyRequest>,
+    at: string,
+    session: ClientSession,
+    limit?: number,
+  ) {
+    const dueFilter = {
+      ...filter,
+      status: 'PENDING' as const,
+      expiresAt: { $lte: at },
+    };
+    const cursor = this.rows()
+      .find(dueFilter, { ...read, session })
+      .sort({ expiresAt: 1, _id: 1 });
+    const due = await (limit ? cursor.limit(limit) : cursor).toArray();
+    if (!due.length) return;
+    const result = await this.rows().updateMany(
+      { ...dueFilter, _id: { $in: due.map(({ _id }) => _id) } },
+      {
+        $set: { status: 'EXPIRED', resolvedAt: at },
+        $unset: { activeLinkId: '' },
+      },
+      { session },
+    );
+    if (result.modifiedCount !== due.length)
+      throw new ConflictError('The expiring genealogy requests changed');
+    await this.notices().insertMany(
+      due.flatMap((row) => genealogyResolutionNotices(row, 'EXPIRED', at)),
+      { session },
+    );
+  }
+
+  async fencePendingPush(
+    requestId: string,
+    recipientId: string,
+    animalId: string,
+    createdAt: string,
+    at: string,
+    session: ClientSession,
+    connection: Connection,
+  ) {
+    if (connection !== this.connection || !session.inTransaction())
+      throw unavailable();
+    const filter = {
+      _id: requestId,
+      recipientId,
+      'target.animalId': animalId,
+      createdAt,
+      status: 'PENDING' as const,
+      expiresAt: { $gt: at },
+    };
+    const row = await this.rows().findOne(filter, { session });
+    if (!row) return false;
+    const ids = [row.source.animalId, row.target.animalId];
+    const owners = await this.owners(ids, session);
+    if (genealogyRequestState(row, at, owners).status !== 'PENDING')
+      return false;
+    for (const animalId of ids.sort()) {
+      const owner = owners.get(animalId)!;
+      const changed = await this.controls().updateOne(
+        { animalId, ...owner },
+        { $inc: { genealogyRequestRevision: 1 } },
+        { session },
+      );
+      if (changed.modifiedCount !== 1) throw unavailable();
+    }
+    const pending = await this.rows().updateOne(
+      filter,
+      { $inc: { inboundPushRevision: 1 } },
+      { session },
+    );
+    if (pending.modifiedCount !== 1) throw unavailable();
+    return true;
   }
 
   private async replay(
@@ -412,6 +481,8 @@ export class MongoGenealogyRequests
     );
     if (update.modifiedCount !== 1)
       throw new ConflictError('The genealogy request was already resolved');
+    const notices = genealogyResolutionNotices(row, state.status, at);
+    if (notices.length) await this.notices().insertMany(notices, { session });
     return { ...row, ...state, resolvedAt: at };
   }
 
@@ -516,6 +587,10 @@ export class MongoGenealogyRequests
 
   private rows() {
     return this.db().collection<GenealogyRequest>(requests.name);
+  }
+
+  private notices() {
+    return this.db().collection<NotificationRecord>('notifications');
   }
 
   private controls() {

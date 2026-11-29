@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   Module,
+  Optional,
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
@@ -12,6 +13,7 @@ import { isAbsolute } from 'node:path';
 import { NotificationPushProcessor } from '../../context/notification/application/notification-push';
 import {
   type NotificationPushStore,
+  GENEALOGY_PUSH_ACTIVATION_FROM,
   PUSH_ACTIVATION_FROM,
 } from '../../context/notification/domain/notification-push';
 import { FcmNotificationPush } from '../../context/notification/infrastructure/fcm-notification-push';
@@ -29,6 +31,9 @@ export class NotificationPushRunner implements OnModuleInit, OnModuleDestroy {
     private readonly store: NotificationPushStore,
     @Inject(PUSH_ACTIVATION_FROM) private readonly from: string,
     private readonly fcm: FcmNotificationPush,
+    @Optional()
+    @Inject(GENEALOGY_PUSH_ACTIVATION_FROM)
+    private readonly genealogyFrom?: string,
   ) {}
 
   onModuleInit() {
@@ -49,7 +54,9 @@ export class NotificationPushRunner implements OnModuleInit, OnModuleDestroy {
   }
 
   private async runBatch() {
-    if (new Date().toISOString() < this.from) return;
+    const now = new Date().toISOString();
+    if (now < this.from && (!this.genealogyFrom || now < this.genealogyFrom))
+      return;
     try {
       const provider = await this.fcm.authorize();
       if (this.stopped) return;
@@ -111,11 +118,27 @@ export function configuredNotificationPush(
     scopes: ['https://www.googleapis.com/auth/firebase.messaging'],
     clientOptions: { transporterOptions: { timeout: 8_000 } },
   });
+  const genealogyCutoff = env.GENEALOGY_PUSH_FROM;
+  const genealogyStart = Date.parse(genealogyCutoff ?? '');
+  const genealogyFrom =
+    Number.isFinite(genealogyStart) &&
+    new Date(genealogyStart).toISOString() === genealogyCutoff
+      ? genealogyCutoff
+      : undefined;
+  if (genealogyCutoff && !genealogyFrom)
+    new Logger(NotificationPushRunner.name).warn(
+      'genealogy-push-configuration-invalid',
+    );
   return {
     module: NotificationPushRuntimeModule,
-    imports: [NotificationPushPersistenceModule.withActivation(from)],
+    imports: [
+      NotificationPushPersistenceModule.withActivation(from, genealogyFrom),
+    ],
     providers: [
       { provide: PUSH_ACTIVATION_FROM, useValue: from },
+      ...(genealogyFrom
+        ? [{ provide: GENEALOGY_PUSH_ACTIVATION_FROM, useValue: genealogyFrom }]
+        : []),
       {
         provide: FcmNotificationPush,
         useValue: new FcmNotificationPush(project, () => auth.getAccessToken()),

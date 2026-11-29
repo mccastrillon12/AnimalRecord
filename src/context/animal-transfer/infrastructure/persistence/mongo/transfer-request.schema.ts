@@ -8,10 +8,12 @@ import {
 } from '../../../domain/transfer-request';
 import {
   NOTIFICATION_TYPES,
+  genealogyNoticeType,
   NotificationRecord,
 } from '../../../../notification/domain/notification';
 import {
   PUSH_PROTOCOL,
+  GENEALOGY_PUSH_PROTOCOL,
   PushOutbox,
 } from '../../../../notification/domain/notification-push';
 export const TRANSFER_REQUEST_MODEL = 'AnimalTransferRequest';
@@ -137,7 +139,24 @@ export const TransferNoticeSchema = new Schema<TransferNotice>(
   {
     _id: id,
     userId: id,
-    transferId: id,
+    transferId: {
+      type: String,
+      required: function (this: TransferNotice) {
+        return !genealogyNoticeType(this.type);
+      },
+    },
+    genealogyRequestId: {
+      type: String,
+      required: function (this: TransferNotice) {
+        return genealogyNoticeType(this.type);
+      },
+    },
+    animalId: {
+      type: String,
+      required: function (this: TransferNotice) {
+        return genealogyNoticeType(this.type);
+      },
+    },
     type: {
       type: String,
       enum: NOTIFICATION_TYPES,
@@ -158,7 +177,18 @@ export const TransferOutboxSchema = new Schema<TransferOutbox>(
     _id: id,
     notificationId: id,
     userId: id,
-    transferId: id,
+    transferId: {
+      type: String,
+      required: function (this: TransferOutbox) {
+        return this.pushProtocol !== GENEALOGY_PUSH_PROTOCOL;
+      },
+    },
+    genealogyRequestId: {
+      type: String,
+      required: function (this: TransferOutbox) {
+        return this.pushProtocol === GENEALOGY_PUSH_PROTOCOL;
+      },
+    },
     status: {
       type: String,
       enum: ['PENDING', 'EXPANDING', 'EXPANDED'],
@@ -166,7 +196,10 @@ export const TransferOutboxSchema = new Schema<TransferOutbox>(
     },
     createdAt: id,
     attempts: { type: Number, required: true },
-    pushProtocol: { type: String, enum: ['DEVICE_REVISION_V1', PUSH_PROTOCOL] },
+    pushProtocol: {
+      type: String,
+      enum: ['DEVICE_REVISION_V1', PUSH_PROTOCOL, GENEALOGY_PUSH_PROTOCOL],
+    },
     cursor: String,
     revision: Number,
   },
