@@ -1050,12 +1050,19 @@ describe('Direct acceptance in the application bucket', () => {
     }
   });
 
-  it.each(['photo', 'document', 'document-to-third-owner'] as const)(
+  it.each([
+    'photo',
+    'document',
+    'document-to-third-owner',
+    'partial-other',
+  ] as const)(
     'transfers %s across owners with immutable histories and replay',
     async (scenario) => {
-      const kind = scenario === 'photo' ? 'photo' : 'document';
+      const partial = scenario === 'partial-other';
+      const kind = scenario === 'photo' || partial ? 'photo' : 'document';
       const thirdOwner = scenario === 'document-to-third-owner';
-      const f = acceptanceStartStore(1);
+      const f = acceptanceStartStore(partial ? 2 : 1);
+      if (partial) f.input.acceptedAnimalIds = [f.id(100)];
       const [animalId] = f.input.acceptedAnimalIds;
       const { acceptedAnimalIds, operationId, expectedVersion } = f.input;
       const bytes = Buffer.from('synthetic content');
@@ -1176,6 +1183,7 @@ describe('Direct acceptance in the application bucket', () => {
             true,
           );
           const key = command.input.Key!;
+          expect(Buffer.byteLength(key, 'utf8')).toBeLessThanOrEqual(1024);
           if (command instanceof CopyObjectCommand) {
             expect(archive.has(key)).toBe(false);
             const copiedFrom = new URL(
@@ -1332,7 +1340,16 @@ describe('Direct acceptance in the application bucket', () => {
         await expect(
           access.findWritableAnimal(animalId, f.actorId),
         ).resolves.toBeDefined();
-        const body = { acceptedAnimalIds, expectedVersion };
+        const body = {
+          acceptedAnimalIds,
+          expectedVersion,
+          ...(partial
+            ? {
+                rejectionReasonCode: 'OTHER',
+                rejectionComment: ' No puedo recibir el segundo animal ',
+              }
+            : {}),
+        };
         if (kind === 'document') {
           const pending = await http
             .decide('recipient', operationId)
@@ -1357,8 +1374,28 @@ describe('Direct acceptance in the application bucket', () => {
         const response = await http.decide('recipient', operationId).send(body);
         if (failed) throw failed;
         expect(response.status).toBe(200);
-        expect(response.body).toMatchObject({ status: 'ACCEPTED' });
+        expect(response.body).toMatchObject(
+          partial
+            ? {
+                status: 'PARTIALLY_ACCEPTED',
+                rejectionReasonCode: 'OTHER',
+                rejectionReasonName: 'Otro',
+                rejectionComment: 'No puedo recibir el segundo animal',
+              }
+            : { status: 'ACCEPTED' },
+        );
         expect(f.state.db.animals[0].ownerId).toBe(f.recipientId);
+        if (partial) {
+          const rejectedAnimal = f.state.db.animals[1];
+          expect(rejectedAnimal.ownerId).toBe(f.actorId);
+          expect((await http.detail().expect(200)).body).toMatchObject({
+            items: [
+              { animalId, status: 'ACCEPTED' },
+              { animalId: rejectedAnimal.id, status: 'REJECTED' },
+            ],
+          });
+          expect(f.state.db.archives).toHaveLength(1);
+        }
         expect(genealogyCut).toHaveBeenCalledTimes(1);
         const [[cutArchive, cutAt, session]] = genealogyCut.mock.calls;
         expect(cutArchive).toMatchObject({
@@ -1482,6 +1519,15 @@ describe('Direct acceptance in the application bucket', () => {
         expect(ensureOwnership).toHaveBeenLastCalledWith(
           expect.objectContaining({ ownerId: f.recipientId }),
         );
+        if (partial) {
+          const recorded = structuredClone(f.state.db);
+          await http
+            .decide('recipient', operationId)
+            .send({ ...body, rejectionComment: 'Otro comentario' })
+            .expect(409);
+          expect(f.state.db).toEqual(recorded);
+          return;
+        }
         const nextTransfer = f.id(900);
         const nextOperation = f.id(901);
         const nextOwner = thirdOwner ? f.id(902) : f.actorId;
@@ -1712,6 +1758,89 @@ describe('Direct acceptance in the application bucket', () => {
           await expect(
             access.findWritableAnimal(animalId, f.recipientId),
           ).rejects.toThrow('does not belong');
+
+          if (scenario === 'document') {
+            let compacted = false;
+            for (
+              let ownershipVersion = 3;
+              ownershipVersion <= 8;
+              ownershipVersion++
+            ) {
+              const senderId = f.state.db.animals[0].ownerId as string;
+              const recipientId =
+                senderId === f.actorId ? f.recipientId : f.actorId;
+              const transferId = f.id(910 + ownershipVersion * 2);
+              const operationId = f.id(911 + ownershipVersion * 2);
+              const previousKey = f.state.db.medical[0].storageKey as string;
+              f.state.db.requests.push({
+                _id: transferId,
+                senderId,
+                recipientId,
+                status: 'PENDING',
+                version: 1,
+                animalCount: 1,
+                senderName: 'Remitente',
+                recipientName: 'Destinatario',
+                reasonCode: originalRequest.reasonCode,
+                reasonName: originalRequest.reasonName,
+                createdAt: new Date().toISOString(),
+              });
+              f.state.db.items.push({
+                _id: transferRecordId('item', transferId, animalId),
+                transferId,
+                animalId,
+                expectedOwnerId: senderId,
+                expectedOwnershipVersion: ownershipVersion,
+                status: 'PENDING',
+                animalName: originalItem.animalName,
+                animalCode: originalItem.animalCode,
+              });
+              f.state.db.claims.push({ _id: animalId, transferId });
+              const repeated = await startAcceptanceHttp(
+                {
+                  ...f,
+                  actorId: senderId,
+                  recipientId,
+                  input: {
+                    ...f.input,
+                    actorId: recipientId,
+                    transferId,
+                    operationId,
+                  },
+                },
+                { history, progress },
+              );
+              try {
+                const result = await repeated
+                  .decide('recipient', operationId)
+                  .send(nextBody);
+                expect({
+                  ownershipVersion,
+                  status: result.status,
+                  body: result.body as object,
+                }).toMatchObject({
+                  ownershipVersion,
+                  status: 200,
+                  body: { status: 'ACCEPTED' },
+                });
+              } finally {
+                await repeated.close();
+              }
+              expect(f.state.db.animals[0].ownerId).toBe(recipientId);
+              const currentKey = f.state.db.medical[0].storageKey as string;
+              expect(currentKey).toContain(
+                `users/${recipientId}/animals/${animalId}/medical-documents/`,
+              );
+              compacted ||=
+                Buffer.byteLength(currentKey) < Buffer.byteLength(previousKey);
+            }
+            expect(compacted).toBe(true);
+            const firstDownload = await http
+              .history(path, 'sender')
+              .query({ publicationHash: period.publicationHash })
+              .expect(200);
+            expect(firstDownload.body).toEqual(bytes);
+          }
         } finally {
           await back.close();
         }

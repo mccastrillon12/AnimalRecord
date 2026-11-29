@@ -47,6 +47,7 @@ import {
   buildArchiveEntry,
 } from '../../../domain/ownership-archive';
 import { buildArchiveReservation } from '../../../domain/ownership-archive-reservation';
+import { directCopyKey } from '../../../domain/direct-item-copy';
 import { archiveGenerationKey } from '../../../domain/ownership-archive-generation';
 import { drainedAnimalReservationFilter } from '../../../domain/drained-animal-reservation-filter';
 import { reservationEpochMatch } from '../../../domain/reservation-epoch';
@@ -84,6 +85,10 @@ type PublishedAcceptanceHistory = Pick<
   | 'preparePublishedPredecessorWithinTransaction'
   | 'assertPublishedLiveMediaWithinTransaction'
 >;
+type AcceptanceMediaPreflight = {
+  direct: boolean;
+  assertInheritedMedia?: (key: string) => Promise<void>;
+};
 
 /** Explicit internal Mongo-only start. Does not use capture.start or dispatch S3. */
 @Injectable()
@@ -403,7 +408,10 @@ export class MongoTransferAcceptanceStart
             definition,
             Animal.fromPrimitives(animal as AnimalPrimitiveType).toPrimitives(),
             session,
-            assertInheritedMedia,
+            {
+              direct: !!this.directHistory && !withPublishedHistory,
+              assertInheritedMedia,
+            },
           );
           archives.push(archive);
         }
@@ -590,13 +598,13 @@ export class MongoTransferAcceptanceStart
     definition: ArchiveDefinition,
     animal: AnimalPrimitiveType,
     session: ClientSession,
-    assertInheritedMedia?: (key: string) => Promise<void>,
+    media: AcceptanceMediaPreflight,
   ) {
     await this.assertRecord(
       definition,
       { kind: 'ANIMAL', data: animal },
       session,
-      assertInheritedMedia,
+      media,
     );
     await this.pages(
       this.diary,
@@ -612,7 +620,7 @@ export class MongoTransferAcceptanceStart
             ).toPrimitives(),
           },
           session,
-          assertInheritedMedia,
+          media,
         );
       },
     );
@@ -633,7 +641,7 @@ export class MongoTransferAcceptanceStart
             ).toPrimitives(),
           },
           session,
-          assertInheritedMedia,
+          media,
         );
       },
     );
@@ -674,13 +682,14 @@ export class MongoTransferAcceptanceStart
     definition: ArchiveDefinition,
     record: ArchiveRecordInput,
     session: ClientSession,
-    assertInheritedMedia?: (key: string) => Promise<void>,
+    { direct, assertInheritedMedia }: AcceptanceMediaPreflight,
   ) {
     const { files } = buildArchiveEntry(definition, record, (url) =>
       this.keys.keyFromUrl(url),
     );
     for (const file of files) {
-      if (assertInheritedMedia)
+      if (direct) directCopyKey(definition, file, 'recipient');
+      else if (assertInheritedMedia)
         archiveGenerationKey(definition.id, file.id, file.recipientFinalKey);
       if (
         assertInheritedMedia &&

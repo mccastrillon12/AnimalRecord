@@ -8,6 +8,34 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-11-28. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Transferencias sucesivas y claves S3, 2026-11-28.** Base `e890c2e` en
+  `feature/animal-genealogy`. El nuevo 409 tiene el mensaje
+  `Unsupported archive generation destination` y dos animales elegidos.
+  Reproducido localmente por la acumulación de segmentos de generación en
+  un documento heredado. En `direct-s3`, el destino nuevo compacta solo
+  esos segmentos al superar 1.024 bytes y conserva la categoría y el nombre.
+  Si el histórico supera el límite, usa una clave corta bajo el archivo del
+  período. La admisión, las copias y su verificación calculan el mismo
+  destino y conservan la referencia versionada al origen. Validado un
+  documento a través de ocho traspasos y su descarga histórica inicial con
+  Mongo y S3 simulados. Pasaron 3912 pruebas en 144 suites, compilación y
+  lint focalizado. **Siguiente.** Conciliar el caso de Lightsail con las
+  métricas de ruta y probar la misma decisión si sigue pendiente.
+
+- **Transferencia parcial con «Otro», 2026-11-28.** Base `e8258fc` en
+  `feature/animal-genealogy`. La consulta de solo lectura del caso
+  reportado confirmó `REJECTED`, versión 2 y ambos ítems rechazados, con
+  motivo `OTHER` y comentario. La ruta HTTP guarda ese rechazo total cuando
+  recibe `acceptedAnimalIds: []`. El ensayo HTTP confirma el 409 al intentar
+  una aceptación parcial sobre una solicitud ya rechazada. El ensayo
+  `direct-s3` con Mongo y S3 simulados confirma `PARTIALLY_ACCEPTED` para una
+  solicitud pendiente con la selección correcta y «Otro», sin duplicados
+  al repetir. Pasaron 191 pruebas focalizadas antes del seguimiento y las
+  32 de la suite HTTP tras agregar el caso de rechazo total seguido de
+  aceptación parcial. Compilación y ESLint correctos. **Siguiente.** Revisar
+  en Flutter si el diálogo de motivo envía un POST o pierde la selección.
+  Repetir con una solicitud nueva y confirmar un solo POST final.
+
 - **Genealogía — campanita y push, 2026-11-28.** Base `379166a` en
   `feature/animal-genealogy`, coincidente con su referencia remota. La bandeja
   compartida incluye solicitud recibida, respuestas y vencimiento. La

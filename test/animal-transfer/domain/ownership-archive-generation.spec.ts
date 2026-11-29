@@ -1,4 +1,5 @@
 import { archiveGenerationKey } from '../../../src/context/animal-transfer/domain/ownership-archive-generation';
+import { directCopyKey } from '../../../src/context/animal-transfer/domain/direct-item-copy';
 import {
   ARCHIVE_GENERATIONAL_MATERIALIZATION_PROTOCOL as GENERATIONAL,
   assertArchiveMaterialization,
@@ -170,6 +171,48 @@ describe('Explicit immutable archive generations', () => {
         s.file.recipientFinalKey,
       ),
     ).not.toBe(first);
+  });
+  it('keeps an inherited medical document transferable when the accumulated generation paths fill the key', () => {
+    const s = fixture();
+    const prefix = `users/${s.archive.recipientId}/animals/${s.archive.animalId}/`;
+    const directory = `${prefix}medical-documents/clinical-histories/${historyUuid(401)}/revisions/${historyUuid(402)}`;
+    const generations = Array.from(
+      { length: 6 },
+      (_, index) =>
+        `/transfer-generations/${historyUuid(index + 410)}/${'b'.repeat(64)}`,
+    ).join('');
+    const inherited = `${directory}${generations}/source.pdf`;
+    expect(Buffer.byteLength(inherited, 'utf8')).toBeLessThanOrEqual(1024);
+    const file = { ...s.file, recipientFinalKey: inherited };
+    const next = directCopyKey(s.archive, file, 'recipient');
+    expect(next).toBe(
+      `${directory}/transfer-generations/${s.archive.id}/${s.file.id}/source.pdf`,
+    );
+    expect(isReservedArchiveGenerationKey(next)).toBe(true);
+    expect(
+      directCopyKey(s.archive, { ...file, id: 'c'.repeat(64) }, 'recipient'),
+    ).not.toBe(next);
+    expect(() =>
+      archiveGenerationKey(s.archive.id, s.file.id, inherited),
+    ).toThrow('Unsupported archive generation destination');
+  });
+  it('keeps short historical keys and uses an isolated destination for an overlong direct history key', () => {
+    const { archive, file } = fixture();
+    expect(directCopyKey(archive, file, 'historical')).toBe(file.historicalKey);
+    const prefix = `users/${archive.ownerId}/animals/${archive.animalId}/ownership-archives/${archive.id}/`;
+    const overlong = {
+      ...file,
+      historicalKey: `${prefix}${'á'.repeat(500)}.pdf`,
+    };
+    expect(Buffer.byteLength(overlong.historicalKey, 'utf8')).toBeGreaterThan(
+      1024,
+    );
+    expect(directCopyKey(archive, overlong, 'historical')).toBe(
+      `${prefix}files/${file.id}`,
+    );
+    expect(directCopyKey(archive, file, 'recipient')).toBe(
+      archiveGenerationKey(archive.id, file.id, file.recipientFinalKey),
+    );
   });
   it.each(['pending', 'wrong size', 'no etag', 'wrong identity'])(
     'does not resolve incomplete or inconsistent evidence (%s)',
