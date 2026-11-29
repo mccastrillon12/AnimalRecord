@@ -1,9 +1,4 @@
-import {
-  Inject,
-  Injectable,
-  Logger,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AcceptanceSelection } from '../domain/transfer-acceptance-preparation';
 import { ItemCaptureIdentity } from '../domain/transfer-item-capture';
 import { TransferAcceptanceStart } from './transfer-acceptance-start';
@@ -38,12 +33,12 @@ export class TransferAcceptanceExecution {
         });
       }
     } catch {
-      this.logger.warn(
-        'Transfer decision is recorded but item progress could not be confirmed',
-      );
-      throw new ServiceUnavailableException(
-        'Transfer decision was recorded; retry the same decision with the same Idempotency-Key to check progress',
-      );
+      // Admission is already confirmed. The request service reads the saved
+      // decision for the response, and the resumer picks up unfinished items.
+      this.logger.warn({
+        event: 'transfer-decision-progress-unconfirmed',
+        transferId: receipt.transferId,
+      });
     }
     return receipt;
   }

@@ -1350,6 +1350,30 @@ describe('Direct acceptance in the application bucket', () => {
               }
             : {}),
         };
+        if (partial) {
+          const resume = jest.spyOn(progress, 'resume');
+          resume.mockRejectedValueOnce(new Error('Synthetic S3 unavailable'));
+          try {
+            const interrupted = await http
+              .decide('recipient', operationId)
+              .send(body)
+              .expect(200);
+            expect(interrupted.body).toMatchObject({
+              status: 'PROCESSING',
+              version: 2,
+              rejectionReasonCode: 'OTHER',
+            });
+          } finally {
+            resume.mockRestore();
+          }
+          failed = undefined;
+          expect(f.state.db.animals[0].ownerId).toBe(f.actorId);
+          expect(f.state.db.items.map(({ status }) => status)).toEqual([
+            'PROCESSING',
+            'REJECTED',
+          ]);
+          expect(send).not.toHaveBeenCalled();
+        }
         if (kind === 'document') {
           const pending = await http
             .decide('recipient', operationId)
@@ -2755,11 +2779,16 @@ describe('Initial item stable-cut evidence', () => {
         const interrupted = await http
           .decide('recipient', operationId)
           .send(body)
-          .expect(503);
+          .expect(200);
         expect(interrupted.body).toMatchObject({
-          message:
-            'Transfer decision was recorded; retry the same decision with the same Idempotency-Key to check progress',
+          status: 'PROCESSING',
+          version: 2,
+          rejectionReasonCode: 'OTHER',
+          rejectionComment: 'No puedo recibir el restante',
         });
+        expect(JSON.stringify(interrupted.body)).not.toContain(
+          'private simulated storage error',
+        );
         expect(fixture.state.db.requests[0].status).toBe('PROCESSING');
       }
       local.decision = http

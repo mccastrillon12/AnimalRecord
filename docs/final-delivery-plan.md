@@ -5,8 +5,20 @@ Una tarea propuesta no representa funcionalidad implementada.
 
 ## Punto de reanudación actual
 
-Actualizado 2026-11-28. Consultar el detalle técnico enlazado para decisiones o
+Actualizado 2026-11-29. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
+
+- **Respuesta de una decisión de transferencia confirmada, 2026-11-29.**
+  Base `2991412` en `feature/animal-genealogy`. Flutter reportó un 503
+  después de guardar la decisión parcial y confirmó un 200 posterior.
+  Cuando se interrumpe el avance inmediato, el POST ahora consulta la
+  decisión persistida y devuelve 200 con el estado confirmado. El
+  reanudador existente continúa con los ítems pendientes. El 503 se
+  conserva cuando el backend aún no puede confirmar la decisión o leer
+  su resultado. Pasaron 193 pruebas en cuatro suites con Mongo y S3
+  simulados, compilación y lint. **Siguiente.** Tras desplegar, probar una
+  decisión parcial con «Otro» y observar el estado final desde el detalle.
+  [Contrato HTTP](./frontend-animal-transfer-foundations.md#contrato-http-de-aceptación-para-el-ensayo-local).
 
 - **Transferencias sucesivas y claves S3, 2026-11-28.** Base `e890c2e` en
   `feature/animal-genealogy`. El nuevo 409 tiene el mensaje
