@@ -36,6 +36,10 @@ export type RegisteredGenealogyLinkView = {
 
 export interface RegisteredGenealogyStore {
   findAnimalByCode(code: string): Promise<GenealogyAnimal | null>;
+  hasConfirmedPartnerPair(
+    animalId: string,
+    partnerId: string,
+  ): Promise<boolean>;
   findAnimalsByCodePrefix(
     prefix: string,
     excludeAnimalId: string,
@@ -43,6 +47,10 @@ export interface RegisteredGenealogyStore {
   ): Promise<GenealogyAnimal[]>;
   saveLink(
     link: RegisteredGenealogyLink,
+    family?: {
+      partnerLinkId: string;
+      secondParentLink: RegisteredGenealogyLink;
+    },
   ): Promise<{ link: RegisteredGenealogyLink; created: boolean }>;
   listLinks(
     animalId: string,
@@ -79,7 +87,7 @@ export function registeredLink(
   if (relationship === 'PARTNER' || relationship === 'SIBLING') {
     const [leftId, rightId] = [animal.id, relative.id].sort();
     return {
-      _id: linkId(leftId, rightId, relationship),
+      _id: registeredLinkId(leftId, rightId, relationship),
       leftId,
       rightId,
       kind: relationship,
@@ -99,7 +107,7 @@ export function registeredLink(
       'The parental relationship conflicts with the registered sex',
     );
   return {
-    _id: linkId(parent.id, child.id, 'PARENT'),
+    _id: registeredLinkId(parent.id, child.id, 'PARENT'),
     leftId: parent.id,
     rightId: child.id,
     kind: 'PARENT',
@@ -108,7 +116,7 @@ export function registeredLink(
   };
 }
 
-function linkId(
+export function registeredLinkId(
   leftId: string,
   rightId: string,
   kind: RegisteredGenealogyLink['kind'],

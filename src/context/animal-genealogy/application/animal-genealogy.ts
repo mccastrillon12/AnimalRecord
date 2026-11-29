@@ -13,6 +13,10 @@ import {
   type ManualRelativeRecord,
   type ManualRelativeStore,
 } from '../domain/manual-relative';
+import {
+  REGISTERED_GENEALOGY,
+  type RegisteredGenealogyStore,
+} from '../domain/registered-genealogy';
 
 function assertCalendarDate(date?: string): void {
   if (date === undefined) return;
@@ -40,6 +44,7 @@ export function manualRelativeView(
     deathDate,
     createdAt,
     photo,
+    familyPartnerId,
   } = relative;
   return {
     id: _id,
@@ -51,6 +56,7 @@ export function manualRelativeView(
     isAlive,
     deathDate,
     createdAt,
+    ...(familyPartnerId && { familyPartnerId }),
     ...(photo && { photoRevision: photo.revision }),
   };
 }
@@ -62,6 +68,11 @@ export class AnimalGenealogy {
     private readonly writes: AnimalWriteCoordinator,
     @Inject(MANUAL_RELATIVE_STORE)
     private readonly relatives: ManualRelativeStore,
+    @Inject(REGISTERED_GENEALOGY)
+    private readonly registered: Pick<
+      RegisteredGenealogyStore,
+      'hasConfirmedPartnerPair'
+    >,
   ) {}
 
   async list(
@@ -93,8 +104,15 @@ export class AnimalGenealogy {
     const name = input.name.trim();
     if (!name)
       throw new InvalidArgumentError('A manual relative must have a name');
-    const { relationship, sex, birthDate, deathDate } = input;
+    const { relationship, sex, birthDate, deathDate, familyPartnerId } = input;
     const anchorId = input.anchorId ?? animalId;
+    if (
+      familyPartnerId !== undefined &&
+      (relationship !== 'CHILD' || familyPartnerId === anchorId)
+    )
+      throw new InvalidArgumentError(
+        'A shared child requires two distinct parents',
+      );
     const isAlive = input.isAlive ?? true;
     assertCalendarDate(birthDate);
     assertCalendarDate(deathDate);
@@ -113,6 +131,7 @@ export class AnimalGenealogy {
       birthDate,
       isAlive,
       deathDate,
+      ...(familyPartnerId && { familyPartnerId }),
     };
     const fingerprint = createHash('sha256')
       .update(JSON.stringify(fields))
@@ -129,13 +148,36 @@ export class AnimalGenealogy {
         const previous = await this.relatives.find(animalId, id);
         if (previous) return this.result(previous, fingerprint, false);
 
-        if (
-          anchorId !== animalId &&
-          !(await this.relatives.find(animalId, anchorId))
-        )
+        const anchor =
+          anchorId === animalId
+            ? null
+            : await this.relatives.find(animalId, anchorId);
+        if (anchorId !== animalId && !anchor)
           throw new ResourceNotFoundError(
             'Genealogy anchor was not found in this tree',
           );
+
+        if (familyPartnerId) {
+          const partner = await this.relatives.find(animalId, familyPartnerId);
+          const manualPair =
+            (partner?.relationship === 'PARTNER' &&
+              partner.anchorId === anchorId) ||
+            (anchor?.relationship === 'PARTNER' &&
+              anchor.anchorId === familyPartnerId &&
+              (partner || familyPartnerId === animalId));
+          if (
+            !manualPair &&
+            (anchor ||
+              partner ||
+              !(await this.registered.hasConfirmedPartnerPair(
+                animalId,
+                familyPartnerId,
+              )))
+          )
+            throw new ConflictError(
+              'The parents must be a confirmed genealogy pair',
+            );
+        }
 
         const { record, created } = await this.relatives.save({
           ...fields,

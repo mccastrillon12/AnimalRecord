@@ -214,6 +214,35 @@ function fixture() {
 }
 
 describe('Genealogy across consecutive ownership periods', () => {
+  it('preserves the explicit manual child and pair in the previous owner’s cut', async () => {
+    const f = fixture();
+    await f.store.onModuleInit();
+    const partner: ManualRelativeRecord = {
+      ...parent,
+      _id: 'partner',
+      relationship: 'PARTNER',
+      photo: undefined,
+    };
+    const child: ManualRelativeRecord = {
+      ...parent,
+      _id: 'child',
+      relationship: 'CHILD',
+      familyPartnerId: partner._id,
+      photo: undefined,
+    };
+    f.live.set(partner._id, partner);
+    f.live.set(child._id, child);
+    const cut = await f.transfers.prepare(first, target);
+    await f.store.commitCut(cut, first, at, f.connectionSession, f.connection);
+    f.close(first);
+    expect(f.live.get(child._id)?.familyPartnerId).toBe(partner._id);
+    const history = await f.reader.list('A', first.periodId, 20);
+    expect(history.items.find((item) => item.id === child._id)).toMatchObject({
+      anchorId: first.animalId,
+      familyPartnerId: partner._id,
+    });
+  });
+
   it('copies the exact version and gives each former owner their own immutable cut', async () => {
     const f = fixture();
     await f.store.onModuleInit();

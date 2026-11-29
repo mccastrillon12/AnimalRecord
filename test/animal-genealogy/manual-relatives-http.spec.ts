@@ -29,6 +29,7 @@ import { AnimalWriteCoordinator } from '../../src/context/animal-transfer/applic
 import { ConflictError } from '../../src/context/shared/domain/errors/ConflictError';
 import { ExternalServiceError } from '../../src/context/shared/domain/errors/ExternalServiceError';
 import { ForbiddenError } from '../../src/context/shared/domain/errors/ForbiddenError';
+import { REGISTERED_GENEALOGY } from '../../src/context/animal-genealogy/domain/registered-genealogy';
 
 const animal = '740b6db8-bcb1-4534-8fdb-89f924ed16bd';
 const otherAnimal = '5cf7bd4a-7a15-40ff-8e0e-4b5379ce0863';
@@ -44,6 +45,9 @@ describe('Manual genealogy HTTP and ownership', () => {
   let transferReserved: boolean;
   let rows: Map<string, ManualRelativeRecord>;
   let store: ManualRelativeStore;
+  let hasConfirmedPartnerPair: jest.MockedFunction<
+    (animalId: string, partnerId: string) => Promise<boolean>
+  >;
   let storage: {
     write: jest.MockedFunction<ManualPhotoStorage['write']>;
     download: jest.MockedFunction<ManualPhotoStorage['download']>;
@@ -53,6 +57,7 @@ describe('Manual genealogy HTTP and ownership', () => {
     owner = 'owner';
     transferReserved = false;
     rows = new Map();
+    hasConfirmedPartnerPair = jest.fn().mockResolvedValue(false);
     const assertOwner = (animalId: string, actor: string) => {
       if (actor !== (animalId === animal ? owner : 'owner'))
         throw new ForbiddenError('The animal does not belong to the user');
@@ -100,6 +105,10 @@ describe('Manual genealogy HTTP and ownership', () => {
         AnimalGenealogy,
         ManualRelativePhotos,
         { provide: MANUAL_RELATIVE_STORE, useValue: store },
+        {
+          provide: REGISTERED_GENEALOGY,
+          useValue: { hasConfirmedPartnerPair },
+        },
         { provide: MANUAL_PHOTO_STORAGE, useValue: storage },
         {
           provide: AnimalAccessPolicy,
@@ -229,6 +238,111 @@ describe('Manual genealogy HTTP and ownership', () => {
       animalId: otherAnimal,
       items: [],
     });
+  });
+
+  it('keeps multiple manual children grouped under their particular pair', async () => {
+    const first = await post(1)
+      .send({ relationship: 'PARTNER', name: 'Alba' })
+      .expect(201);
+    const second = await post(2)
+      .send({ relationship: 'PARTNER', name: 'Nube' })
+      .expect(201);
+    const firstId = (first.body as ManualRelative).id;
+    const secondId = (second.body as ManualRelative).id;
+    const input = {
+      relationship: 'CHILD',
+      name: 'Pino',
+      familyPartnerId: firstId,
+    };
+    const created = await post(3).send(input).expect(201);
+    await post(3).send(input).expect(200, created.body);
+    await post(3)
+      .send({ ...input, familyPartnerId: secondId })
+      .expect(409);
+    await post(4)
+      .send({ ...input, name: 'Olmo' })
+      .expect(201);
+    await post(5)
+      .send({ ...input, name: 'Cedro', familyPartnerId: secondId })
+      .expect(201);
+    await post(6)
+      .send({ ...input, name: 'Roble', familyPartnerId: secondId })
+      .expect(201);
+    const { items } = (await get().expect(200)).body as {
+      items: ManualRelative[];
+    };
+    expect(
+      items
+        .filter((item) => item.familyPartnerId === firstId)
+        .map((item) => item.name)
+        .sort(),
+    ).toEqual(['Olmo', 'Pino']);
+    expect(
+      items
+        .filter((item) => item.familyPartnerId === secondId)
+        .map((item) => item.name)
+        .sort(),
+    ).toEqual(['Cedro', 'Roble']);
+    expect(rows.size).toBe(6);
+    expect(hasConfirmedPartnerPair).not.toHaveBeenCalled();
+  });
+
+  it('requires the requested registered partner to be confirmed and keeps the manual child in its tree', async () => {
+    const input = {
+      relationship: 'CHILD',
+      name: 'Nogal',
+      familyPartnerId: otherAnimal,
+    };
+    await post(1).send(input).expect(409);
+    await post(1)
+      .send({ ...input, familyPartnerId: animal })
+      .expect(400);
+    await post(1)
+      .send({ ...input, relationship: 'PARTNER' })
+      .expect(400);
+    hasConfirmedPartnerPair.mockResolvedValue(true);
+    await post(1)
+      .send(input)
+      .expect(201)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          anchorId: animal,
+          familyPartnerId: otherAnimal,
+        });
+      });
+    expect(hasConfirmedPartnerPair).toHaveBeenLastCalledWith(
+      animal,
+      otherAnimal,
+    );
+    await get('owner', otherAnimal).expect(200, {
+      animalId: otherAnimal,
+      items: [],
+    });
+  });
+
+  it('associates a child through the partner node within a manual branch', async () => {
+    const anchor = await post(1)
+      .send({ relationship: 'SIBLING', name: 'Nube' })
+      .expect(201);
+    const anchorId = (anchor.body as ManualRelative).id;
+    const partner = await post(2)
+      .send({ anchorId, relationship: 'PARTNER', name: 'Alba' })
+      .expect(201);
+    const familyPartnerId = (partner.body as ManualRelative).id;
+    await post(3)
+      .send({ relationship: 'CHILD', name: 'Pino', familyPartnerId })
+      .expect(409);
+    await post(3)
+      .send({ anchorId, relationship: 'CHILD', name: 'Pino', familyPartnerId })
+      .expect(201);
+    await post(4)
+      .send({
+        anchorId: familyPartnerId,
+        relationship: 'CHILD',
+        name: 'Olmo',
+        familyPartnerId: anchorId,
+      })
+      .expect(201);
   });
 
   it.each([

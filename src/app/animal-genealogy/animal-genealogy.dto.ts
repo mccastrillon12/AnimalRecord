@@ -45,6 +45,15 @@ export class CreateManualRelativeDto implements AddManualRelative {
   @IsUUID()
   anchorId?: string;
 
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      'Other parent of a manual child in the selected pair. Only for CHILD.',
+  })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsUUID()
+  familyPartnerId?: string;
+
   @ApiProperty({ enum: MANUAL_RELATIONSHIPS, example: 'MOTHER' })
   @IsIn(MANUAL_RELATIONSHIPS)
   relationship: ManualRelationship;

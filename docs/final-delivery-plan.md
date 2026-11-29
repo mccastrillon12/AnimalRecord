@@ -8,6 +8,18 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-11-29. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Varias parejas y crías por pareja, 2026-11-29.** Base `8e27f81` en
+  `feature/animal-genealogy`. Con `CHILD`, `familyPartnerId` identifica la
+  pareja elegida. En el árbol manual se conserva en un solo ítem activo e
+  histórico. Para animales registrados del mismo tutor se guardan ambos
+  vínculos en una transacción y se admiten reintentos. Se verificaron dos
+  parejas con dos crías cada una en ambos flujos, el histórico de la cría
+  manual, compilación y lint. Pasaron 46 pruebas de genealogía y la prueba
+  adicional de histórico con Mongo y S3 simulados. **Siguiente.** Tras
+  desplegar, probar el alta desde el botón de pareja de Flutter. Definir la
+  confirmación conjunta entre tutores y la cría registrada con pareja manual.
+  [Contrato HTTP](./animal-genealogy-strategy.md#búsqueda-y-vínculos-de-animales-registrados).
+
 - **Búsqueda de registrados y progenitor en genealogía, 2026-11-29.** Base
   `e947def` en `feature/animal-genealogy`. Se agregó búsqueda parcial por
   código, vista previa de foto firmada y `PARENT` para vínculos directos y
