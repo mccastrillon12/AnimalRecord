@@ -1266,13 +1266,25 @@ describe('Direct acceptance in the application bucket', () => {
         ),
       );
       f.service = directAcceptance;
+      const genealogyCut = jest.fn<
+        Promise<void>,
+        Parameters<
+          NonNullable<Parameters<typeof store.commitDirectOwnership>[4]>
+        >
+      >(() => Promise.resolve());
       const progress = new DirectTransferItemProgress(
         {
           readInitialProgress: store.readInitialProgress.bind(store),
           readDirectCopies: (input) => store.readDirectCopies(input, urls),
           saveDirectCopy: store.saveDirectCopy.bind(store),
           commitDirectOwnership: (input) =>
-            store.commitDirectOwnership(input, urls, source, models),
+            store.commitDirectOwnership(
+              input,
+              urls,
+              source,
+              models,
+              genealogyCut,
+            ),
         },
         capture,
         new ItemManifestPreparer(
@@ -1347,6 +1359,18 @@ describe('Direct acceptance in the application bucket', () => {
         expect(response.status).toBe(200);
         expect(response.body).toMatchObject({ status: 'ACCEPTED' });
         expect(f.state.db.animals[0].ownerId).toBe(f.recipientId);
+        expect(genealogyCut).toHaveBeenCalledTimes(1);
+        const [[cutArchive, cutAt, session]] = genealogyCut.mock.calls;
+        expect(cutArchive).toMatchObject({
+          animalId,
+          ownerId: f.actorId,
+          recipientId: f.recipientId,
+        });
+        expect(
+          f.state.db.periods.find(({ id }) => id === cutArchive.periodId)
+            ?.endedAt,
+        ).toBe(cutAt);
+        expect(session).toHaveProperty('inTransaction', expect.any(Function));
         const livePrefix = `users/${f.recipientId}/animals/${animalId}/`;
         const liveKey = [...archive.keys()].find((key) =>
           key.startsWith(livePrefix),
@@ -1370,6 +1394,7 @@ describe('Direct acceptance in the application bucket', () => {
         await http.decide('recipient', operationId).send(body).expect(200);
         expect(f.state.db).toEqual(completed);
         expect(f.state.writes).toBe(writeCount);
+        expect(genealogyCut).toHaveBeenCalledTimes(1);
         expect(send).toHaveBeenCalledTimes(calls);
         expect(
           send.mock.calls.filter(

@@ -5,6 +5,7 @@ import {
   flowIndexName,
   matchesFlowIndex,
   sameFlowKey,
+  type FlowCollection,
 } from '../../../domain/transfer-flow-mongo-requirements';
 
 export function listFlowCollections(db: mongo.Db) {
@@ -32,7 +33,8 @@ export async function prepareTransferFlowStorage(
   names: readonly string[],
   logger: Pick<Logger, 'log' | 'warn'>,
   eventScope: string,
-): Promise<void> {
+  definitions: readonly FlowCollection[] = FLOW_REQUIREMENTS,
+): Promise<boolean> {
   let phase: 'COLLECTIONS' | 'CREATE_COLLECTION' | 'INDEXES' = 'COLLECTIONS';
   let collection: string | undefined;
   try {
@@ -67,7 +69,7 @@ export async function prepareTransferFlowStorage(
     phase = 'INDEXES';
     for (const name of names) {
       collection = name;
-      const definition = FLOW_REQUIREMENTS.find((entry) => entry.name === name);
+      const definition = definitions.find((entry) => entry.name === name);
       if (!definition)
         throw new Error('Application index definitions are missing');
       const required = definition.indexes.filter(
@@ -93,6 +95,7 @@ export async function prepareTransferFlowStorage(
       }
     }
     logger.log({ event: `${eventScope}-storage-prepared` });
+    return true;
   } catch (error) {
     // Preparation for one feature must not prevent other modules from starting.
     logger.warn({
@@ -105,5 +108,6 @@ export async function prepareTransferFlowStorage(
           ? error.code
           : undefined,
     });
+    return false;
   }
 }

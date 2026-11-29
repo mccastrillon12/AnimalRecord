@@ -88,8 +88,8 @@ export class MongoTransferRequests
     private readonly controls: Model<AnimalOwnershipControlEntity>,
   ) {}
 
-  onModuleInit(): Promise<void> {
-    return prepareTransferFlowStorage(
+  async onModuleInit(): Promise<void> {
+    await prepareTransferFlowStorage(
       this.requests.db.db,
       requestCollectionNames,
       this.logger,

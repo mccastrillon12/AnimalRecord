@@ -18,6 +18,8 @@ const projection = {
   _id: 1,
   userId: 1,
   transferId: 1,
+  genealogyRequestId: 1,
+  animalId: 1,
   type: 1,
   itemIds: 1,
   title: 1,

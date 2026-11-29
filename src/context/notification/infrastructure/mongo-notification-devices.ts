@@ -85,8 +85,8 @@ export class MongoNotificationDevices
     @InjectModel(NOTIFICATION_DEVICE_TOKEN_MODEL)
     private readonly tokens: Model<DeviceTokenClaim>,
   ) {}
-  onModuleInit(): Promise<void> {
-    return prepareTransferFlowStorage(
+  async onModuleInit(): Promise<void> {
+    await prepareTransferFlowStorage(
       this.devices.db?.db,
       pushCollections,
       this.logger,

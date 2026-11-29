@@ -17,10 +17,14 @@ import {
   TRANSFER_REQUEST_MODEL,
 } from '../../animal-transfer/infrastructure/persistence/mongo/transfer-request.schema';
 import type { TransferRequestRecord } from '../../animal-transfer/domain/transfer-request';
+import { MongoGenealogyRequests } from '../../animal-genealogy/infrastructure/mongo-genealogy-requests';
 import { NotificationRecord } from '../domain/notification';
 import { DeviceRecord } from '../domain/notification-device';
 import {
   NotificationPushStore,
+  GENEALOGY_PUSH_ACTIVATION_FROM,
+  GENEALOGY_PUSH_PROTOCOL,
+  GENEALOGY_RECEIVED_NOTICE,
   PUSH_ACTIVATION_FROM,
   PUSH_PROTOCOL,
   TRANSFER_RECEIVED_NOTICE,
@@ -29,6 +33,7 @@ import {
   PushGrant,
   PushOutcome,
   PushOutbox,
+  PushProtocol,
   PushRetryPolicy,
 } from '../domain/notification-push';
 import {
@@ -83,14 +88,35 @@ export class MongoNotificationPush implements NotificationPushStore {
     @Optional()
     @InjectModel(TRANSFER_REQUEST_MODEL)
     private readonly requests?: Model<TransferRequestRecord>,
+    @Optional()
+    @Inject(GENEALOGY_PUSH_ACTIVATION_FROM)
+    private readonly genealogyFrom?: string,
+    @Optional()
+    private readonly genealogy?: MongoGenealogyRequests,
   ) {}
+  private eligibility(field: 'createdAt' | 'sourceCreatedAt') {
+    const transfers = {
+      pushProtocol: PUSH_PROTOCOL,
+      ...(this.activeFrom ? { [field]: { $gte: this.activeFrom } } : {}),
+    };
+    return this.genealogyFrom
+      ? {
+          $or: [
+            transfers,
+            {
+              pushProtocol: GENEALOGY_PUSH_PROTOCOL,
+              [field]: { $gte: this.genealogyFrom },
+            },
+          ],
+        }
+      : transfers;
+  }
   async pending(limit: number): Promise<string[]> {
     try {
       const rows = await this.outbox
         .find({
-          pushProtocol: PUSH_PROTOCOL,
+          ...this.eligibility('createdAt'),
           status: { $in: ['PENDING', 'EXPANDING'] },
-          ...(this.activeFrom ? { createdAt: { $gte: this.activeFrom } } : {}),
         })
         .select({ _id: 1 })
         .sort({ createdAt: 1, _id: 1 })
@@ -109,12 +135,9 @@ export class MongoNotificationPush implements NotificationPushStore {
     try {
       const rows = await this.deliveries
         .find({
-          pushProtocol: PUSH_PROTOCOL,
+          ...this.eligibility('sourceCreatedAt'),
           state: 'READY',
           nextAttemptAt: { $lte: at },
-          ...(this.activeFrom
-            ? { sourceCreatedAt: { $gte: this.activeFrom } }
-            : {}),
         })
         .select({ _id: 1 })
         .sort({ nextAttemptAt: 1, _id: 1 })
@@ -219,23 +242,36 @@ export class MongoNotificationPush implements NotificationPushStore {
   private async source(
     outboxId: string,
     session: ClientSession,
-  ): Promise<PushOutbox & { animalCount: number }> {
+  ): Promise<
+    PushOutbox & {
+      pushProtocol: PushProtocol;
+      animalCount: number;
+      animalId?: string;
+    }
+  > {
     const row = await this.outbox
       .findById(outboxId)
       .session(session)
       .lean()
       .exec();
+    const protocol = row?.pushProtocol;
+    const genealogy = protocol === GENEALOGY_PUSH_PROTOCOL;
+    const cutoff = genealogy ? this.genealogyFrom : this.activeFrom;
     if (
       !row ||
-      row.pushProtocol !== PUSH_PROTOCOL ||
+      (protocol !== PUSH_PROTOCOL &&
+        (!genealogy || !date(cutoff) || !this.genealogy)) ||
       !isUuid(row._id) ||
       !isUuid(row.notificationId) ||
-      !isUuid(row.transferId) ||
+      (genealogy
+        ? !isUuid(row.genealogyRequestId ?? '') || row.transferId !== undefined
+        : !isUuid(row.transferId ?? '') ||
+          row.genealogyRequestId !== undefined) ||
       !isUuid(row.userId) ||
       !['PENDING', 'EXPANDING', 'EXPANDED'].includes(row.status) ||
       !integer(row.revision) ||
       !date(row.createdAt) ||
-      (this.activeFrom !== undefined && row.createdAt < this.activeFrom) ||
+      (cutoff !== undefined && row.createdAt < cutoff) ||
       (row.cursor !== undefined && !isUuid(row.cursor)) ||
       (row.status === 'PENDING' &&
         (row.revision !== 0 || row.cursor !== undefined))
@@ -245,8 +281,12 @@ export class MongoNotificationPush implements NotificationPushStore {
       .findOne({
         _id: row.notificationId,
         userId: row.userId,
-        transferId: row.transferId,
-        type: TRANSFER_RECEIVED_NOTICE,
+        ...(genealogy
+          ? {
+              genealogyRequestId: row.genealogyRequestId,
+              type: GENEALOGY_RECEIVED_NOTICE,
+            }
+          : { transferId: row.transferId, type: TRANSFER_RECEIVED_NOTICE }),
       })
       .session(session)
       .lean()
@@ -254,11 +294,21 @@ export class MongoNotificationPush implements NotificationPushStore {
     if (
       !notice ||
       !Array.isArray(notice.itemIds) ||
-      notice.itemIds.length === 0 ||
-      notice.itemIds.some((id) => !isUuid(id))
+      (genealogy
+        ? notice.itemIds.length !== 0 ||
+          !isUuid(notice.animalId ?? '') ||
+          notice.transferId !== undefined
+        : notice.itemIds.length === 0 ||
+          notice.itemIds.some((id) => !isUuid(id)) ||
+          notice.genealogyRequestId !== undefined)
     )
       throw unavailable();
-    return { ...row, animalCount: notice.itemIds.length };
+    return {
+      ...row,
+      pushProtocol: protocol,
+      animalCount: notice.itemIds.length,
+      animalId: notice.animalId,
+    };
   }
   async expand(outboxId: string, pageSize: number) {
     return this.transaction(async (session) => {
@@ -301,11 +351,13 @@ export class MongoNotificationPush implements NotificationPushStore {
         previous = device._id;
         return {
           _id: pushDeliveryId(row._id, device._id),
-          pushProtocol: PUSH_PROTOCOL,
+          pushProtocol: row.pushProtocol,
           sourceCreatedAt: row.createdAt,
           outboxId: row._id,
           notificationId: row.notificationId,
-          transferId: row.transferId,
+          ...(row.pushProtocol === GENEALOGY_PUSH_PROTOCOL
+            ? { genealogyRequestId: row.genealogyRequestId }
+            : { transferId: row.transferId }),
           userId: row.userId,
           installationId: device._id,
           deviceRevision: device.revision,
@@ -321,7 +373,7 @@ export class MongoNotificationPush implements NotificationPushStore {
         .updateOne(
           {
             _id: row._id,
-            pushProtocol: PUSH_PROTOCOL,
+            pushProtocol: row.pushProtocol,
             status: row.status,
             revision: row.revision,
           },
@@ -351,12 +403,15 @@ export class MongoNotificationPush implements NotificationPushStore {
         .session(session)
         .lean()
         .exec();
-      if (!d || d.state !== 'READY' || d.pushProtocol !== PUSH_PROTOCOL)
-        return null;
+      const genealogy = d?.pushProtocol === GENEALOGY_PUSH_PROTOCOL;
+      const cutoff = genealogy ? this.genealogyFrom : this.activeFrom;
       if (
-        this.activeFrom &&
-        (!date(d.sourceCreatedAt) || d.sourceCreatedAt < this.activeFrom)
+        !d ||
+        d.state !== 'READY' ||
+        (d.pushProtocol !== PUSH_PROTOCOL && (!genealogy || !cutoff))
       )
+        return null;
+      if (cutoff && (!date(d.sourceCreatedAt) || d.sourceCreatedAt < cutoff))
         return null;
       if (
         !isUuid(d._id) ||
@@ -398,10 +453,11 @@ export class MongoNotificationPush implements NotificationPushStore {
       const source = await this.source(d.outboxId, session);
       if (
         source.userId !== d.userId ||
+        source.pushProtocol !== d.pushProtocol ||
         source.notificationId !== d.notificationId ||
         source.transferId !== d.transferId ||
-        (this.activeFrom !== undefined &&
-          source.createdAt !== d.sourceCreatedAt)
+        source.genealogyRequestId !== d.genealogyRequestId ||
+        (cutoff !== undefined && source.createdAt !== d.sourceCreatedAt)
       )
         throw unavailable();
       const device = await this.devices
@@ -438,7 +494,21 @@ export class MongoNotificationPush implements NotificationPushStore {
         .lean()
         .exec();
       if (!claim) throw unavailable();
-      if (this.activeFrom) {
+      if (genealogy) {
+        const pending = await this.genealogy!.fencePendingPush(
+          d.genealogyRequestId!,
+          d.userId,
+          source.animalId!,
+          source.createdAt,
+          at,
+          session,
+          this.outbox.db,
+        );
+        if (!pending) {
+          await this.skip(d, session);
+          return null;
+        }
+      } else if (this.activeFrom) {
         // Serialize permission with accept, reject and expire on the same header.
         const pending = await this.requests!.updateOne(
           {
@@ -513,7 +583,9 @@ export class MongoNotificationPush implements NotificationPushStore {
         animalCount: source.animalCount,
         data: {
           notificationId: d.notificationId,
-          transferId: d.transferId,
+          ...(genealogy
+            ? { genealogyRequestId: d.genealogyRequestId }
+            : { transferId: d.transferId }),
           recipientId: d.userId,
         },
       };

@@ -58,7 +58,9 @@ export class NotificationIdDto {
 }
 export class NotificationResponseDto {
   @ApiProperty({ format: 'uuid' }) id: string;
-  @ApiProperty({ format: 'uuid' }) transferId: string;
+  @ApiPropertyOptional({ format: 'uuid' }) transferId?: string;
+  @ApiPropertyOptional({ format: 'uuid' }) genealogyRequestId?: string;
+  @ApiPropertyOptional({ format: 'uuid' }) animalId?: string;
   @ApiProperty({ enum: NOTIFICATION_TYPES })
   type: NotificationRecord['type'];
   @ApiProperty({ type: [String] }) itemIds: string[];

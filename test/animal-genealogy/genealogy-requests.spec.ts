@@ -1,0 +1,492 @@
+import {
+  type ExecutionContext,
+  type INestApplication,
+  UnauthorizedException,
+  ValidationPipe,
+} from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import type { ClientSession, Connection } from 'mongoose';
+import type { Server } from 'node:http';
+import * as request from 'supertest';
+import { GenealogyRequestsController } from '../../src/app/animal-genealogy/genealogy-requests.controller';
+import { JwtAuthGuard } from '../../src/app/auth/jwt-auth.guard';
+import { HttpExceptionFilter } from '../../src/app/shared/filters/http-exception.filter';
+import { GenealogyRequests } from '../../src/context/animal-genealogy/application/genealogy-requests';
+import {
+  GENEALOGY_REQUESTS,
+  genealogyRequestState,
+  type GenealogyRequest,
+} from '../../src/context/animal-genealogy/domain/genealogy-request';
+import { MongoGenealogyRequests } from '../../src/context/animal-genealogy/infrastructure/mongo-genealogy-requests';
+import type { MongoRegisteredGenealogy } from '../../src/context/animal-genealogy/infrastructure/mongo-registered-genealogy';
+import type { RegisteredGenealogyLink } from '../../src/context/animal-genealogy/domain/registered-genealogy';
+import { ConflictError } from '../../src/context/shared/domain/errors/ConflictError';
+
+const uuid = (value: number) =>
+  `df2300cc-c793-472e-b228-${String(value).padStart(12, '0')}`;
+const [source, target, another] = [uuid(1), uuid(2), uuid(3)];
+const endpoint = '/animal-genealogy/requests';
+const actor = 'sender';
+const recipient = 'recipient';
+type Row = Record<string, unknown>;
+type Sort = Record<string, number>;
+
+function readPath(row: Row, path: string) {
+  return path
+    .split('.')
+    .reduce<unknown>(
+      (value, part) =>
+        value && typeof value === 'object' ? (value as Row)[part] : undefined,
+      row,
+    );
+}
+
+function matches(row: Row, filter: Row): boolean {
+  return Object.entries(filter).every(([key, value]) => {
+    if (key === '$or')
+      return (value as Row[]).some((clause) => matches(row, clause));
+    const actual = readPath(row, key);
+    if (!value || typeof value !== 'object') return actual === value;
+    const op = value as {
+      $exists?: boolean;
+      $in?: unknown[];
+      $lt?: string;
+      $lte?: string;
+      $gt?: string;
+    };
+    if (op.$exists !== undefined) return (actual !== undefined) === op.$exists;
+    if (op.$in) return op.$in.includes(actual);
+    if (typeof actual !== 'string') return false;
+    if (op.$lt) return actual < op.$lt;
+    if (op.$gt) return actual > op.$gt;
+    if (op.$lte) return actual <= op.$lte;
+    return false;
+  });
+}
+
+function collection(rows: Row[]) {
+  const change = (
+    row: Row,
+    mutation: { $set?: Row; $unset?: Row; $inc?: Record<string, number> },
+  ) => {
+    Object.assign(row, mutation.$set);
+    for (const key of Object.keys(mutation.$unset ?? {})) delete row[key];
+    for (const [key, step] of Object.entries(mutation.$inc ?? {}))
+      row[key] = Number(row[key] ?? 0) + step;
+  };
+  const select = (filter: Row) => rows.filter((row) => matches(row, filter));
+  return {
+    findOne: (filter: Row) =>
+      Promise.resolve(structuredClone(select(filter)[0] ?? null)),
+    find: (filter: Row) => ({
+      toArray: () => Promise.resolve(structuredClone(select(filter))),
+      sort: (sort: Sort) => {
+        const page = select(filter).sort((a, b) => {
+          for (const [field, direction] of Object.entries(sort)) {
+            const order = String(a[field]).localeCompare(String(b[field]));
+            if (order) return order * direction;
+          }
+          return 0;
+        });
+        return {
+          toArray: () => Promise.resolve(structuredClone(page)),
+          limit: (limit: number) => ({
+            toArray: () =>
+              Promise.resolve(structuredClone(page.slice(0, limit))),
+          }),
+        };
+      },
+    }),
+    insertOne: (row: Row) => Promise.resolve(rows.push(structuredClone(row))),
+    insertMany: (batch: Row[]) =>
+      Promise.resolve(rows.push(...structuredClone(batch))),
+    updateOne: jest.fn(
+      (filter: Row, mutation: Parameters<typeof change>[1]) => {
+        const row = select(filter)[0];
+        if (row) change(row, mutation);
+        return Promise.resolve({ modifiedCount: row ? 1 : 0 });
+      },
+    ),
+    updateMany: (filter: Row, mutation: Parameters<typeof change>[1]) => {
+      const page = select(filter);
+      page.forEach((row) => change(row, mutation));
+      return Promise.resolve({ modifiedCount: page.length });
+    },
+  };
+}
+
+function fixture() {
+  const rows: Row[] = [];
+  const notices: Row[] = [];
+  const outbox: Row[] = [];
+  const controls = [
+    {
+      animalId: source,
+      ownerId: actor,
+      ownershipVersion: 1,
+      transferLock: undefined as unknown,
+    },
+    {
+      animalId: target,
+      ownerId: recipient,
+      ownershipVersion: 1,
+      transferLock: undefined as unknown,
+    },
+    {
+      animalId: another,
+      ownerId: recipient,
+      ownershipVersion: 1,
+      transferLock: undefined as unknown,
+    },
+  ];
+  const animals = controls.map((row, index) => ({
+    id: row.animalId,
+    ownerId: row.ownerId,
+    name: ['Madera', 'Nogal', 'Cedro'][index],
+    code: `AR-F00${index + 1}`,
+    sex: ['Hembra', 'Macho', 'Macho'][index],
+  }));
+  const requestRows = collection(rows);
+  const ownerRows = collection(controls);
+  const animalRows = collection(animals);
+  const indexes: Row[] = [];
+  const session = { inTransaction: () => true } as ClientSession;
+  const connection = {
+    transaction: (work: (session: ClientSession) => Promise<unknown>) =>
+      work(session),
+    db: {
+      listCollections: () => ({
+        toArray: () =>
+          Promise.resolve([
+            { name: 'animal_genealogy_requests', type: 'collection' },
+            { name: 'notifications', type: 'collection' },
+            { name: 'notification_outbox', type: 'collection' },
+          ]),
+      }),
+      collection: (name: string) => {
+        if (name === 'animal_ownership_controls') return ownerRows;
+        if (name === 'animals') return animalRows;
+        return {
+          ...(name === 'notifications'
+            ? collection(notices)
+            : name === 'notification_outbox'
+              ? collection(outbox)
+              : requestRows),
+          listIndexes: () => ({ toArray: () => Promise.resolve(indexes) }),
+          createIndex: (key: Row, options: Row) =>
+            Promise.resolve(indexes.push({ key, ...options })),
+        };
+      },
+    },
+  } as unknown as Connection;
+  const saveLink = jest.fn((link: RegisteredGenealogyLink) =>
+    Promise.resolve({ link, created: true }),
+  );
+  const graph = {
+    hasLink: jest.fn().mockResolvedValue(false),
+    saveLinkInTransaction: saveLink,
+  } as unknown as MongoRegisteredGenealogy;
+  const store = new MongoGenealogyRequests(connection, graph);
+  const stored = (id: string) =>
+    rows.find((row) => row._id === id) as unknown as GenealogyRequest;
+  return {
+    store,
+    controls,
+    rows,
+    notices,
+    outbox,
+    stored,
+    saveLink,
+    indexes,
+    ownerRows,
+    session,
+    connection,
+  };
+}
+
+describe('Genealogy requests over HTTP with the application Mongo adapter', () => {
+  let app: INestApplication<Server>;
+  let f: ReturnType<typeof fixture>;
+  beforeEach(async () => {
+    f = fixture();
+    const module = await Test.createTestingModule({
+      controllers: [GenealogyRequestsController],
+      providers: [
+        GenealogyRequests,
+        { provide: GENEALOGY_REQUESTS, useValue: f.store },
+      ],
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue({
+        canActivate: (context: ExecutionContext) => {
+          const req = context.switchToHttp().getRequest<{
+            headers: { authorization?: string };
+            user: { id: string };
+          }>();
+          const id = req.headers.authorization?.split(' ')[1];
+          if (!id) throw new UnauthorizedException();
+          req.user = { id };
+          return true;
+        },
+      })
+      .compile();
+    app = module.createNestApplication<INestApplication<Server>>();
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    );
+    app.useGlobalFilters(new HttpExceptionFilter());
+    await app.init();
+  });
+  afterEach(async () => {
+    await app.close();
+  });
+
+  const send = (key: number, relativeAnimalId = target, owner = actor) =>
+    request(app.getHttpServer())
+      .post(endpoint)
+      .set('Authorization', `Bearer ${owner}`)
+      .set('Idempotency-Key', uuid(key))
+      .send({ animalId: source, relativeAnimalId, relationship: 'CHILD' });
+  const get = (owner: string, id?: string) =>
+    request(app.getHttpServer())
+      .get(id ? `${endpoint}/${id}` : endpoint)
+      .set('Authorization', `Bearer ${owner}`);
+  const decide = (id: string, owner: string, decision: string) =>
+    request(app.getHttpServer())
+      .post(`${endpoint}/${id}/decision`)
+      .set('Authorization', `Bearer ${owner}`)
+      .send({ decision });
+  const cancel = (id: string, owner: string) =>
+    request(app.getHttpServer())
+      .post(`${endpoint}/${id}/cancel`)
+      .set('Authorization', `Bearer ${owner}`);
+  const idOf = (response: request.Response) =>
+    (response.body as { id: string }).id;
+
+  it('opens for exactly 30 days, deduplicates intent, and returns only the participant preview', async () => {
+    const created = await send(10).expect(201);
+    const body = created.body as {
+      id: string;
+      createdAt: string;
+      expiresAt: string;
+    };
+    expect(Date.parse(body.expiresAt) - Date.parse(body.createdAt)).toBe(
+      30 * 86400000,
+    );
+    expect(created.body).toMatchObject({
+      status: 'PENDING',
+      direction: 'OUTGOING',
+      source: { animalId: source },
+      target: { animalId: target },
+    });
+    expect(JSON.stringify(created.body)).not.toMatch(
+      /ownerId|ownershipVersion|activeLinkId|recipientId|senderId/,
+    );
+    await send(10).expect(200, created.body);
+    await send(11).expect(409);
+    await send(10, another).expect(409);
+    await send(12, another, recipient).expect(403);
+    await get('unrelated', body.id).expect(404);
+    expect(f.indexes).toContainEqual(
+      expect.objectContaining({
+        key: { activeLinkId: 1 },
+        sparse: true,
+        unique: true,
+      }),
+    );
+    expect(f.rows).toHaveLength(1);
+    expect(f.notices).toHaveLength(1);
+    expect(f.notices[0]).toMatchObject({
+      userId: recipient,
+      type: 'ANIMAL_GENEALOGY_REQUEST_RECEIVED',
+      genealogyRequestId: body.id,
+      animalId: target,
+      itemIds: [],
+    });
+    expect(f.outbox).toHaveLength(1);
+    expect(f.outbox[0]).toMatchObject({
+      notificationId: f.notices[0]._id,
+      pushProtocol: 'GENEALOGY_RECEIVED_V1',
+    });
+  });
+
+  it('accepts only as recipient, saves the link in the same transaction, and replays the outcome', async () => {
+    const id = idOf(await send(10).expect(201));
+    await decide(id, actor, 'ACCEPT').expect(403);
+    await cancel(id, recipient).expect(403);
+    f.controls[0].transferLock = { transferId: 'reserved' };
+    await decide(id, recipient, 'ACCEPT').expect(409);
+    expect(f.saveLink).not.toHaveBeenCalled();
+    f.controls[0].transferLock = undefined;
+    f.saveLink.mockRejectedValueOnce(
+      new ConflictError(
+        'This parental relationship would create a genealogy cycle',
+      ),
+    );
+    await decide(id, recipient, 'ACCEPT').expect(409);
+    expect(f.stored(id).status).toBe('PENDING');
+    const accepted = await decide(id, recipient, 'ACCEPT').expect(200);
+    expect(accepted.body).toMatchObject({
+      status: 'ACCEPTED',
+      direction: 'INCOMING',
+    });
+    expect(f.saveLink).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        leftId: source,
+        rightId: target,
+        parentRole: 'MOTHER',
+      }),
+      f.session,
+      f.connection,
+    );
+    expect(f.ownerRows.updateOne).toHaveBeenCalledWith(
+      {
+        animalId: source,
+        ownerId: actor,
+        ownershipVersion: 1,
+        transferLock: { $exists: false },
+      },
+      { $inc: { genealogyRequestRevision: 1 } },
+      { session: f.session },
+    );
+    await decide(id, recipient, 'ACCEPT').expect(200, accepted.body);
+    await decide(id, recipient, 'REJECT').expect(409);
+    expect(f.saveLink).toHaveBeenCalledTimes(2);
+    expect(f.notices.slice(1)).toMatchObject([
+      { userId: actor, animalId: source, type: 'ANIMAL_GENEALOGY_ACCEPTED' },
+      {
+        userId: recipient,
+        animalId: target,
+        type: 'ANIMAL_GENEALOGY_RESPONSE_ACCEPTED',
+      },
+    ]);
+    expect(f.outbox).toHaveLength(1);
+  });
+
+  it('releases the pending slot on cancellation, rejection and expiry', async () => {
+    const first = idOf(await send(10).expect(201));
+    expect((await cancel(first, actor).expect(200)).body).toMatchObject({
+      status: 'CANCELLED',
+    });
+    await cancel(first, actor).expect(200);
+    const next = idOf(await send(11).expect(201));
+    expect(
+      (await decide(next, recipient, 'REJECT').expect(200)).body,
+    ).toMatchObject({ status: 'REJECTED' });
+    const expiring = idOf(await send(12).expect(201));
+    const row = f.stored(expiring);
+    expect(genealogyRequestState(row, row.expiresAt, new Map()).status).toBe(
+      'EXPIRED',
+    );
+    row.expiresAt = '2000-01-01T00:00:00.000Z';
+    expect((await get(recipient, expiring).expect(200)).body).toMatchObject({
+      status: 'EXPIRED',
+    });
+    expect(f.stored(expiring).status).toBe('PENDING');
+    await f.store.expireBatch(100);
+    await f.store.expireBatch(100);
+    expect(f.stored(expiring)).toMatchObject({ status: 'EXPIRED' });
+    expect(f.stored(expiring).activeLinkId).toBeUndefined();
+    await decide(expiring, recipient, 'ACCEPT').expect(409);
+    await send(13).expect(201);
+    expect(
+      f.notices.filter(
+        (row) => row.type !== 'ANIMAL_GENEALOGY_REQUEST_RECEIVED',
+      ),
+    ).toMatchObject([
+      {
+        genealogyRequestId: next,
+        userId: actor,
+        type: 'ANIMAL_GENEALOGY_REJECTED',
+      },
+      {
+        genealogyRequestId: next,
+        userId: recipient,
+        type: 'ANIMAL_GENEALOGY_RESPONSE_REJECTED',
+      },
+      {
+        genealogyRequestId: expiring,
+        userId: actor,
+        type: 'ANIMAL_GENEALOGY_EXPIRED',
+      },
+    ]);
+    expect(f.outbox).toHaveLength(4);
+    expect(f.saveLink).not.toHaveBeenCalled();
+  });
+
+  it('blocks a stale approval even when an animal returned to the same owner and closes requests at a direct transfer', async () => {
+    const old = idOf(await send(10).expect(201));
+    f.controls[1].ownershipVersion = 3;
+    expect((await get(recipient, old).expect(200)).body).toMatchObject({
+      status: 'CANCELLED',
+      closureReason: 'OWNER_CHANGED',
+    });
+    await decide(old, recipient, 'ACCEPT').expect(409);
+    expect(f.stored(old)).toMatchObject({
+      status: 'CANCELLED',
+      closureReason: 'OWNER_CHANGED',
+    });
+    const next = idOf(await send(11).expect(201));
+    await f.store.closeForOwnershipChange(
+      source,
+      new Date().toISOString(),
+      f.session,
+      f.connection,
+    );
+    expect(f.stored(next)).toMatchObject({
+      status: 'CANCELLED',
+      closureReason: 'OWNER_CHANGED',
+    });
+    expect(f.stored(next).activeLinkId).toBeUndefined();
+    await decide(next, recipient, 'ACCEPT').expect(409);
+    expect(f.saveLink).not.toHaveBeenCalled();
+  });
+
+  it('scopes its cursors to the bearer and direction', async () => {
+    await send(10).expect(201);
+    await send(11, another).expect(201);
+    const page = await get(actor)
+      .query({ direction: 'OUTGOING', limit: 1 })
+      .expect(200);
+    const { nextCursor } = page.body as { nextCursor: string };
+    expect(nextCursor).toBeDefined();
+    await get(actor)
+      .query({ direction: 'OUTGOING', limit: 1, cursor: nextCursor })
+      .expect(200);
+    await get(actor)
+      .query({ direction: 'INCOMING', cursor: nextCursor })
+      .expect(400);
+    await get(recipient)
+      .query({ direction: 'OUTGOING', cursor: nextCursor })
+      .expect(400);
+  });
+
+  it('fences a pending push to the current owner and suppresses expired or resolved requests', async () => {
+    const id = idOf(await send(10).expect(201));
+    const row = f.stored(id);
+    const fence = (at: string, user = recipient) =>
+      f.store.fencePendingPush(
+        id,
+        user,
+        target,
+        row.createdAt,
+        at,
+        f.session,
+        f.connection,
+      );
+    await expect(fence(row.createdAt, actor)).resolves.toBe(false);
+    await expect(fence(row.expiresAt)).resolves.toBe(false);
+    f.controls[0].ownershipVersion = 2;
+    await expect(fence(row.createdAt)).resolves.toBe(false);
+    f.controls[0].ownershipVersion = 1;
+    await expect(fence(row.createdAt)).resolves.toBe(true);
+    expect(row.inboundPushRevision).toBe(1);
+    await decide(id, recipient, 'REJECT').expect(200);
+    await expect(fence(row.createdAt)).resolves.toBe(false);
+    expect(row.inboundPushRevision).toBe(1);
+  });
+});

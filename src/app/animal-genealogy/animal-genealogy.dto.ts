@@ -1,0 +1,94 @@
+import { Type } from 'class-transformer';
+import {
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  ValidateIf,
+} from 'class-validator';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
+import {
+  type AddManualRelative,
+  MANUAL_RELATIONSHIPS,
+  MANUAL_RELATIVE_SEXES,
+  type ManualRelationship,
+  type ManualRelativeSex,
+} from '../../context/animal-genealogy/domain/manual-relative';
+
+export class AnimalGenealogyPageDto {
+  @ApiPropertyOptional({ default: 20, minimum: 1, maximum: 50 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  limit = 20;
+
+  @ApiPropertyOptional({ description: 'Cursor from the previous page' })
+  @IsOptional()
+  @IsUUID()
+  cursor?: string;
+}
+
+export class CreateManualRelativeDto implements AddManualRelative {
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Omit to link to the registered animal at the root',
+  })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsUUID()
+  anchorId?: string;
+
+  @ApiProperty({ enum: MANUAL_RELATIONSHIPS, example: 'MOTHER' })
+  @IsIn(MANUAL_RELATIONSHIPS)
+  relationship: ManualRelationship;
+
+  @ApiProperty({ example: 'Madera', maxLength: 100 })
+  @IsString()
+  @MaxLength(100)
+  name: string;
+
+  @ApiPropertyOptional({ enum: MANUAL_RELATIVE_SEXES })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsIn(MANUAL_RELATIVE_SEXES)
+  sex?: ManualRelativeSex;
+
+  @ApiPropertyOptional({ format: 'date', example: '2017-08-04' })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  birthDate?: string;
+
+  @ApiPropertyOptional({ default: true })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsBoolean()
+  isAlive?: boolean;
+
+  @ApiPropertyOptional({ format: 'date', example: '2024-10-29' })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  deathDate?: string;
+}
+
+export class ManualRelativeResponseDto extends OmitType(
+  CreateManualRelativeDto,
+  ['anchorId', 'isAlive'] as const,
+) {
+  @ApiProperty({ format: 'uuid' }) id: string;
+  @ApiProperty({ format: 'uuid' }) anchorId: string;
+  @ApiProperty() isAlive: boolean;
+  @ApiProperty({ format: 'date-time' }) createdAt: string;
+  @ApiPropertyOptional({ format: 'uuid' }) photoRevision?: string;
+}
+
+export class AnimalGenealogyResponseDto {
+  @ApiProperty({ format: 'uuid' }) animalId: string;
+  @ApiProperty({ type: [ManualRelativeResponseDto] })
+  items: ManualRelativeResponseDto[];
+  @ApiPropertyOptional() nextCursor?: string;
+}

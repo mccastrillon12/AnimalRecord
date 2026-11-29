@@ -8,6 +8,7 @@ import { InvalidArgumentError } from '../../shared/domain/errors/InvalidArgument
 import { ResourceNotFoundError } from '../../shared/domain/errors/ResourceNotFoundError';
 import {
   NOTIFICATION_TYPES,
+  genealogyNoticeType,
   NotificationAfter,
   NotificationRecord,
   NotificationResponse,
@@ -61,7 +62,6 @@ function response(
     !row ||
     row.userId !== actorId ||
     !isUuid(row._id) ||
-    !isUuid(row.transferId) ||
     !NOTIFICATION_TYPES.includes(row.type) ||
     !Array.isArray(row.itemIds) ||
     row.itemIds.some((id) => !isUuid(id)) ||
@@ -72,9 +72,23 @@ function response(
     (row.readAt != null && !canonicalDate(row.readAt))
   )
     throw corrupt();
+  const genealogy = genealogyNoticeType(row.type);
+  if (
+    genealogy
+      ? !isUuid(row.genealogyRequestId ?? '') ||
+        !isUuid(row.animalId ?? '') ||
+        row.transferId !== undefined ||
+        row.itemIds.length !== 0
+      : !isUuid(row.transferId ?? '') ||
+        row.genealogyRequestId !== undefined ||
+        row.animalId !== undefined
+  )
+    throw corrupt();
   return {
     id: row._id,
-    transferId: row.transferId,
+    ...(genealogy
+      ? { genealogyRequestId: row.genealogyRequestId, animalId: row.animalId }
+      : { transferId: row.transferId }),
     type: row.type,
     itemIds: [...row.itemIds],
     title: row.title,

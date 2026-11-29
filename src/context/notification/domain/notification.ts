@@ -1,3 +1,13 @@
+export const GENEALOGY_NOTICE_TYPES = [
+  'ANIMAL_GENEALOGY_REQUEST_RECEIVED',
+  'ANIMAL_GENEALOGY_ACCEPTED',
+  'ANIMAL_GENEALOGY_REJECTED',
+  'ANIMAL_GENEALOGY_RESPONSE_ACCEPTED',
+  'ANIMAL_GENEALOGY_RESPONSE_REJECTED',
+  'ANIMAL_GENEALOGY_EXPIRED',
+] as const;
+export type GenealogyNoticeType = (typeof GENEALOGY_NOTICE_TYPES)[number];
+
 export const NOTIFICATION_TYPES = [
   'TRANSFER_REQUEST_SENT',
   'TRANSFER_REQUEST_RECEIVED',
@@ -11,11 +21,19 @@ export const NOTIFICATION_TYPES = [
   'ANIMAL_TRANSFER_RECIPIENT_REJECTED',
   'ANIMAL_TRANSFER_MIXED_RESULT',
   'ANIMAL_TRANSFER_EXPIRED',
+  ...GENEALOGY_NOTICE_TYPES,
 ] as const;
+export const genealogyNoticeType = (
+  type: string,
+): type is GenealogyNoticeType =>
+  GENEALOGY_NOTICE_TYPES.some((candidate) => candidate === type);
+
 export type NotificationRecord = {
   _id: string;
   userId: string;
-  transferId: string;
+  transferId?: string;
+  genealogyRequestId?: string;
+  animalId?: string;
   type: (typeof NOTIFICATION_TYPES)[number];
   itemIds: string[];
   title: string;

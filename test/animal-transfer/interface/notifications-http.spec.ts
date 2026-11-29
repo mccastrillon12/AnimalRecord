@@ -59,6 +59,52 @@ describe('Notification inbox HTTP with real service/adapter and simulated storag
   afterEach(async () => {
     await app.close();
   });
+  it('shares the inbox and unread count with genealogy while keeping its public references separate', async () => {
+    const id = f.id(200);
+    f.rows.push({
+      _id: id,
+      userId: otpActor,
+      type: 'ANIMAL_GENEALOGY_REQUEST_RECEIVED',
+      genealogyRequestId: f.id(201),
+      animalId: f.id(202),
+      itemIds: [],
+      title: 'Solicitud de parentesco',
+      text: 'Solicitud pendiente',
+      createdAt: '2026-10-30T12:00:00.000Z',
+    });
+    const client = request(app.getHttpServer());
+    const page = await client
+      .get('/notifications')
+      .set('Authorization', 'Bearer actor')
+      .expect(200);
+    const items = (page.body as { items: Array<Record<string, unknown>> })
+      .items;
+    expect(items[0]).toMatchObject({
+      id,
+      type: 'ANIMAL_GENEALOGY_REQUEST_RECEIVED',
+      genealogyRequestId: f.id(201),
+      animalId: f.id(202),
+      itemIds: [],
+    });
+    expect(items[0]).not.toHaveProperty('transferId');
+    expect(items[1]).toHaveProperty('transferId');
+    await client
+      .get(`/notifications/${id}`)
+      .set('Authorization', 'Bearer other')
+      .expect(404);
+    await client
+      .get('/notifications/unread-count')
+      .set('Authorization', 'Bearer actor')
+      .expect(200, { count: 3 });
+    await client
+      .patch(`/notifications/${id}/read`)
+      .set('Authorization', 'Bearer actor')
+      .expect(200);
+    await client
+      .get('/notifications/unread-count')
+      .set('Authorization', 'Bearer actor')
+      .expect(200, { count: 2 });
+  });
   it('loads the paginated inbox/count and marks only the notice read, preserving its first timestamp on replay', async () => {
     const count = await request(app.getHttpServer())
       .get('/notifications/unread-count')

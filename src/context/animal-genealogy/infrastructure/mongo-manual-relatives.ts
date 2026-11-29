@@ -1,0 +1,310 @@
+import {
+  Injectable,
+  Logger,
+  type OnModuleInit,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { InjectConnection } from '@nestjs/mongoose';
+import { type ClientSession, type Connection, mongo } from 'mongoose';
+import { prepareTransferFlowStorage } from '../../animal-transfer/infrastructure/persistence/mongo/prepare-transfer-flow-storage';
+import { type FlowCollection } from '../../animal-transfer/domain/transfer-flow-mongo-requirements';
+import {
+  archiveHash,
+  type ArchiveDefinition,
+} from '../../animal-transfer/domain/ownership-archive';
+import { ConflictError } from '../../shared/domain/errors/ConflictError';
+import type {
+  ArchivedManualRelative,
+  ManualGenealogyCut,
+  ManualGenealogyHistory,
+  ManualGenealogyHistoryStore,
+} from '../domain/manual-genealogy-history';
+import {
+  NO_MANUAL_PHOTO,
+  type ManualRelativePhoto,
+} from '../domain/manual-relative-photo';
+import {
+  type ManualRelativeRecord,
+  type ManualRelativeStore,
+} from '../domain/manual-relative';
+
+const manualRelatives: FlowCollection = {
+  name: 'animal_genealogy_manual_relatives',
+  management: 'OWNED',
+  indexes: [{ id: 'GENEALOGY_MANUAL_TREE_PAGE', key: { animalId: 1, _id: 1 } }],
+};
+const manualHistory: FlowCollection = {
+  name: 'animal_genealogy_history',
+  management: 'OWNED',
+  indexes: [
+    {
+      id: 'GENEALOGY_HISTORY_PERIOD_PAGE',
+      key: { periodId: 1, kind: 1, _id: 1 },
+    },
+  ],
+};
+const historyRowId = (periodId: string, relativeId: string) =>
+  `${periodId}:${relativeId}`;
+const readOptions = {
+  readPreference: 'primary',
+  readConcern: { level: 'majority' },
+  maxTimeMS: 5000,
+  collation: { locale: 'simple' },
+} as const;
+
+@Injectable()
+export class MongoManualRelatives
+  implements ManualRelativeStore, ManualGenealogyHistoryStore, OnModuleInit
+{
+  private readonly logger = new Logger(MongoManualRelatives.name);
+  private prepared = false;
+
+  constructor(@InjectConnection() private readonly connection: Connection) {}
+
+  async onModuleInit(): Promise<void> {
+    this.prepared = await prepareTransferFlowStorage(
+      this.connection.db,
+      [manualRelatives.name, manualHistory.name],
+      this.logger,
+      'animal-genealogy',
+      [manualRelatives, manualHistory],
+    );
+  }
+
+  async find(
+    animalId: string,
+    id: string,
+  ): Promise<ManualRelativeRecord | null> {
+    return this.collection().findOne({ animalId, _id: id }, readOptions);
+  }
+
+  async list(
+    animalId: string,
+    limit: number,
+    after?: string,
+  ): Promise<ManualRelativeRecord[]> {
+    return this.collection()
+      .find({ animalId, ...(after && { _id: { $gt: after } }) }, readOptions)
+      .sort({ _id: 1 })
+      .limit(limit)
+      .toArray();
+  }
+
+  async save(relative: ManualRelativeRecord) {
+    let created = false;
+    try {
+      const result = await this.collection().updateOne(
+        { _id: relative._id },
+        { $setOnInsert: relative },
+        {
+          upsert: true,
+          ignoreUndefined: true,
+          writeConcern: { w: 'majority' },
+          collation: { locale: 'simple' },
+        },
+      );
+      created = result.upsertedCount === 1;
+    } catch (error) {
+      if (!(error instanceof mongo.MongoServerError) || error.code !== 11000)
+        throw new ServiceUnavailableException(
+          'Manual relative outcome could not be confirmed; retry with the same Idempotency-Key',
+        );
+    }
+    const record = await this.find(relative.animalId, relative._id);
+    if (!record)
+      throw new ServiceUnavailableException(
+        'Manual relative outcome could not be confirmed; retry with the same Idempotency-Key',
+      );
+    return { record, created };
+  }
+
+  async replacePhoto(
+    animalId: string,
+    id: string,
+    expectedRevision: string,
+    photo: ManualRelativePhoto,
+  ): Promise<boolean> {
+    try {
+      const result = await this.collection().updateOne(
+        {
+          animalId,
+          _id: id,
+          ...(expectedRevision === NO_MANUAL_PHOTO
+            ? { photo: { $exists: false } }
+            : { 'photo.revision': expectedRevision }),
+        },
+        { $set: { photo } },
+        { writeConcern: { w: 'majority' }, collation: { locale: 'simple' } },
+      );
+      return result.modifiedCount === 1;
+    } catch {
+      throw new ServiceUnavailableException(
+        'Photo update could not be confirmed; retry with the same Idempotency-Key',
+      );
+    }
+  }
+
+  async commitCut(
+    planned: ManualGenealogyCut,
+    archive: ArchiveDefinition,
+    capturedAt: string,
+    session: ClientSession,
+    connection: Connection,
+  ) {
+    if (this.connection !== connection || !session.inTransaction())
+      throw new ConflictError(
+        'Genealogy must use the transfer ownership transaction',
+      );
+    if (archiveHash(planned.archive) !== archiveHash(archive))
+      throw new ConflictError(
+        'The genealogy cut belongs to another ownership period',
+      );
+
+    const live = this.collection();
+    const entries = await live
+      .find(
+        { animalId: archive.animalId },
+        {
+          session,
+          collation: { locale: 'simple' },
+          maxTimeMS: 5000,
+        },
+      )
+      .sort({ _id: 1 })
+      .toArray();
+    if (
+      archiveHash(entries) !==
+      archiveHash(planned.rows.map(({ source }) => source))
+    )
+      throw new ConflictError(
+        'The genealogy tree changed after the cut was prepared',
+      );
+    if (
+      planned.rows.some(({ source }) => source.photo) &&
+      !(Date.parse(planned.retainUntil) > Date.parse(capturedAt))
+    )
+      throw new ConflictError(
+        'The retained genealogy photo copies have expired',
+      );
+
+    const cut: ManualGenealogyHistory = {
+      _id: archive.periodId,
+      kind: 'CUT',
+      ownerId: archive.ownerId,
+      animalId: archive.animalId,
+      archiveId: archive.id,
+      capturedAt,
+      periodId: archive.periodId,
+    };
+    const history = this.historyCollection();
+    await history.insertOne(cut, { session });
+    if (planned.rows.length) {
+      await history.insertMany(
+        planned.rows.map(({ source, archivedPhoto }) => ({
+          _id: historyRowId(archive.periodId, source._id),
+          kind: 'RELATIVE' as const,
+          periodId: archive.periodId,
+          relative: { ...source, photo: archivedPhoto },
+        })),
+        { session, ignoreUndefined: true },
+      );
+    }
+    const updates = planned.rows.flatMap(({ source, recipientPhoto }) =>
+      recipientPhoto && source.photo
+        ? [
+            {
+              updateOne: {
+                filter: {
+                  _id: source._id,
+                  animalId: archive.animalId,
+                  'photo.revision': source.photo.revision,
+                },
+                update: { $set: { photo: recipientPhoto } },
+              },
+            },
+          ]
+        : [],
+    );
+    if (
+      updates.length &&
+      (await live.bulkWrite(updates, { session })).modifiedCount !==
+        updates.length
+    )
+      throw new ConflictError(
+        'The active genealogy photo changed during the transfer',
+      );
+  }
+
+  async findCut(
+    ownerId: string,
+    periodId: string,
+  ): Promise<ManualGenealogyHistory | null> {
+    const cut = await this.historyCollection().findOne(
+      { _id: periodId, ownerId, kind: 'CUT' },
+      readOptions,
+    );
+    if (!cut || cut.kind !== 'CUT') return null;
+    const closed = await this.database()
+      .collection('animal_ownership_periods')
+      .findOne(
+        {
+          id: periodId,
+          animalId: cut.animalId,
+          ownerId,
+          archiveId: cut.archiveId,
+          endedAt: cut.capturedAt,
+          status: 'CLOSED',
+        },
+        { ...readOptions, projection: { _id: 1 } },
+      );
+    return closed ? cut : null;
+  }
+
+  async listArchived(periodId: string, limit: number, after?: string) {
+    const rows = await this.historyCollection()
+      .find(
+        {
+          periodId,
+          kind: 'RELATIVE',
+          ...(after && { _id: { $gt: historyRowId(periodId, after) } }),
+        },
+        readOptions,
+      )
+      .sort({ _id: 1 })
+      .limit(limit)
+      .toArray();
+    return rows.flatMap((row) =>
+      row.kind === 'RELATIVE' ? [row.relative] : [],
+    );
+  }
+
+  async findArchived(periodId: string, relativeId: string) {
+    const row = await this.historyCollection().findOne(
+      {
+        _id: historyRowId(periodId, relativeId),
+        periodId,
+        kind: 'RELATIVE',
+      },
+      readOptions,
+    );
+    return row?.kind === 'RELATIVE' ? row.relative : null;
+  }
+
+  private collection() {
+    return this.database().collection<ManualRelativeRecord>(
+      manualRelatives.name,
+    );
+  }
+
+  private historyCollection() {
+    return this.database().collection<
+      ManualGenealogyHistory | ArchivedManualRelative
+    >(manualHistory.name);
+  }
+
+  private database() {
+    if (!this.prepared || !this.connection.db)
+      throw new ServiceUnavailableException('Genealogy storage is unavailable');
+    return this.connection.db;
+  }
+}

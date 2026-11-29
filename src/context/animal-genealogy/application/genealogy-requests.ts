@@ -1,0 +1,130 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { validate as isUuid, v5 as uuidFromKey } from 'uuid';
+import { ConflictError } from '../../shared/domain/errors/ConflictError';
+import { InvalidArgumentError } from '../../shared/domain/errors/InvalidArgumentError';
+import {
+  GENEALOGY_REQUESTS,
+  genealogyOutcome,
+  type GenealogyAction,
+  type GenealogyDirection,
+  type GenealogyParticipant,
+  type GenealogyRequest,
+  type GenealogyRequestInput,
+  type GenealogyRequestStore,
+} from '../domain/genealogy-request';
+
+const cursorFor = (
+  actorId: string,
+  direction: GenealogyDirection,
+  at: string,
+  id: string,
+) =>
+  Buffer.from(JSON.stringify([actorId, direction, at, id])).toString(
+    'base64url',
+  );
+
+function cursorFrom(
+  actorId: string,
+  direction: GenealogyDirection,
+  cursor?: string,
+) {
+  if (!cursor) return;
+  try {
+    const fields: unknown = JSON.parse(
+      Buffer.from(cursor, 'base64url').toString('utf8'),
+    );
+    if (Array.isArray(fields) && fields.length === 4) {
+      const [, , at, id] = fields as unknown[];
+      if (
+        typeof at === 'string' &&
+        typeof id === 'string' &&
+        Number.isFinite(Date.parse(at)) &&
+        new Date(at).toISOString() === at &&
+        isUuid(id) &&
+        cursor === cursorFor(actorId, direction, at, id)
+      )
+        return { at, id };
+    }
+  } catch {
+    // Invalid encoding and invalid cursor fields share the same response.
+  }
+  throw new InvalidArgumentError('Invalid genealogy request cursor');
+}
+
+function animalPreview({ animalId, name, code }: GenealogyParticipant) {
+  return { animalId, name, code };
+}
+
+function view(actorId: string, row: GenealogyRequest) {
+  return {
+    id: row._id,
+    direction:
+      row.senderId === actorId ? ('OUTGOING' as const) : ('INCOMING' as const),
+    source: animalPreview(row.source),
+    target: animalPreview(row.target),
+    relationship: row.relationship,
+    status: row.status,
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+    ...(row.resolvedAt && { resolvedAt: row.resolvedAt }),
+    ...(row.closureReason && { closureReason: row.closureReason }),
+    ...(row.status === 'ACCEPTED' && { linkId: row.link._id }),
+  };
+}
+
+@Injectable()
+export class GenealogyRequests {
+  constructor(
+    @Inject(GENEALOGY_REQUESTS) private readonly store: GenealogyRequestStore,
+  ) {}
+
+  async create(actorId: string, key: string, input: GenealogyRequestInput) {
+    if (!isUuid(key))
+      throw new InvalidArgumentError('Idempotency-Key must be a UUID');
+    if (input.animalId === input.relativeAnimalId)
+      throw new InvalidArgumentError('An animal cannot be its own relative');
+    const requestId = uuidFromKey(
+      `https://animalrecord.app/genealogy/requests/${actorId}/${key.toLowerCase()}`,
+      uuidFromKey.URL,
+    );
+    const { row, created } = await this.store.create(actorId, requestId, input);
+    return { request: view(actorId, row), created };
+  }
+
+  async detail(actorId: string, requestId: string) {
+    return view(actorId, await this.store.find(actorId, requestId));
+  }
+
+  async list(
+    actorId: string,
+    direction: GenealogyDirection,
+    limit: number,
+    cursor?: string,
+  ) {
+    const after = cursorFrom(actorId, direction, cursor);
+    const rows = await this.store.list(actorId, direction, limit + 1, after);
+    const page = rows.slice(0, limit);
+    const last = page[page.length - 1];
+    return {
+      items: page.map((row) => view(actorId, row)),
+      ...(rows.length > limit && {
+        nextCursor: cursorFor(actorId, direction, last.createdAt, last._id),
+      }),
+    };
+  }
+
+  async act(actorId: string, requestId: string, action: GenealogyAction) {
+    const row = await this.store.act(actorId, requestId, action);
+    if (row.status === 'EXPIRED')
+      throw new ConflictError('The genealogy request has expired');
+    if (row.closureReason === 'OWNER_CHANGED')
+      throw new ConflictError('The owner of an animal has changed');
+    if (row.status !== genealogyOutcome[action])
+      throw new ConflictError('The genealogy request was already resolved');
+    return view(actorId, row);
+  }
+
+  expireBatch() {
+    return this.store.expireBatch(100);
+  }
+}

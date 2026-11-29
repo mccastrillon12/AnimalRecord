@@ -5,6 +5,12 @@ import {
   MongooseModule,
 } from '@nestjs/mongoose';
 import type { Connection } from 'mongoose';
+import { ManualGenealogyTransfer } from '../../context/animal-genealogy/application/manual-genealogy-transfer';
+import { MongoGenealogyRequests } from '../../context/animal-genealogy/infrastructure/mongo-genealogy-requests';
+import { MongoManualRelatives } from '../../context/animal-genealogy/infrastructure/mongo-manual-relatives';
+import { MongoRegisteredGenealogy } from '../../context/animal-genealogy/infrastructure/mongo-registered-genealogy';
+import { ManualGenealogyStorageModule } from '../animal-genealogy/manual-genealogy-storage.module';
+import { archiveDefinitionOnly } from '../../context/animal-transfer/domain/ownership-archive-reservation';
 import {
   type InitialItemCopyProgress,
   InitialTransferItemProgress,
@@ -724,6 +730,10 @@ export class TransferItemCaptureModule {
           getModelToken(UserEntity.name),
           getModelToken(TRANSFER_EVENT_MODEL),
           getModelToken(TRANSFER_NOTICE_MODEL),
+          ManualGenealogyTransfer,
+          MongoManualRelatives,
+          MongoRegisteredGenealogy,
+          MongoGenealogyRequests,
         ],
         useFactory: (
           store: MongoTransferItemCapture,
@@ -733,18 +743,48 @@ export class TransferItemCaptureModule {
           users: OwnershipCommitModels['users'],
           events: OwnershipCommitModels['events'],
           notices: OwnershipCommitModels['notices'],
+          genealogy: ManualGenealogyTransfer,
+          genealogyStore: MongoManualRelatives,
+          registeredGenealogy: MongoRegisteredGenealogy,
+          genealogyRequests: MongoGenealogyRequests,
         ) =>
           new DirectTransferItemProgress(
             {
               readInitialProgress: store.readInitialProgress.bind(store),
               readDirectCopies: (input) => store.readDirectCopies(input, urls),
               saveDirectCopy: store.saveDirectCopy.bind(store),
-              commitDirectOwnership: (input) =>
-                store.commitDirectOwnership(input, urls, source, {
-                  users,
-                  events,
-                  notices,
-                }),
+              commitDirectOwnership: async (input, archive) => {
+                const cut = await genealogy.prepare(
+                  archiveDefinitionOnly(archive),
+                  directStorage,
+                );
+                return store.commitDirectOwnership(
+                  input,
+                  urls,
+                  source,
+                  { users, events, notices },
+                  async (definition, at, session, connection) => {
+                    await genealogyStore.commitCut(
+                      cut,
+                      definition,
+                      at,
+                      session,
+                      connection,
+                    );
+                    await registeredGenealogy.captureForPeriod(
+                      definition,
+                      session,
+                      connection,
+                    );
+                    await genealogyRequests.closeForOwnershipChange(
+                      definition.animalId,
+                      at,
+                      session,
+                      connection,
+                    );
+                  },
+                );
+              },
             },
             capture,
             manifests,
@@ -799,6 +839,7 @@ export class TransferItemCaptureModule {
       module: TransferItemCaptureModule,
       imports: [
         MongooseModule.forFeature(models),
+        ...(directStorage ? [ManualGenealogyStorageModule] : []),
         ...(capture === 'application' || ownershipSource === 'application'
           ? [OwnershipArchiveModule]
           : []),

@@ -22,8 +22,15 @@ export const pushNames = [
   'notification_push_deliveries',
   'notification_push_attempts',
   'animal_transfers',
+  'animal_genealogy_requests',
+  'animal_ownership_controls',
 ] as const;
-export function pushFixture(activeFrom?: string) {
+type PushModels = ConstructorParameters<typeof MongoNotificationPush>;
+export function pushFixture(
+  activeFrom?: string,
+  genealogyFrom?: string,
+  genealogy?: PushModels[9],
+) {
   const tables = Object.fromEntries(
     pushNames.map((n) => [n, new Map<string, Row>()]),
   ) as Record<(typeof pushNames)[number], Table>;
@@ -256,6 +263,8 @@ export function pushFixture(activeFrom?: string) {
     attempts,
     activeFrom,
     models[6] as unknown as Models[7],
+    genealogyFrom,
+    genealogy,
   );
   const send = jest
     .fn<Promise<PushOutcome>, [unknown]>()

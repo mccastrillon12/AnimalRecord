@@ -342,7 +342,10 @@ Cada usuario solo consulta o marca SUS avisos, tanto enviados como recibidos.
 | PATCH /notifications/{id}/read | Body vacío o `{}` | Aviso con `readAt` guardado; repetir conserva la primera fecha |
 | PATCH /notifications/read-all | `Idempotency-Key` UUID y body vacío o `{}` | 204 sin contenido |
 
-Aviso: `{ id, transferId, type, itemIds, title, text, createdAt, readAt? }`.
+Aviso de transferencia: `{ id, transferId, type, itemIds, title, text, createdAt, readAt? }`.
+La bandeja también admite [avisos de genealogía](./animal-genealogy-strategy.md#contrato-de-avisos-para-flutter)
+con tipos propios, `genealogyRequestId` y `animalId`. El parser de Flutter
+debe admitir las dos formas para mostrar una bandeja mixta.
 Los avisos nuevos usan los tipos del bloque 342.
 
 | Tipo | Cuenta | Uso |

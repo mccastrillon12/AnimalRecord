@@ -8,7 +8,11 @@ import {
   TransferOutboxSchema,
   TransferRequestSchema,
 } from '../../context/animal-transfer/infrastructure/persistence/mongo/transfer-request.schema';
-import { PUSH_ACTIVATION_FROM } from '../../context/notification/domain/notification-push';
+import {
+  GENEALOGY_PUSH_ACTIVATION_FROM,
+  PUSH_ACTIVATION_FROM,
+} from '../../context/notification/domain/notification-push';
+import { RegisteredGenealogyStorageModule } from '../animal-genealogy/registered-genealogy-storage.module';
 import {
   NOTIFICATION_DEVICE_MODEL,
   NOTIFICATION_DEVICE_TOKEN_MODEL,
@@ -44,15 +48,26 @@ import {
   exports: ['NotificationPushStore'],
 })
 export class NotificationPushPersistenceModule {
-  static withActivation(from: string): DynamicModule {
+  static withActivation(from: string, genealogyFrom?: string): DynamicModule {
     return {
       module: NotificationPushPersistenceModule,
       imports: [
+        ...(genealogyFrom ? [RegisteredGenealogyStorageModule] : []),
         MongooseModule.forFeature([
           { name: TRANSFER_REQUEST_MODEL, schema: TransferRequestSchema },
         ]),
       ],
-      providers: [{ provide: PUSH_ACTIVATION_FROM, useValue: from }],
+      providers: [
+        { provide: PUSH_ACTIVATION_FROM, useValue: from },
+        ...(genealogyFrom
+          ? [
+              {
+                provide: GENEALOGY_PUSH_ACTIVATION_FROM,
+                useValue: genealogyFrom,
+              },
+            ]
+          : []),
+      ],
     };
   }
 }

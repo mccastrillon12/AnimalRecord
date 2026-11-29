@@ -10,6 +10,13 @@ import { NotificationPushProcessor } from '../../../src/context/notification/app
 import { FcmNotificationPush } from '../../../src/context/notification/infrastructure/fcm-notification-push';
 import { pushFixture, pushNames } from '../fixtures/notification-push.fixture';
 import { promotionTestId as id } from '../fixtures/media-promotion.fixture';
+import {
+  GENEALOGY_PUSH_ACTIVATION_FROM,
+  GENEALOGY_PUSH_PROTOCOL,
+  GENEALOGY_RECEIVED_NOTICE,
+} from '../../../src/context/notification/domain/notification-push';
+import { MongoGenealogyRequests } from '../../../src/context/animal-genealogy/infrastructure/mongo-genealogy-requests';
+import { MongoRegisteredGenealogy } from '../../../src/context/animal-genealogy/infrastructure/mongo-registered-genealogy';
 
 const at = '2026-10-29T12:00:00.000Z';
 const enabledEnv = {
@@ -120,6 +127,52 @@ describe('transfer push runtime and FCM HTTP v1 payload, no network', () => {
     });
     expect(payload).not.toContain(input.data.recipientId);
     expect(payload).not.toContain(input.attemptId);
+  });
+
+  it('routes genealogy push on its own cutoff and sends only generic text and routing data', async () => {
+    expect(
+      configuredNotificationPush(enabledEnv)?.providers,
+    ).not.toContainEqual({
+      provide: GENEALOGY_PUSH_ACTIVATION_FROM,
+      useValue: at,
+    });
+    expect(
+      configuredNotificationPush({ ...enabledEnv, GENEALOGY_PUSH_FROM: at })
+        ?.providers,
+    ).toContainEqual({ provide: GENEALOGY_PUSH_ACTIVATION_FROM, useValue: at });
+    const f = fixture();
+    const provider = await f.fcm.authorize();
+    const data = {
+      notificationId: id(2),
+      genealogyRequestId: id(3),
+      recipientId: id(4),
+    };
+    await expect(
+      provider.send({ ...input, animalCount: 0, data }),
+    ).resolves.toBe('ACCEPTED');
+    const payload = f.post.mock.calls[0][2];
+    expect(JSON.parse(payload)).toMatchObject({
+      message: {
+        notification: {
+          title: 'Solicitud de parentesco',
+          body: 'Tienes una solicitud de parentesco pendiente.',
+        },
+        android: { notification: { channel_id: 'animal_genealogy' } },
+        apns: { headers: { 'apns-push-type': 'alert' } },
+      },
+    });
+    expect(JSON.parse(payload)).toMatchObject({
+      message: {
+        data: {
+          schemaVersion: '1',
+          type: 'ANIMAL_GENEALOGY_REQUEST_RECEIVED',
+          notificationId: id(2),
+          genealogyRequestId: id(3),
+        },
+      },
+    });
+    expect(payload).not.toMatch(/transferId|recipientId|attemptId/);
+    expect(payload).not.toContain(id(4));
   });
 
   it.each([
@@ -238,6 +291,75 @@ describe('transfer push runtime and FCM HTTP v1 payload, no network', () => {
       await module.close();
       await jest.advanceTimersByTimeAsync(60_000);
       expect(f.token).toHaveBeenCalledTimes(2);
+    } finally {
+      await module.close();
+      jest.useRealTimers();
+    }
+  });
+
+  it('injects the genealogy store and dispatches at its cutoff before the transfer cutoff', async () => {
+    const later = '2026-10-30T12:00:00.000Z';
+    const mongo = pushFixture();
+    const f = fixture();
+    const row = mongo.tables.notification_outbox.get(id(1))!;
+    delete row.transferId;
+    Object.assign(row, {
+      genealogyRequestId: id(3),
+      pushProtocol: GENEALOGY_PUSH_PROTOCOL,
+    });
+    const notice = mongo.tables.notifications.get(id(2))!;
+    delete notice.transferId;
+    Object.assign(notice, {
+      genealogyRequestId: id(3),
+      animalId: id(4),
+      itemIds: [],
+      type: GENEALOGY_RECEIVED_NOTICE,
+    });
+    const fencePendingPush = jest.fn().mockResolvedValue(true);
+    const connectionToken = getConnectionToken();
+    const module = await Test.createTestingModule({
+      imports: [
+        {
+          module: SimulatedPushDatabase,
+          global: true,
+          providers: [
+            {
+              provide: connectionToken,
+              useValue: {
+                models: {},
+                model: (_name: string, schema: Schema) =>
+                  mongo.models.find(
+                    (_, index) => pushNames[index] === schema.get('collection'),
+                  ),
+              },
+            },
+          ],
+          exports: [connectionToken],
+        },
+        configuredNotificationPush({
+          ...enabledEnv,
+          TRANSFER_PUSH_FROM: later,
+          GENEALOGY_PUSH_FROM: at,
+        })!,
+      ],
+    })
+      .overrideProvider(FcmNotificationPush)
+      .useValue(f.fcm)
+      .overrideProvider(MongoRegisteredGenealogy)
+      .useValue({})
+      .overrideProvider(MongoGenealogyRequests)
+      .useValue({ fencePendingPush })
+      .compile();
+    jest.useFakeTimers({ now: Date.parse(at) });
+    try {
+      await module.init();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(fencePendingPush).toHaveBeenCalledTimes(1);
+      expect(f.post).toHaveBeenCalledTimes(1);
+      expect(mongo.tables.notification_push_attempts.size).toBe(1);
+      expect(
+        mongo.tables.animal_transfers.get(id(3))?.inboundPushRevision,
+      ).toBeUndefined();
     } finally {
       await module.close();
       jest.useRealTimers();

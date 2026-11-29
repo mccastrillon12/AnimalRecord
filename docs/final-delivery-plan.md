@@ -5,9 +5,26 @@ Una tarea propuesta no representa funcionalidad implementada.
 
 ## Punto de reanudación actual
 
-Actualizado 2026-11-26. Consultar el detalle técnico enlazado para decisiones o
+Actualizado 2026-11-28. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Genealogía — campanita y push, 2026-11-28.** Base `379166a` en
+  `feature/animal-genealogy`, coincidente con su referencia remota. La bandeja
+  compartida incluye solicitud recibida, respuestas y vencimiento. La
+  solicitud vence a los 30 días y la aceptación registra el vínculo. El
+  traspaso `direct-s3` cierra las pendientes afectadas por cambios de dueño.
+  Los índices se preparan al arrancar. Solo la solicitud recibida admite push.
+  Su corte `GENEALOGY_PUSH_FROM` es opcional y reutiliza la instalación y
+  el proyecto Firebase existentes. El envío comprueba la vigencia y ambos
+  dueños en la misma transacción que concede el intento.
+  **Validación local.** Compilación y ESLint focalizado correctos. Pasaron
+  3908 pruebas en 144 suites de genealogía y transferencias. Verificados el
+  contrato HTTP mixto, los avisos sin duplicados y el envío con Mongo, FCM y
+  S3 simulados.
+  **Siguiente.** Integrar la bandeja mixta y el canal Android en Flutter antes
+  de configurar el corte para nuevas solicitudes. Verificar el push en Android
+  y iOS y el traspaso con fotos en AWS. Este bloque se verificó localmente.
+  [Contrato de avisos](./animal-genealogy-strategy.md#contrato-de-avisos-para-flutter).
 - **Base verificada.** `290815e` en `codex/transfer-notifications`, con
   árbol limpio al iniciar el bloque 346.
   El bloque **331** implementa el primer traspaso en el mismo backend con
