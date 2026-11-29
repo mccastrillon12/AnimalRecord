@@ -793,7 +793,9 @@ Content-Type: application/json
 ```json
 {
   "expectedVersion": 1,
-  "acceptedAnimalIds": ["123e4567-e89b-42d3-a456-426614174003"]
+  "acceptedAnimalIds": ["123e4567-e89b-42d3-a456-426614174003"],
+  "rejectionReasonCode": "OTHER",
+  "rejectionComment": "No tengo espacio para recibir al otro animal"
 }
 ```
 
@@ -801,6 +803,8 @@ Content-Type: application/json
   elegidos en la solicitud, incluso si la selección abarca varias páginas.
   Una lista no vacía inicia la aceptación de los elegidos y rechaza los
   demás al registrar la decisión. La lista vacía conserva el rechazo total.
+  El ejemplo acepta uno de dos animales. Enviar el motivo y el comentario
+  una sola vez en el cuerpo de esa decisión, para el conjunto rechazado.
 - **200** devuelve el mismo resumen que usa la bandeja. Si el traspaso
   sigue en curso tras registrar una decisión de versión 1, la respuesta
   trae `status: "PROCESSING"`, `version: 2` y `decidedAt`. Si termina

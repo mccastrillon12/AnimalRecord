@@ -1050,12 +1050,19 @@ describe('Direct acceptance in the application bucket', () => {
     }
   });
 
-  it.each(['photo', 'document', 'document-to-third-owner'] as const)(
+  it.each([
+    'photo',
+    'document',
+    'document-to-third-owner',
+    'partial-other',
+  ] as const)(
     'transfers %s across owners with immutable histories and replay',
     async (scenario) => {
-      const kind = scenario === 'photo' ? 'photo' : 'document';
+      const partial = scenario === 'partial-other';
+      const kind = scenario === 'photo' || partial ? 'photo' : 'document';
       const thirdOwner = scenario === 'document-to-third-owner';
-      const f = acceptanceStartStore(1);
+      const f = acceptanceStartStore(partial ? 2 : 1);
+      if (partial) f.input.acceptedAnimalIds = [f.id(100)];
       const [animalId] = f.input.acceptedAnimalIds;
       const { acceptedAnimalIds, operationId, expectedVersion } = f.input;
       const bytes = Buffer.from('synthetic content');
@@ -1332,7 +1339,16 @@ describe('Direct acceptance in the application bucket', () => {
         await expect(
           access.findWritableAnimal(animalId, f.actorId),
         ).resolves.toBeDefined();
-        const body = { acceptedAnimalIds, expectedVersion };
+        const body = {
+          acceptedAnimalIds,
+          expectedVersion,
+          ...(partial
+            ? {
+                rejectionReasonCode: 'OTHER',
+                rejectionComment: ' No puedo recibir el segundo animal ',
+              }
+            : {}),
+        };
         if (kind === 'document') {
           const pending = await http
             .decide('recipient', operationId)
@@ -1357,8 +1373,28 @@ describe('Direct acceptance in the application bucket', () => {
         const response = await http.decide('recipient', operationId).send(body);
         if (failed) throw failed;
         expect(response.status).toBe(200);
-        expect(response.body).toMatchObject({ status: 'ACCEPTED' });
+        expect(response.body).toMatchObject(
+          partial
+            ? {
+                status: 'PARTIALLY_ACCEPTED',
+                rejectionReasonCode: 'OTHER',
+                rejectionReasonName: 'Otro',
+                rejectionComment: 'No puedo recibir el segundo animal',
+              }
+            : { status: 'ACCEPTED' },
+        );
         expect(f.state.db.animals[0].ownerId).toBe(f.recipientId);
+        if (partial) {
+          const rejectedAnimal = f.state.db.animals[1];
+          expect(rejectedAnimal.ownerId).toBe(f.actorId);
+          expect((await http.detail().expect(200)).body).toMatchObject({
+            items: [
+              { animalId, status: 'ACCEPTED' },
+              { animalId: rejectedAnimal.id, status: 'REJECTED' },
+            ],
+          });
+          expect(f.state.db.archives).toHaveLength(1);
+        }
         expect(genealogyCut).toHaveBeenCalledTimes(1);
         const [[cutArchive, cutAt, session]] = genealogyCut.mock.calls;
         expect(cutArchive).toMatchObject({
@@ -1482,6 +1518,15 @@ describe('Direct acceptance in the application bucket', () => {
         expect(ensureOwnership).toHaveBeenLastCalledWith(
           expect.objectContaining({ ownerId: f.recipientId }),
         );
+        if (partial) {
+          const recorded = structuredClone(f.state.db);
+          await http
+            .decide('recipient', operationId)
+            .send({ ...body, rejectionComment: 'Otro comentario' })
+            .expect(409);
+          expect(f.state.db).toEqual(recorded);
+          return;
+        }
         const nextTransfer = f.id(900);
         const nextOperation = f.id(901);
         const nextOwner = thirdOwner ? f.id(902) : f.actorId;

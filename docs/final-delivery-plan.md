@@ -8,6 +8,17 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-11-28. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Transferencia parcial con «Otro», 2026-11-28.** Base `e8258fc` en
+  `feature/animal-genealogy`. El 409 reportado en Flutter trae el mensaje
+  oculto. El ensayo HTTP del modo `direct-s3` con Mongo y S3 simulados
+  termina en `PARTIALLY_ACCEPTED`: conserva el comentario, mantiene al
+  rechazado con el remitente y repite la decisión sin nuevas copias ni
+  escrituras. Cambiar el comentario con la misma clave devuelve 409.
+  Swagger y la guía aclaran qué animales enviar. Pasaron 191 pruebas
+  focalizadas, compilación y ESLint. **Pendiente.** Consultar en modo de
+  solo lectura el estado guardado del caso reportado y recuperar el mensaje
+  del 409 si sigue ocurriendo.
+
 - **Genealogía — campanita y push, 2026-11-28.** Base `379166a` en
   `feature/animal-genealogy`, coincidente con su referencia remota. La bandeja
   compartida incluye solicitud recibida, respuestas y vencimiento. La

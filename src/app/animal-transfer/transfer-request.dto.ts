@@ -89,7 +89,7 @@ export class TransferDecisionDto {
   @ApiProperty({
     type: [String],
     description:
-      'Only an empty selection (reject all) is enabled. Nonempty selections return 409 without changes.',
+      'Animal UUIDs to accept. An empty list rejects all animals. A nonempty list requires the acceptance runtime and rejects the animals omitted from the selection.',
   })
   @IsArray()
   @ArrayUnique()
