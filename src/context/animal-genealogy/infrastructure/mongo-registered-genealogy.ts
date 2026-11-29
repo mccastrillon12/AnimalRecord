@@ -82,7 +82,7 @@ export class MongoRegisteredGenealogy
     }
   }
 
-  findAnimalByCode(code: string) {
+  findAnimalByCode(code: string): Promise<GenealogyAnimal | null> {
     return this.db()
       .collection<GenealogyAnimal>('animals')
       .findOne(
@@ -94,7 +94,9 @@ export class MongoRegisteredGenealogy
       );
   }
 
-  async saveLink(link: RegisteredGenealogyLink) {
+  async saveLink(
+    link: RegisteredGenealogyLink,
+  ): ReturnType<RegisteredGenealogyStore['saveLink']> {
     try {
       return await this.connection.transaction(
         (session) => this.saveLinkInTransaction(link, session, this.connection),
@@ -127,7 +129,7 @@ export class MongoRegisteredGenealogy
     link: RegisteredGenealogyLink,
     session: ClientSession,
     connection: Connection,
-  ) {
+  ): ReturnType<RegisteredGenealogyStore['saveLink']> {
     if (this.connection !== connection || !session.inTransaction())
       throw new ConflictError(
         'Registered genealogy requires the application transaction',
