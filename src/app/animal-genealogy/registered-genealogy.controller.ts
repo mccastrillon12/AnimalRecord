@@ -13,26 +13,69 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiExtraModels,
+  ApiOkResponse,
   ApiOperation,
   ApiProperty,
+  ApiPropertyOptional,
   ApiTags,
+  getSchemaPath,
 } from '@nestjs/swagger';
-import { IsIn, IsString, IsUUID, MaxLength } from 'class-validator';
+import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import type { Response } from 'express';
 import { RegisteredGenealogy } from '../../context/animal-genealogy/application/registered-genealogy';
 import {
-  MANUAL_RELATIONSHIPS,
-  type ManualRelationship,
-} from '../../context/animal-genealogy/domain/manual-relative';
+  REGISTERED_RELATIONSHIPS,
+  type RegisteredRelationship,
+} from '../../context/animal-genealogy/domain/registered-genealogy';
+import { InvalidArgumentError } from '../../context/shared/domain/errors/InvalidArgumentError';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import type { AuthenticatedRequest } from '../shared/authenticated-request';
 import { AnimalGenealogyPageDto } from './animal-genealogy.dto';
 
 class AnimalCodeQuery {
-  @ApiProperty({ example: 'AR-F012' })
+  @ApiPropertyOptional({
+    example: 'AR-F012',
+    description: 'Exact code. Use either code or q.',
+  })
+  @IsOptional()
   @IsString()
   @MaxLength(40)
+  code?: string;
+
+  @ApiPropertyOptional({
+    example: 'AR-F01',
+    description: 'Code prefix with at least two digits. Use either q or code.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  q?: string;
+}
+
+class RegisteredAnimalPreviewDto {
+  @ApiProperty({ format: 'uuid' })
+  id: string;
+
+  @ApiProperty({ example: 'AR-F012' })
   code: string;
+
+  @ApiProperty()
+  name: string;
+
+  @ApiProperty()
+  sameOwner: boolean;
+
+  @ApiPropertyOptional({
+    format: 'uri',
+    description: 'Temporary signed profile image URL.',
+  })
+  profilePictureUrl?: string;
+}
+
+class RegisteredAnimalSearchDto {
+  @ApiProperty({ type: [RegisteredAnimalPreviewDto], maxItems: 10 })
+  items: RegisteredAnimalPreviewDto[];
 }
 
 class RegisteredLinkBody {
@@ -40,9 +83,9 @@ class RegisteredLinkBody {
   @IsUUID()
   relativeAnimalId: string;
 
-  @ApiProperty({ enum: MANUAL_RELATIONSHIPS })
-  @IsIn(MANUAL_RELATIONSHIPS)
-  relationship: ManualRelationship;
+  @ApiProperty({ enum: REGISTERED_RELATIONSHIPS })
+  @IsIn(REGISTERED_RELATIONSHIPS)
+  relationship: RegisteredRelationship;
 }
 
 @ApiTags('animal-genealogy')
@@ -55,14 +98,27 @@ export class RegisteredGenealogyController {
   @Get('registered-animals')
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({
-    summary: 'Look up a relative by their complete AnimalRecord code',
+    summary: 'Find registered relatives by exact AnimalRecord code or prefix',
+  })
+  @ApiExtraModels(RegisteredAnimalPreviewDto, RegisteredAnimalSearchDto)
+  @ApiOkResponse({
+    schema: {
+      oneOf: [
+        { $ref: getSchemaPath(RegisteredAnimalPreviewDto) },
+        { $ref: getSchemaPath(RegisteredAnimalSearchDto) },
+      ],
+    },
   })
   lookup(
     @Request() req: AuthenticatedRequest,
     @Param('animalId', ParseUUIDPipe) animalId: string,
     @Query() query: AnimalCodeQuery,
   ) {
-    return this.genealogy.lookup(req.user.id, animalId, query.code);
+    if (query.code !== undefined && query.q === undefined)
+      return this.genealogy.lookup(req.user.id, animalId, query.code);
+    if (query.q !== undefined && query.code === undefined)
+      return this.genealogy.search(req.user.id, animalId, query.q);
+    throw new InvalidArgumentError('Specify exactly one of code or q');
   }
 
   @Get('registered-links')

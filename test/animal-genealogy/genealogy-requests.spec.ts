@@ -245,12 +245,17 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
     await app.close();
   });
 
-  const send = (key: number, relativeAnimalId = target, owner = actor) =>
+  const send = (
+    key: number,
+    relativeAnimalId = target,
+    owner = actor,
+    relationship = 'CHILD',
+  ) =>
     request(app.getHttpServer())
       .post(endpoint)
       .set('Authorization', `Bearer ${owner}`)
       .set('Idempotency-Key', uuid(key))
-      .send({ animalId: source, relativeAnimalId, relationship: 'CHILD' });
+      .send({ animalId: source, relativeAnimalId, relationship });
   const get = (owner: string, id?: string) =>
     request(app.getHttpServer())
       .get(id ? `${endpoint}/${id}` : endpoint)
@@ -266,6 +271,26 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
       .set('Authorization', `Bearer ${owner}`);
   const idOf = (response: request.Response) =>
     (response.body as { id: string }).id;
+
+  it('requests a generic parent, then confirms the role from the relative’s registered sex', async () => {
+    await send(10, target, actor, 'MOTHER').expect(400);
+    const created = await send(11, target, actor, 'PARENT').expect(201);
+    expect(created.body).toMatchObject({
+      relationship: 'PARENT',
+      status: 'PENDING',
+    });
+    expect(f.notices[0].text).toContain('progenitor');
+    await decide(idOf(created), recipient, 'ACCEPT').expect(200);
+    expect(f.saveLink).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        leftId: target,
+        rightId: source,
+        parentRole: 'FATHER',
+      }),
+      f.session,
+      f.connection,
+    );
+  });
 
   it('opens for exactly 30 days, deduplicates intent, and returns only the participant preview', async () => {
     const created = await send(10).expect(201);

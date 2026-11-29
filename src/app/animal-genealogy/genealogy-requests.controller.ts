@@ -41,18 +41,18 @@ import {
   type GenealogyDirection,
 } from '../../context/animal-genealogy/domain/genealogy-request';
 import {
-  MANUAL_RELATIONSHIPS,
-  type ManualRelationship,
-} from '../../context/animal-genealogy/domain/manual-relative';
+  REGISTERED_RELATIONSHIPS,
+  type RegisteredRelationship,
+} from '../../context/animal-genealogy/domain/registered-genealogy';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import type { AuthenticatedRequest } from '../shared/authenticated-request';
 
 class CreateGenealogyRequestDto {
   @ApiProperty({ format: 'uuid' }) @IsUUID() animalId: string;
   @ApiProperty({ format: 'uuid' }) @IsUUID() relativeAnimalId: string;
-  @ApiProperty({ enum: MANUAL_RELATIONSHIPS })
-  @IsIn(MANUAL_RELATIONSHIPS)
-  relationship: ManualRelationship;
+  @ApiProperty({ enum: REGISTERED_RELATIONSHIPS })
+  @IsIn(REGISTERED_RELATIONSHIPS)
+  relationship: RegisteredRelationship;
 }
 
 class GenealogyDecisionDto {
