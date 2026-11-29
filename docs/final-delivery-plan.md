@@ -21,6 +21,14 @@ evidencia que no figuren aquí.
   3908 pruebas en 144 suites de genealogía y transferencias. Verificados el
   contrato HTTP mixto, los avisos sin duplicados y el envío con Mongo, FCM y
   S3 simulados.
+  **Publicación.** El merge `5460f8a` entró a `main`. El
+  [workflow 93](https://github.com/mccastrillon12/AnimalRecord/actions/runs/46221007803)
+  falló durante la generación de declaraciones TypeScript con tres
+  `TS2742` en el adaptador de genealogía registrada. El arreglo explicita
+  los tipos de retorno del dominio. La imagen completa compiló en Docker
+  con `node:20-alpine`, dependencias nuevas y solo archivos del repositorio
+  más el arreglo. ESLint y diez pruebas focalizadas correctos. La imagen
+  corregida se publica al incorporar el arreglo a `main`.
   **Siguiente.** Integrar la bandeja mixta y el canal Android en Flutter antes
   de configurar el corte para nuevas solicitudes. Verificar el push en Android
   y iOS y el traspaso con fotos en AWS. Este bloque se verificó localmente.
