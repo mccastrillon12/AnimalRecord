@@ -812,18 +812,18 @@ Content-Type: application/json
 - **200** devuelve el mismo resumen que usa la bandeja. Si el traspaso
   sigue en curso tras registrar una decisión de versión 1, la respuesta
   trae `status: "PROCESSING"`, `version: 2` y `decidedAt`. Si termina
-  durante la petición, el POST puede devolver el estado final. Consultar
-  `GET /animal-transfers/{transferId}` para ver el estado de cada ítem.
+  durante la petición, el POST puede devolver el estado final. Si el avance
+  inmediato se interrumpe y el backend confirma la decisión guardada, el POST
+  devuelve el estado confirmado y el backend retoma los ítems pendientes.
+  Consultar `GET /animal-transfers/{transferId}` para ver el estado de cada ítem.
   Mostrar el traspaso de un animal cuando su ítem llegue a `ACCEPTED`.
   Si se eligió uno de dos y el cierre termina, el resumen devuelve
   `PARTIALLY_ACCEPTED` y el detalle muestra un ítem aceptado y otro rechazado.
-- Ante una respuesta perdida o **503**, consultar el detalle o repetir
-  la petición con la misma clave, versión original y selección. Una
-  falla de avance puede ocurrir después de guardar la decisión.
-  Una repetición válida vuelve a consultar el estado. Si sigue en `PROCESSING`,
-  mantener el estado en curso y consultar el detalle. Cuando el cierre
-  queda confirmado, el mismo POST devuelve el resumen final. Conservar
-  la clave y el cuerpo originales para ese reintento.
+- Si se pierde la respuesta o se recibe **503** por una decisión o lectura
+  incierta, consultar el detalle o repetir con la misma clave y el cuerpo
+  original, incluidos versión, selección, motivo y comentario. Si el
+  detalle indica `PROCESSING`, mostrar que el traspaso sigue en curso.
+  Cuando finalice, el detalle y el mismo POST devuelven el resumen final.
 - Un **409** por clave, versión o selección incompatible requiere consultar
   el detalle antes de otra decisión. Si vence un cursor por un cambio de
   versión, recargar la primera página. **400** cubre entradas inválidas,
