@@ -805,6 +805,10 @@ Content-Type: application/json
   demás al registrar la decisión. La lista vacía conserva el rechazo total.
   El ejemplo acepta uno de dos animales. Enviar el motivo y el comentario
   una sola vez en el cuerpo de esa decisión, para el conjunto rechazado.
+  Al escoger «Otro» y guardar el comentario, conservar la selección en
+  Flutter. Enviar el POST al confirmar la decisión completa. Un POST con
+  `acceptedAnimalIds: []` cierra la solicitud como rechazo total. Una
+  aceptación posterior sobre esa solicitud devuelve 409.
 - **200** devuelve el mismo resumen que usa la bandeja. Si el traspaso
   sigue en curso tras registrar una decisión de versión 1, la respuesta
   trae `status: "PROCESSING"`, `version: 2` y `decidedAt`. Si termina

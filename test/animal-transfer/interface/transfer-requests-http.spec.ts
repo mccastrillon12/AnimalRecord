@@ -51,6 +51,45 @@ it('returns the persisted PROCESSING summary on a newly acknowledged local accep
   }
 });
 
+it('keeps both animals rejected when a partial decision follows a recorded reject-all with Other', async () => {
+  const fixture = acceptanceStartStore(2);
+  const http = await startAcceptanceHttp(fixture);
+  const { expectedVersion, acceptedAnimalIds, operationId } = fixture.input;
+  const rejectAll = {
+    expectedVersion,
+    acceptedAnimalIds: [],
+    rejectionReasonCode: 'OTHER',
+    rejectionComment: 'Motivo de prueba',
+  };
+  try {
+    const rejected = await http
+      .decide('recipient', operationId)
+      .send(rejectAll)
+      .expect(200);
+    expect(rejected.body).toMatchObject({
+      status: 'REJECTED',
+      version: 2,
+      rejectionReasonCode: 'OTHER',
+    });
+    const saved = structuredClone(fixture.state.db);
+    await http
+      .decide('recipient', operationId)
+      .send({ ...rejectAll, acceptedAnimalIds })
+      .expect(409);
+    await http
+      .decide('recipient', fixture.id(900))
+      .send({ ...rejectAll, expectedVersion: 2, acceptedAnimalIds })
+      .expect(409);
+    expect((await http.detail().expect(200)).body).toMatchObject({
+      request: { status: 'REJECTED', version: 2 },
+      items: [{ status: 'REJECTED' }, { status: 'REJECTED' }],
+    });
+    expect(fixture.state.db).toEqual(saved);
+  } finally {
+    await http.close();
+  }
+});
+
 describe('Pending transfer requests HTTP with real service and simulated atomic persistence', () => {
   let app: INestApplication<Server>,
     f: ReturnType<typeof transferRequestFixture>;

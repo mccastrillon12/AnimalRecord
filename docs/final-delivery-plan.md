@@ -9,15 +9,18 @@ Actualizado 2026-11-28. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
 - **Transferencia parcial con «Otro», 2026-11-28.** Base `e8258fc` en
-  `feature/animal-genealogy`. El 409 reportado en Flutter trae el mensaje
-  oculto. El ensayo HTTP del modo `direct-s3` con Mongo y S3 simulados
-  termina en `PARTIALLY_ACCEPTED`: conserva el comentario, mantiene al
-  rechazado con el remitente y repite la decisión sin nuevas copias ni
-  escrituras. Cambiar el comentario con la misma clave devuelve 409.
-  Swagger y la guía aclaran qué animales enviar. Pasaron 191 pruebas
-  focalizadas, compilación y ESLint. **Pendiente.** Consultar en modo de
-  solo lectura el estado guardado del caso reportado y recuperar el mensaje
-  del 409 si sigue ocurriendo.
+  `feature/animal-genealogy`. La consulta de solo lectura del caso
+  reportado confirmó `REJECTED`, versión 2 y ambos ítems rechazados, con
+  motivo `OTHER` y comentario. La ruta HTTP guarda ese rechazo total cuando
+  recibe `acceptedAnimalIds: []`. El ensayo HTTP confirma el 409 al intentar
+  una aceptación parcial sobre una solicitud ya rechazada. El ensayo
+  `direct-s3` con Mongo y S3 simulados confirma `PARTIALLY_ACCEPTED` para una
+  solicitud pendiente con la selección correcta y «Otro», sin duplicados
+  al repetir. Pasaron 191 pruebas focalizadas antes del seguimiento y las
+  32 de la suite HTTP tras agregar el caso de rechazo total seguido de
+  aceptación parcial. Compilación y ESLint correctos. **Siguiente.** Revisar
+  en Flutter si el diálogo de motivo envía un POST o pierde la selección.
+  Repetir con una solicitud nueva y confirmar un solo POST final.
 
 - **Genealogía — campanita y push, 2026-11-28.** Base `379166a` en
   `feature/animal-genealogy`, coincidente con su referencia remota. La bandeja
