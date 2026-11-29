@@ -407,14 +407,22 @@ export function acceptanceStartStore(count: 1 | 2 | 3 = 3) {
           const db = call.session?.current ?? state.db;
           const rows = db[role];
           let found = rows.filter((r) => matches(r, filter));
-          if (call.limit)
-            found = found
-              .sort((a, b) =>
-                String(a.animalId ?? a.id).localeCompare(
-                  String(b.animalId ?? b.id),
-                ),
-              )
-              .slice(0, call.limit);
+          if (call.sort) {
+            const fields = Object.entries(call.sort);
+            found.sort((a, b) => {
+              for (const [key, direction] of fields) {
+                const left = valueAt(a, key);
+                const right = valueAt(b, key);
+                const order =
+                  typeof left === 'number' && typeof right === 'number'
+                    ? left - right
+                    : String(left).localeCompare(String(right));
+                if (order) return order * direction;
+              }
+              return 0;
+            });
+          }
+          if (call.limit) found = found.slice(0, call.limit);
           if (
             method === 'find' &&
             (role === 'entries' || role === 'files') &&

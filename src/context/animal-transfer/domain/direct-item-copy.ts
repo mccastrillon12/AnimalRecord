@@ -1,6 +1,9 @@
 import { ConflictError } from '../../shared/domain/errors/ConflictError';
 import { validate as isUuid } from 'uuid';
-import { archiveGenerationKey } from './ownership-archive-generation';
+import {
+  archiveGenerationKey,
+  S3_OBJECT_KEY_MAX_BYTES,
+} from './ownership-archive-generation';
 import {
   archiveHash,
   type ArchiveFile,
@@ -54,13 +57,17 @@ export type DirectTransferPublication = Readonly<{
 }>;
 
 export function directCopyKey(
-  archive: OwnershipArchive,
-  file: ArchiveFile,
+  archive: Pick<OwnershipArchive, 'id' | 'ownerId' | 'animalId'>,
+  file: Pick<ArchiveFile, 'id' | 'historicalKey' | 'recipientFinalKey'>,
   leg: DirectCopyLeg,
 ) {
-  return leg === 'historical'
-    ? file.historicalKey
-    : archiveGenerationKey(archive.id, file.id, file.recipientFinalKey);
+  if (leg === 'recipient')
+    return archiveGenerationKey(archive.id, file.id, file.recipientFinalKey, {
+      compactInheritedGenerations: true,
+    });
+  if (Buffer.byteLength(file.historicalKey, 'utf8') <= S3_OBJECT_KEY_MAX_BYTES)
+    return file.historicalKey;
+  return `users/${archive.ownerId}/animals/${archive.animalId}/ownership-archives/${archive.id}/files/${file.id}`;
 }
 
 export function checkDirectCopyPlan(

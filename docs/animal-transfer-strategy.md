@@ -154,6 +154,13 @@ Estrategia del modo `direct-s3`
    Si se pierde la respuesta, reconciliar la versión exacta y su
    procedencia. Una ausencia deja la ejecución pendiente. El permiso
    guardado no se reenvía y el prefijo no se borra ni recicla al reintentar.
+   Si concatenar otra generación supera el límite de 1.024 bytes de S3,
+   compactar los segmentos finales de generaciones previas al construir
+   el destino nuevo. Se conserva la jerarquía funcional, el nombre del
+   archivo y la identidad de la copia. El plan sigue ligado a la clave y
+   versión exactas del origen. Si el destino histórico convencional excede
+   ese límite, usar una clave corta identificada por archivo bajo el mismo
+   prefijo del histórico. Los destinos válidos previos se resuelven igual.
 4. En una transacción, consumir las verificaciones, publicar el
    histórico y cambiar dueño y referencias. Desde ese momento las
    mutaciones y emisiones nuevas de URLs firmadas autorizan al nuevo

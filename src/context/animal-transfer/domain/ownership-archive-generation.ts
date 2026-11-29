@@ -1,12 +1,16 @@
 import { ConflictError } from '../../shared/domain/errors/ConflictError';
 import { Uuid } from '../../shared/domain/value-object/Uuid';
+import { validate as isUuid } from 'uuid';
 import { archiveHash } from './ownership-archive';
+
+export const S3_OBJECT_KEY_MAX_BYTES = 1024;
 
 /** Chosen before any copy. Never probes S3 or changes an already issued intent. */
 export function archiveGenerationKey(
   archiveId: string,
   fileId: string,
   plannedKey: string,
+  options?: { compactInheritedGenerations: boolean },
 ): string {
   new Uuid(archiveId);
   const parts = plannedKey.split('/');
@@ -37,9 +41,26 @@ export function archiveGenerationKey(
       parts.length < 6
     )
       fail();
-    key = `${parts.slice(0, -1).join('/')}/transfer-generations/${archiveId}/${fileId}/${parts[parts.length - 1]}`;
+    const parent = parts.slice(0, -1);
+    const suffix = `/transfer-generations/${archiveId}/${fileId}/${parts[parts.length - 1]}`;
+    key = parent.join('/') + suffix;
+    if (
+      options?.compactInheritedGenerations &&
+      Buffer.byteLength(key, 'utf8') > S3_OBJECT_KEY_MAX_BYTES
+    ) {
+      // Remove only consecutive generated suffixes. The copy plan still pins
+      // the exact source path and version, and the new file ID binds that path.
+      while (
+        parent.length > 7 &&
+        parent.at(-3) === 'transfer-generations' &&
+        isUuid(parent.at(-2)!) &&
+        /^[a-f0-9]{64}$/.test(parent.at(-1)!)
+      ) {
+        parent.length -= 3;
+      }
+      key = parent.join('/') + suffix;
+    }
   }
-  // Bound repeated generations; never silently shorten, flatten or truncate provenance.
-  if (Buffer.byteLength(key, 'utf8') > 1024) fail();
+  if (Buffer.byteLength(key, 'utf8') > S3_OBJECT_KEY_MAX_BYTES) fail();
   return key;
 }

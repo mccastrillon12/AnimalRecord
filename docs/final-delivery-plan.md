@@ -8,6 +8,20 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-11-28. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Transferencias sucesivas y claves S3, 2026-11-28.** Base `e890c2e` en
+  `feature/animal-genealogy`. El nuevo 409 tiene el mensaje
+  `Unsupported archive generation destination` y dos animales elegidos.
+  Reproducido localmente por la acumulación de segmentos de generación en
+  un documento heredado. En `direct-s3`, el destino nuevo compacta solo
+  esos segmentos al superar 1.024 bytes y conserva la categoría y el nombre.
+  Si el histórico supera el límite, usa una clave corta bajo el archivo del
+  período. La admisión, las copias y su verificación calculan el mismo
+  destino y conservan la referencia versionada al origen. Validado un
+  documento a través de ocho traspasos y su descarga histórica inicial con
+  Mongo y S3 simulados. Pasaron 3912 pruebas en 144 suites, compilación y
+  lint focalizado. **Siguiente.** Conciliar el caso de Lightsail con las
+  métricas de ruta y probar la misma decisión si sigue pendiente.
+
 - **Transferencia parcial con «Otro», 2026-11-28.** Base `e8258fc` en
   `feature/animal-genealogy`. La consulta de solo lectura del caso
   reportado confirmó `REJECTED`, versión 2 y ambos ítems rechazados, con
