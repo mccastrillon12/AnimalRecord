@@ -228,6 +228,20 @@ para que la solicitud se pueda consultar aunque luego cambie el nombre.
 | `POST /animal-genealogy/requests/{requestId}/decision` | El receptor envía `{ decision: "ACCEPT" }` o `{ decision: "REJECT" }`. |
 | `POST /animal-genealogy/requests/{requestId}/cancel` | El emisor cancela sin datos adicionales. |
 
+Para agregar una madre registrada a una cría registrada que ya está en el
+árbol, tomar como origen a la cría y enviar su UUID en `animalId`, el UUID de
+la madre en `relativeAnimalId` y `relationship: "MOTHER"`. Cuando la cuenta
+posee los dos animales, usar `POST /animals/{animalId}/genealogy/registered-links`
+con `animalId` en la ruta. Si la madre es de otro tutor, usar el POST de
+solicitudes. Si la cuenta posee a la madre y la cría es de otro tutor, usar
+la perspectiva inversa con la madre como `animalId` y `relationship: "CHILD"`.
+El vínculo materno se agrega a los parentescos existentes de la cría.
+
+Enviar solo los campos del vínculo. Los identificadores de rama como
+`familyBranchId` se usan en Flutter. El POST los rechaza con 400 antes de
+guardar la solicitud y los avisos. El alta conjunta de una cría entre tutores
+requiere otro flujo, con la aprobación de los tutores involucrados.
+
 Cada solicitud devuelve `id`, `direction`, `source` y `target` con
 `{ animalId, name, code }`, `relationship`, `status`, `createdAt`,
 `expiresAt` y, cuando existe, `resolvedAt`. Al aceptar incluye `linkId`.

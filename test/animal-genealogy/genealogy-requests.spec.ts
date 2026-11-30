@@ -192,6 +192,7 @@ function fixture() {
   return {
     store,
     controls,
+    animals,
     rows,
     notices,
     outbox,
@@ -272,6 +273,27 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
   const idOf = (response: request.Response) =>
     (response.body as { id: string }).id;
 
+  it('rejects a client family branch identifier before persisting a request or notice', async () => {
+    const payload = {
+      animalId: source,
+      relativeAnimalId: target,
+      relationship: 'CHILD',
+    };
+    await request(app.getHttpServer())
+      .post(endpoint)
+      .set('Authorization', `Bearer ${actor}`)
+      .set('Idempotency-Key', uuid(10))
+      .send({ ...payload, familyBranchId: another })
+      .expect(400)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({ message: 'Bad Request Exception' });
+      });
+    expect(f.rows).toHaveLength(0);
+    expect(f.notices).toHaveLength(0);
+    expect(f.outbox).toHaveLength(0);
+    await send(10).expect(201);
+  });
+
   it('requests a generic parent, then confirms the role from the relative’s registered sex', async () => {
     await send(10, target, actor, 'MOTHER').expect(400);
     const created = await send(11, target, actor, 'PARENT').expect(201);
@@ -286,6 +308,30 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
         leftId: target,
         rightId: source,
         parentRole: 'FATHER',
+      }),
+      f.session,
+      f.connection,
+    );
+  });
+
+  it('asks the mother’s owner to confirm a link to an existing child', async () => {
+    f.animals[1].sex = 'Hembra';
+    const created = await send(10, target, actor, 'MOTHER').expect(201);
+    expect(created.body).toMatchObject({
+      source: { animalId: source },
+      target: { animalId: target },
+      relationship: 'MOTHER',
+      status: 'PENDING',
+    });
+    expect(f.notices[0]).toMatchObject({ userId: recipient, animalId: target });
+    expect(f.saveLink).not.toHaveBeenCalled();
+    await decide(idOf(created), recipient, 'ACCEPT').expect(200);
+    expect(f.saveLink).toHaveBeenCalledTimes(1);
+    expect(f.saveLink).toHaveBeenCalledWith(
+      expect.objectContaining({
+        leftId: target,
+        rightId: source,
+        parentRole: 'MOTHER',
       }),
       f.session,
       f.connection,

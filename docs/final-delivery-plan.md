@@ -8,6 +8,16 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-11-29. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Agregar la madre de una cría ya vinculada, 2026-11-29.** Base `0769369`
+  en `feature/animal-genealogy`. La captura aclaró que se parte de una cría
+  existente. El DTO rechaza `familyBranchId` durante la validación, antes de
+  guardar la solicitud o los avisos. Las rutas actuales ya admiten `MOTHER`
+  desde la cría, con vínculo directo si comparten tutor y solicitud si la
+  madre tiene otro tutor. Si el emisor posee a la madre, puede iniciar la
+  solicitud inversa con `CHILD`. Pasaron 21 pruebas de HTTP con Mongo simulado
+  y lint. **Siguiente.** Flutter corrige el origen, parentesco y ruta de la
+  acción. Verificar ambos flujos y refrescar la rama al confirmar.
+
 - **Varias parejas y crías por pareja, 2026-11-29.** Base `8e27f81` en
   `feature/animal-genealogy`. Con `CHILD`, `familyPartnerId` identifica la
   pareja elegida. En el árbol manual se conserva en un solo ítem activo e

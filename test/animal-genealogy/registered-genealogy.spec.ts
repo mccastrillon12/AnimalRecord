@@ -441,6 +441,28 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
     expect(f.linkRows).toHaveLength(2);
   });
 
+  it('links a mother to an existing child and preserves the confirmed father', async () => {
+    await link(child, grandchild, 'CHILD').expect(201);
+    await link(grandchild, mother, 'MOTHER').expect(201);
+    await link(grandchild, mother, 'MOTHER').expect(200);
+    const { items } = (await get(endpoint(grandchild)).expect(200)).body as {
+      items: Array<{ relativeAnimalId: string; relationship: string }>;
+    };
+    expect(items).toHaveLength(2);
+    expect(items).toContainEqual(
+      expect.objectContaining({
+        relativeAnimalId: child,
+        relationship: 'FATHER',
+      }),
+    );
+    expect(items).toContainEqual(
+      expect.objectContaining({
+        relativeAnimalId: mother,
+        relationship: 'MOTHER',
+      }),
+    );
+  });
+
   it('adds a registered child to both parents of a confirmed pair and replays without duplicates', async () => {
     await link(mother, child, 'PARTNER').expect(201);
     await link(child, grandchild, 'CHILD', mother)
