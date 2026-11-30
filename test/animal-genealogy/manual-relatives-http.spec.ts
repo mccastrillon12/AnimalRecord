@@ -240,6 +240,72 @@ describe('Manual genealogy HTTP and ownership', () => {
     });
   });
 
+  it('rejects a UI branch ID and links a manual child using the saved partner ID', async () => {
+    const familyBranchId = key(99);
+    const partner = {
+      name: 'Alba',
+      sex: 'FEMALE',
+      birthDate: '2020-05-18',
+      isAlive: true,
+      relationship: 'PARTNER',
+    };
+    await post(1)
+      .send({ ...partner, familyBranchId })
+      .expect(400);
+    expect(rows.size).toBe(0);
+    const created = await post(1).send(partner).expect(201);
+    const child = {
+      name: 'Pino',
+      sex: 'MALE',
+      birthDate: '2026-10-15',
+      isAlive: true,
+      relationship: 'CHILD',
+    };
+    await post(2)
+      .send({ ...child, familyBranchId })
+      .expect(400);
+    expect(rows.size).toBe(1);
+    await post(2)
+      .send({ ...child, familyPartnerId: familyBranchId })
+      .expect(409);
+    const partnerId = (created.body as ManualRelative).id;
+    await post(2)
+      .send({ ...child, familyPartnerId: partnerId })
+      .expect(201)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          anchorId: animal,
+          familyPartnerId: partnerId,
+          relationship: 'CHILD',
+        });
+      });
+  });
+
+  it('adds a manual mother under an existing manual child', async () => {
+    const result = await post(1)
+      .send({ name: 'Pino', relationship: 'CHILD' })
+      .expect(201);
+    const childId = (result.body as ManualRelative).id;
+    await post(2)
+      .send({
+        name: 'Alba',
+        sex: 'FEMALE',
+        relationship: 'MOTHER',
+        anchorId: childId,
+      })
+      .expect(201)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          anchorId: childId,
+          relationship: 'MOTHER',
+        });
+      });
+    expect(rows.get(childId)).toMatchObject({
+      anchorId: animal,
+      relationship: 'CHILD',
+    });
+  });
+
   it('keeps multiple manual children grouped under their particular pair', async () => {
     const first = await post(1)
       .send({ relationship: 'PARTNER', name: 'Alba' })

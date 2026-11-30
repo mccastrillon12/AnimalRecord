@@ -8,6 +8,15 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-11-29. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **400 de pareja y cría manuales, 2026-11-29.** Base `3f33d81` en
+  `feature/animal-genealogy`. Se reprodujo el rechazo de `familyBranchId`
+  en `manual-relatives` para `PARTNER` y `CHILD`. El alta de pareja devuelve
+  su `id`, que el alta de una cría de esa pareja envía en `familyPartnerId`.
+  Para una madre manual de una cría manual existente se usa `MOTHER` con el
+  `id` de la cría en `anchorId`. Pasaron 17 pruebas de HTTP con persistencia
+  y S3 simulados, además del lint. **Siguiente.** Flutter envía solo los campos
+  del contrato y verifica las altas en la rama y su recarga.
+
 - **Agregar la madre de una cría ya vinculada, 2026-11-29.** Base `0769369`
   en `feature/animal-genealogy`. La captura aclaró que se parte de una cría
   existente. El DTO rechaza `familyBranchId` durante la validación, antes de

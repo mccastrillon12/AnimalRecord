@@ -40,6 +40,13 @@ registrado, se exige un vínculo de pareja confirmado con la raíz. La cría se
 guarda una vez en el árbol de origen y sus lecturas activas e históricas
 incluyen `familyPartnerId`. La foto sigue asociada al ID de la cría manual.
 
+`familyBranchId` es contexto de interfaz. Enviarlo a `manual-relatives`
+devuelve 400 durante la validación. Para crear la pareja manual de la raíz,
+enviar `PARTNER` con sus datos y conservar el `id` devuelto. Usar ese `id`
+como `familyPartnerId` al registrar una cría de esa pareja. Si la acción es
+agregar una madre manual a una cría manual ya creada, usar `MOTHER` con
+`anchorId` igual al `id` de la cría dentro del árbol.
+
 La integración con Flutter incluye la [campanita compartida](#contrato-de-avisos-para-flutter)
 y el push de solicitudes entrantes.
 
