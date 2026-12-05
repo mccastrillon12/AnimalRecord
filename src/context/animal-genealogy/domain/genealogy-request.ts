@@ -1,5 +1,7 @@
 import type { RegisteredRelationship } from './registered-genealogy';
 import type { RegisteredGenealogyLink } from './registered-genealogy';
+import type { FamilyMember, FamilyMemberInput } from './family-branch';
+import type { ManualRelativeRecord } from './manual-relative';
 
 export const GENEALOGY_REQUESTS = Symbol('GenealogyRequests');
 export const GENEALOGY_REQUEST_DIRECTIONS = ['INCOMING', 'OUTGOING'] as const;
@@ -23,6 +25,15 @@ export type GenealogyRequestInput = {
   relativeAnimalId: string;
   relationship: RegisteredRelationship;
 };
+export type FamilyChildRequestInput = {
+  animalId: string;
+  familyBranchId?: string;
+  partnerAnimalId?: string;
+  child: FamilyMemberInput;
+};
+export type GenealogyRequestCommand =
+  | GenealogyRequestInput
+  | FamilyChildRequestInput;
 export type GenealogyParticipant = {
   animalId: string;
   code: string;
@@ -37,7 +48,15 @@ export type GenealogyRequest = {
   source: GenealogyParticipant;
   target: GenealogyParticipant;
   relationship: RegisteredRelationship;
-  link: RegisteredGenealogyLink;
+  link?: RegisteredGenealogyLink;
+  familyChild?: {
+    branchId: string;
+    fromRegisteredPair: boolean;
+    fingerprint: string;
+    member: FamilyMember;
+    registeredChild?: GenealogyParticipant;
+    manual?: ManualRelativeRecord;
+  };
   activeLinkId?: string;
   status: GenealogyStatus;
   createdAt: string;
@@ -56,6 +75,13 @@ export function genealogyExpiresAt(createdAt: Date): string {
   return new Date(createdAt.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
 }
 
+export function genealogyParticipants(
+  row: GenealogyRequest,
+): GenealogyParticipant[] {
+  const child = row.familyChild?.registeredChild;
+  return [row.source, row.target, ...(child ? [child] : [])];
+}
+
 export function genealogyRequestState(
   row: GenealogyRequest,
   at: string,
@@ -67,7 +93,7 @@ export function genealogyRequestState(
       ...(row.closureReason && { closureReason: row.closureReason }),
     };
   if (row.expiresAt <= at) return { status: 'EXPIRED' };
-  const stale = [row.source, row.target].some((animal) => {
+  const stale = genealogyParticipants(row).some((animal) => {
     const current = owners.get(animal.animalId);
     return (
       current?.ownerId !== animal.ownerId ||
@@ -83,7 +109,7 @@ export interface GenealogyRequestStore {
   create(
     actorId: string,
     requestId: string,
-    input: GenealogyRequestInput,
+    input: GenealogyRequestCommand,
   ): Promise<{ row: GenealogyRequest; created: boolean }>;
   find(actorId: string, requestId: string): Promise<GenealogyRequest>;
   list(

@@ -118,6 +118,37 @@ export class MongoManualRelatives
     return { record, created };
   }
 
+  async addFamilyRelative(
+    relative: ManualRelativeRecord,
+    session: ClientSession,
+  ) {
+    await this.collection().insertOne(relative, {
+      session,
+      ignoreUndefined: true,
+    });
+  }
+
+  async linkFamilyChildren(
+    animalId: string,
+    childIds: string[],
+    partnerId: string,
+    session: ClientSession,
+  ) {
+    if (!childIds.length) return;
+    const result = await this.collection().updateMany(
+      {
+        animalId,
+        _id: { $in: childIds },
+        anchorId: animalId,
+        relationship: 'CHILD',
+      },
+      { $set: { familyPartnerId: partnerId } },
+      { session },
+    );
+    if (result.matchedCount !== childIds.length)
+      throw new ConflictError('A manual child in the family branch is missing');
+  }
+
   async replacePhoto(
     animalId: string,
     id: string,

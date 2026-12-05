@@ -51,8 +51,9 @@ class AnimalCodeQuery {
   code?: string;
 
   @ApiPropertyOptional({
-    example: 'AR-F01',
-    description: 'Code prefix with at least two digits. Use either q or code.',
+    example: 'AR-F',
+    description:
+      'Code prefix with a species letter and optional digits. Use either q or code.',
   })
   @IsOptional()
   @IsString()

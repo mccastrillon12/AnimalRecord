@@ -12,6 +12,10 @@ import { RegisteredGenealogy } from '../../src/context/animal-genealogy/applicat
 import { ManualGenealogyHistoryReader } from '../../src/context/animal-genealogy/application/manual-genealogy-history';
 import { MongoRegisteredGenealogy } from '../../src/context/animal-genealogy/infrastructure/mongo-registered-genealogy';
 import { REGISTERED_GENEALOGY } from '../../src/context/animal-genealogy/domain/registered-genealogy';
+import {
+  FAMILY_BRANCH_COLLECTION,
+  type FamilyBranch,
+} from '../../src/context/animal-genealogy/domain/family-branch';
 import { MANUAL_GENEALOGY_HISTORY } from '../../src/context/animal-genealogy/domain/manual-genealogy-history';
 import { AnimalAccessPolicy } from '../../src/context/animal/application/animal-access-policy';
 import { AnimalWriteCoordinator } from '../../src/context/animal-transfer/application/animal-write-coordinator';
@@ -139,6 +143,9 @@ function fixture() {
   const links = collection(linkRows);
   const history = collection(pastRows);
   const animalRows = collection(animals);
+  const familyBranches: Array<
+    Pick<FamilyBranch, 'root' | 'partner' | 'children'>
+  > = [];
   const session = { inTransaction: () => true } as ClientSession;
   const orderWrite = jest.fn().mockResolvedValue({ modifiedCount: 1 });
   const connection = {
@@ -161,6 +168,17 @@ function fixture() {
       collection: (name: string) => {
         if (name === 'animals') return animalRows;
         if (name === 'animal_genealogy_history') return history;
+        if (name === FAMILY_BRANCH_COLLECTION)
+          return {
+            findOne: (filter: { 'children.id': string }) =>
+              Promise.resolve(
+                familyBranches.find((branch) =>
+                  branch.children.some(
+                    ({ id }) => id === filter['children.id'],
+                  ),
+                ) ?? null,
+              ),
+          };
         return {
           ...links,
           listIndexes: () => ({
@@ -222,6 +240,7 @@ function fixture() {
     lookup: animalRows.findOne,
     photoStorage,
     linkRows,
+    familyBranches,
     owned,
   };
 }
@@ -343,7 +362,28 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
         ownerId: 'other',
       });
     await get(path, 'other').query({ q: 'AR-F00' }).expect(403);
-    await get(path).query({ q: 'AR-F0' }).expect(400);
+    await get(path).query({ q: 'AR-' }).expect(400);
+    await get(path).query({ q: 'AR-FX' }).expect(400);
+    for (const q of [' ar-f ', 'AR-F0']) {
+      await get(path)
+        .query({ q })
+        .expect(200)
+        .expect(({ body }) => {
+          const { items } = body as { items: Array<{ code: string }> };
+          expect(items.map(({ code }) => code)).toEqual([
+            'AR-F001',
+            'AR-F003',
+            'AR-F004',
+            'AR-F0100',
+            'AR-F0101',
+            'AR-F0102',
+            'AR-F0103',
+            'AR-F0104',
+            'AR-F0105',
+            'AR-F0106',
+          ]);
+        });
+    }
     await get(path).query({ q: 'AR-F00', code: 'AR-F004' }).expect(400);
     await get(path).expect(400);
     await get(path).query({ q: 'AR-E00' }).expect(200, { items: [] });
@@ -566,6 +606,17 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
     const before = [...f.linkRows];
     await link(mother, grandchild, 'CHILD', child).expect(409);
     expect(f.linkRows).toEqual(before);
+  });
+
+  it('prevents a legacy write from attaching a parent outside a persistent branch', async () => {
+    f.familyBranches.push({
+      root: { type: 'REGISTERED', id: child, name: 'Pino' },
+      partner: null,
+      children: [{ type: 'REGISTERED', id: grandchild, name: 'Nogal' }],
+    });
+    await link(child, grandchild, 'CHILD').expect(201);
+    await link(mother, grandchild, 'CHILD').expect(409);
+    expect(f.linkRows).toHaveLength(1);
   });
 
   it('keeps the historical relationship and old name after a later change', async () => {

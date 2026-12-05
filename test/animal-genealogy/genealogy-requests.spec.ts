@@ -9,6 +9,7 @@ import type { ClientSession, Connection } from 'mongoose';
 import type { Server } from 'node:http';
 import * as request from 'supertest';
 import { GenealogyRequestsController } from '../../src/app/animal-genealogy/genealogy-requests.controller';
+import { FamilyChildRequestsController } from '../../src/app/animal-genealogy/animal-family-branches.controller';
 import { JwtAuthGuard } from '../../src/app/auth/jwt-auth.guard';
 import { HttpExceptionFilter } from '../../src/app/shared/filters/http-exception.filter';
 import { GenealogyRequests } from '../../src/context/animal-genealogy/application/genealogy-requests';
@@ -19,12 +20,19 @@ import {
 } from '../../src/context/animal-genealogy/domain/genealogy-request';
 import { MongoGenealogyRequests } from '../../src/context/animal-genealogy/infrastructure/mongo-genealogy-requests';
 import type { MongoRegisteredGenealogy } from '../../src/context/animal-genealogy/infrastructure/mongo-registered-genealogy';
+import type { MongoFamilyBranches } from '../../src/context/animal-genealogy/infrastructure/mongo-family-branches';
+import type { FamilyBranch } from '../../src/context/animal-genealogy/domain/family-branch';
 import type { RegisteredGenealogyLink } from '../../src/context/animal-genealogy/domain/registered-genealogy';
 import { ConflictError } from '../../src/context/shared/domain/errors/ConflictError';
 
 const uuid = (value: number) =>
   `df2300cc-c793-472e-b228-${String(value).padStart(12, '0')}`;
-const [source, target, another] = [uuid(1), uuid(2), uuid(3)];
+const [source, target, another, branchId] = [
+  uuid(1),
+  uuid(2),
+  uuid(3),
+  uuid(4),
+];
 const endpoint = '/animal-genealogy/requests';
 const actor = 'sender';
 const recipient = 'recipient';
@@ -182,11 +190,34 @@ function fixture() {
   const saveLink = jest.fn((link: RegisteredGenealogyLink) =>
     Promise.resolve({ link, created: true }),
   );
+  const hasLink = jest.fn().mockResolvedValue(false);
   const graph = {
-    hasLink: jest.fn().mockResolvedValue(false),
+    hasLink,
     saveLinkInTransaction: saveLink,
   } as unknown as MongoRegisteredGenealogy;
-  const store = new MongoGenealogyRequests(connection, graph);
+  const branchRows = new Map<string, FamilyBranch>([
+    [
+      branchId,
+      {
+        id: branchId,
+        root: { id: source, type: 'REGISTERED', name: 'Madera' },
+        partner: { id: target, type: 'REGISTERED', name: 'Nogal' },
+        children: [],
+        revision: 1,
+      },
+    ],
+  ]);
+  const appendApprovedChild = jest.fn(
+    async (_previous: FamilyBranch | null, branch: FamilyBranch) => {
+      await Promise.resolve(branchRows.set(branch.id, branch));
+    },
+  );
+  const branches = {
+    findInTransaction: (id: string) =>
+      Promise.resolve(branchRows.get(id) ?? null),
+    appendApprovedChild,
+  } as unknown as MongoFamilyBranches;
+  const store = new MongoGenealogyRequests(connection, graph, branches);
   const stored = (id: string) =>
     rows.find((row) => row._id === id) as unknown as GenealogyRequest;
   return {
@@ -198,6 +229,9 @@ function fixture() {
     outbox,
     stored,
     saveLink,
+    hasLink,
+    branchRows,
+    appendApprovedChild,
     indexes,
     ownerRows,
     session,
@@ -211,7 +245,7 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
   beforeEach(async () => {
     f = fixture();
     const module = await Test.createTestingModule({
-      controllers: [GenealogyRequestsController],
+      controllers: [GenealogyRequestsController, FamilyChildRequestsController],
       providers: [
         GenealogyRequests,
         { provide: GENEALOGY_REQUESTS, useValue: f.store },
@@ -272,6 +306,143 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
       .set('Authorization', `Bearer ${owner}`);
   const idOf = (response: request.Response) =>
     (response.body as { id: string }).id;
+
+  const askForChild = (key: number, animal = source, account = actor) =>
+    request(app.getHttpServer())
+      .post('/animals/' + animal + '/genealogy/family-child-requests')
+      .set('Authorization', 'Bearer ' + account)
+      .set('Idempotency-Key', uuid(key));
+
+  it('notifies the other tutor and only confirms a registered child when that tutor accepts', async () => {
+    f.controls[2].ownerId = actor;
+    f.animals[2].ownerId = actor;
+    const input = {
+      familyBranchId: branchId,
+      child: { type: 'REGISTERED', animalId: another },
+    };
+    const pending = await askForChild(21).send(input).expect(201);
+    const id = idOf(pending);
+    expect(pending.body).toMatchObject({
+      status: 'PENDING',
+      familyChild: {
+        familyBranchId: branchId,
+        child: { id: another, type: 'REGISTERED' },
+      },
+    });
+    expect(f.notices).toEqual([
+      expect.objectContaining({
+        userId: recipient,
+        animalId: target,
+        genealogyRequestId: id,
+        type: 'ANIMAL_GENEALOGY_REQUEST_RECEIVED',
+        text: '¿Confirmas que Cedro es cría de Madera y Nogal?',
+      }),
+    ]);
+    expect(f.outbox).toHaveLength(1);
+    await askForChild(21).send(input).expect(200, pending.body);
+    await askForChild(22).send(input).expect(409);
+    expect(f.appendApprovedChild).not.toHaveBeenCalled();
+    expect(f.branchRows.get(branchId)?.children).toHaveLength(0);
+    await decide(id, actor, 'ACCEPT').expect(403);
+    const accepted = await decide(id, recipient, 'ACCEPT').expect(200);
+    expect(accepted.body).toMatchObject({ status: 'ACCEPTED' });
+    expect(f.appendApprovedChild).toHaveBeenCalledTimes(1);
+    expect(f.appendApprovedChild).toHaveBeenCalledWith(
+      expect.objectContaining({ id: branchId, revision: 1 }),
+      expect.objectContaining({ id: branchId, revision: 2 }),
+      undefined,
+      [
+        expect.objectContaining({ leftId: source, rightId: another }),
+        expect.objectContaining({ leftId: target, rightId: another }),
+      ],
+      f.session,
+    );
+    expect(f.branchRows.get(branchId)?.children).toHaveLength(1);
+    await decide(id, recipient, 'ACCEPT').expect(200, accepted.body);
+    expect(f.appendApprovedChild).toHaveBeenCalledTimes(1);
+    expect(f.outbox).toHaveLength(1);
+    expect(f.notices).toHaveLength(3);
+  });
+
+  it('accepts a manual child from either side of a branch and leaves the branch intact on rejection', async () => {
+    const input = {
+      familyBranchId: branchId,
+      child: { type: 'MANUAL', details: { name: 'Lilo' } },
+    };
+    const rejected = idOf(
+      await askForChild(21, target, recipient).send(input).expect(201),
+    );
+    await decide(rejected, actor, 'REJECT').expect(200);
+    expect(f.appendApprovedChild).not.toHaveBeenCalled();
+    const pending = await askForChild(22, target, recipient)
+      .send(input)
+      .expect(201);
+    expect(pending.body).toMatchObject({
+      familyChild: { child: { name: 'Lilo', treeAnimalId: target } },
+    });
+    await decide(idOf(pending), actor, 'ACCEPT').expect(200);
+    expect(f.appendApprovedChild).toHaveBeenCalledWith(
+      expect.objectContaining({ id: branchId }),
+      expect.objectContaining({ id: branchId }),
+      expect.objectContaining({
+        animalId: target,
+        familyPartnerId: source,
+        name: 'Lilo',
+      }),
+      [],
+      f.session,
+    );
+  });
+
+  it('requires a confirmed pair when a request starts from a legacy partner link', async () => {
+    const input = {
+      partnerAnimalId: target,
+      child: { type: 'MANUAL', details: { name: 'Lilo' } },
+    };
+    await askForChild(21).send(input).expect(409);
+    f.hasLink.mockResolvedValue(true);
+    const pending = idOf(await askForChild(21).send(input).expect(201));
+    await decide(pending, recipient, 'ACCEPT').expect(200);
+    expect(f.appendApprovedChild).toHaveBeenCalledWith(
+      null,
+      expect.objectContaining({ revision: 1 }),
+      expect.objectContaining({ animalId: source }),
+      [],
+      f.session,
+    );
+  });
+
+  it('cancels a family request when ownership of the registered child changes', async () => {
+    const input = {
+      familyBranchId: branchId,
+      child: { type: 'REGISTERED', animalId: another },
+    };
+    await askForChild(21).send(input).expect(403);
+    f.controls[2].ownerId = actor;
+    f.animals[2].ownerId = actor;
+    const id = idOf(await askForChild(21).send(input).expect(201));
+    f.controls[2].ownershipVersion++;
+    expect(
+      genealogyRequestState(
+        f.stored(id),
+        new Date().toISOString(),
+        new Map(
+          f.controls.map(({ animalId, ownerId, ownershipVersion }) => [
+            animalId,
+            { ownerId, ownershipVersion },
+          ]),
+        ),
+      ),
+    ).toMatchObject({ status: 'CANCELLED', closureReason: 'OWNER_CHANGED' });
+    await f.store.closeForOwnershipChange(
+      another,
+      new Date().toISOString(),
+      f.session,
+      f.connection,
+    );
+    await decide(id, recipient, 'ACCEPT').expect(409);
+    expect(f.appendApprovedChild).not.toHaveBeenCalled();
+  });
 
   it('rejects a client family branch identifier before persisting a request or notice', async () => {
     const payload = {

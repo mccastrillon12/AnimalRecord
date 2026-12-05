@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AnimalFamilyBranches } from '../../context/animal-genealogy/application/animal-family-branches';
 import { AnimalGenealogy } from '../../context/animal-genealogy/application/animal-genealogy';
 import { GenealogyRequests } from '../../context/animal-genealogy/application/genealogy-requests';
 import { ManualGenealogyHistoryReader } from '../../context/animal-genealogy/application/manual-genealogy-history';
@@ -8,6 +9,11 @@ import { AnimalModule } from '../animal/animal.module';
 import { AuthModule } from '../auth/auth.module';
 import { UserModule } from '../user/user.module';
 import { AnimalGenealogyController } from './animal-genealogy.controller';
+import {
+  AnimalFamilyBranchesController,
+  AnimalFamilyBranchHistoryController,
+  FamilyChildRequestsController,
+} from './animal-family-branches.controller';
 import { GenealogyRequestsController } from './genealogy-requests.controller';
 import { GenealogyRequestExpirationRunner } from './genealogy-request-expiration.runner';
 import { ManualGenealogyHistoryController } from './manual-genealogy-history.controller';
@@ -19,6 +25,9 @@ import { RegisteredGenealogyController } from './registered-genealogy.controller
   imports: [AnimalModule, AuthModule, UserModule, ManualGenealogyStorageModule],
   controllers: [
     AnimalGenealogyController,
+    AnimalFamilyBranchesController,
+    AnimalFamilyBranchHistoryController,
+    FamilyChildRequestsController,
     GenealogyRequestsController,
     ManualRelativePhotoController,
     ManualGenealogyHistoryController,
@@ -26,6 +35,7 @@ import { RegisteredGenealogyController } from './registered-genealogy.controller
   ],
   providers: [
     AnimalGenealogy,
+    AnimalFamilyBranches,
     GenealogyRequests,
     GenealogyRequestExpirationRunner,
     ManualRelativePhotos,

@@ -5,8 +5,45 @@ Una tarea propuesta no representa funcionalidad implementada.
 
 ## Punto de reanudación actual
 
-Actualizado 2026-11-29. Consultar el detalle técnico enlazado para decisiones o
+Actualizado 2026-12-05. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
+
+- **Aprobación de crías en parejas de distintos tutores, 2026-12-05.**
+  Base verificada `5b65800` en `feature/animal-genealogy` con ramas
+  persistentes locales. El tutor propone una cría manual o una registrada
+  propia desde una pareja confirmada. La API avisa al otro tutor y deja la
+  cría en la solicitud hasta la aceptación. Al aceptar, guarda la cría y
+  sus vínculos en la rama de forma atómica. Reintentos conservan ID y avisos;
+  rechazo, cancelación, vencimiento o cambio de dueño preservan la rama.
+  Pasaron 182 pruebas locales de genealogía, push y transferencias,
+  compilación y lint. **Siguiente.** Integrar la aprobación del segundo
+  progenitor cuando el espacio de la rama esté vacío, revisar lectura
+  extendida y reglas de retiro. Vacunación queda después de genealogía.
+  [Contrato HTTP](./animal-genealogy-strategy.md#aprobar-una-cría-en-una-pareja-de-distintos-tutores).
+
+- **Ramas familiares persistentes, 2026-11-29.** Base `5b65800` en
+  `feature/animal-genealogy`. El backend crea un ID por círculo azul,
+  agrega crías manuales o registradas a la rama elegida y permite completar
+  el progenitor con formulario o con un animal del mismo tutor. Las altas,
+  vínculos e idempotencia comparten una transacción. La API conserva el árbol
+  activo e histórico y Mongo prepara ambas colecciones al arrancar.
+  Verificamos dos ramas, un reintento, un conflicto, el histórico y los
+  flujos previos de transferencia en 153 pruebas con Mongo y S3 simulados.
+  Compilación y lint correctos. **Siguiente.** Reservar la rama en la solicitud
+  entre tutores y vincular la aceptación, el rechazo y la cancelación al
+  mismo lugar. [Contrato HTTP](./animal-genealogy-strategy.md#ramas-con-segundo-progenitor-por-completar).
+
+- **Rama abierta reportada por Flutter y búsqueda temprana, 2026-11-29.**
+  Base `5b65800` en `feature/animal-genealogy`. La búsqueda por `q` acepta
+  `AR-F` y `AR-F0`, con autorización, vista previa y máximo de 10 resultados.
+  La búsqueda exacta sigue por `code`. Pasaron 12 pruebas HTTP con Mongo y
+  S3 simulados, compilación y lint. La revisión del informe identifica que
+  la identidad de una rama con un progenitor pendiente aún no se guarda.
+  El [diseño pendiente](./animal-genealogy-strategy.md#diseño-pendiente-para-completar-entre-cuentas)
+  cubre altas, confirmación, concurrencia e histórico. **Siguiente.** Definir
+  quién consiente en una rama entre tutores y qué ocurre con los nodos que
+  dependen de una cría al eliminarla. Después validar dos ramas abiertas del
+  mismo animal y completar solo la elegida.
 
 - **400 de pareja y cría manuales, 2026-11-29.** Base `3f33d81` en
   `feature/animal-genealogy`. Se reprodujo el rechazo de `familyBranchId`

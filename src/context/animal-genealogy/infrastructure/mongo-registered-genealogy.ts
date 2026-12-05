@@ -11,6 +11,10 @@ import type { ArchiveDefinition } from '../../animal-transfer/domain/ownership-a
 import { prepareTransferFlowStorage } from '../../animal-transfer/infrastructure/persistence/mongo/prepare-transfer-flow-storage';
 import { ConflictError } from '../../shared/domain/errors/ConflictError';
 import {
+  FAMILY_BRANCH_COLLECTION,
+  type FamilyBranch,
+} from '../domain/family-branch';
+import {
   registeredLinkId,
   registeredLinkView,
   type GenealogyAnimal,
@@ -185,6 +189,34 @@ export class MongoRegisteredGenealogy
     return this.saveLinkWithTopologyLock(link, session);
   }
 
+  async saveFamilyLinksInTransaction(
+    links: RegisteredGenealogyLink[],
+    allowedParents: string[],
+    session: ClientSession,
+    connection: Connection,
+  ) {
+    await this.lockTopology(session, connection);
+    if (links.length) {
+      const childIds = [...new Set(links.map((link) => link.rightId))];
+      const outsideParent = await this.db()
+        .collection<RegisteredGenealogyLink>(registeredLinks.name)
+        .findOne(
+          {
+            kind: 'PARENT',
+            leftId: { $nin: allowedParents },
+            rightId: { $in: childIds },
+          },
+          { ...readOptions, session, projection: { _id: 1 } },
+        );
+      if (outsideParent)
+        throw new ConflictError(
+          'A child has a parent outside the selected family branch',
+        );
+    }
+    for (const link of links)
+      await this.saveLinkWithTopologyLock(link, session);
+  }
+
   private async lockTopology(session: ClientSession, connection: Connection) {
     if (this.connection !== connection || !session.inTransaction())
       throw new ConflictError(
@@ -225,7 +257,24 @@ export class MongoRegisteredGenealogy
         );
       return { link: existing, created: false };
     }
-    if (link.kind === 'PARENT') await this.assertNoCycle(link, session);
+    if (link.kind === 'PARENT') {
+      const branch = await this.db()
+        .collection<FamilyBranch>(FAMILY_BRANCH_COLLECTION)
+        .findOne(
+          { 'children.id': link.rightId },
+          { ...readOptions, session, projection: { root: 1, partner: 1 } },
+        );
+      if (
+        branch &&
+        branch.root.id !== link.leftId &&
+        (branch.partner?.type !== 'REGISTERED' ||
+          branch.partner.id !== link.leftId)
+      )
+        throw new ConflictError(
+          'Add or change a parent through the family branch',
+        );
+      await this.assertNoCycle(link, session);
+    }
     await links.insertOne(link, { session });
     return { link, created: true };
   }

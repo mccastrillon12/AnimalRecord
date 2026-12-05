@@ -30,6 +30,43 @@ function assertCalendarDate(date?: string): void {
   }
 }
 
+export function manualRelativeFields(
+  animalId: string,
+  input: AddManualRelative,
+) {
+  const name = input.name.trim();
+  if (!name)
+    throw new InvalidArgumentError('A manual relative must have a name');
+  const { relationship, sex, birthDate, deathDate, familyPartnerId } = input;
+  const anchorId = input.anchorId ?? animalId;
+  if (
+    familyPartnerId !== undefined &&
+    (relationship !== 'CHILD' || familyPartnerId === anchorId)
+  )
+    throw new InvalidArgumentError(
+      'A shared child requires two distinct parents',
+    );
+  const isAlive = input.isAlive ?? true;
+  assertCalendarDate(birthDate);
+  assertCalendarDate(deathDate);
+  if (isAlive && deathDate)
+    throw new InvalidArgumentError(
+      'A living relative cannot have a death date',
+    );
+  if (birthDate && deathDate && deathDate < birthDate)
+    throw new InvalidArgumentError('Death date cannot precede birth date');
+  return {
+    anchorId,
+    relationship,
+    name,
+    sex,
+    birthDate,
+    isAlive,
+    deathDate,
+    ...(familyPartnerId && { familyPartnerId }),
+  };
+}
+
 export function manualRelativeView(
   relative: ManualRelativeRecord,
 ): ManualRelative {
@@ -101,38 +138,8 @@ export class AnimalGenealogy {
   ) {
     if (!isUuid(key))
       throw new InvalidArgumentError('Idempotency-Key must be a UUID');
-    const name = input.name.trim();
-    if (!name)
-      throw new InvalidArgumentError('A manual relative must have a name');
-    const { relationship, sex, birthDate, deathDate, familyPartnerId } = input;
-    const anchorId = input.anchorId ?? animalId;
-    if (
-      familyPartnerId !== undefined &&
-      (relationship !== 'CHILD' || familyPartnerId === anchorId)
-    )
-      throw new InvalidArgumentError(
-        'A shared child requires two distinct parents',
-      );
-    const isAlive = input.isAlive ?? true;
-    assertCalendarDate(birthDate);
-    assertCalendarDate(deathDate);
-    if (isAlive && deathDate)
-      throw new InvalidArgumentError(
-        'A living relative cannot have a death date',
-      );
-    if (birthDate && deathDate && deathDate < birthDate)
-      throw new InvalidArgumentError('Death date cannot precede birth date');
-
-    const fields = {
-      anchorId,
-      relationship,
-      name,
-      sex,
-      birthDate,
-      isAlive,
-      deathDate,
-      ...(familyPartnerId && { familyPartnerId }),
-    };
+    const fields = manualRelativeFields(animalId, input);
+    const { anchorId, familyPartnerId } = fields;
     const fingerprint = createHash('sha256')
       .update(JSON.stringify(fields))
       .digest('hex');

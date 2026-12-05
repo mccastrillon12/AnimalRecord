@@ -124,8 +124,8 @@ su copia.
   busca coincidencia exacta de código completo. Requiere ser dueño de la
   ficha de origen. Devuelve `{ id, name, code, sameOwner, profilePictureUrl? }`.
   Un código incompleto devuelve 400 y una búsqueda sin coincidencia devuelve 404.
-- Para sugerencias, `GET /animals/{animalId}/genealogy/registered-animals?q=AR-F01`
-  acepta un prefijo con la letra de especie y al menos dos dígitos. Normaliza
+- Para sugerencias, `GET /animals/{animalId}/genealogy/registered-animals?q=AR-F`
+  acepta desde la letra de especie, con cero o más dígitos. Normaliza
   mayúsculas y espacios exteriores. Devuelve `{ items }` con hasta 10 resultados
   ordenados por código y excluye al animal de origen. Sin coincidencias devuelve
   `200 { "items": [] }`. Enviar solo uno de `code` o `q`.
@@ -283,12 +283,13 @@ una decisión son operaciones separadas.
 | Evento | Quién recibe | Campanita | Push | Acción o destino |
 | --- | --- | --- | --- | --- |
 | Solicitud nueva por otro tutor | Receptor | Sí | Sí | Abrir la decisión vigente. Al confirmar va a la genealogía del animal. Al rechazar conserva la vista. |
+| Agregar una cría a una pareja confirmada de distintos tutores | Tutor del otro progenitor | Sí | Sí | Revisar a la cría y aceptar o rechazar. La aceptación incorpora la cría a la rama. |
 | El otro tutor aceptó | Solicitante | Sí | — | El aviso abre la genealogía del animal del solicitante. |
 | El otro tutor rechazó | Solicitante | Sí | — | Informativo. |
 | Confirmación de la propia respuesta | Receptor | Sí | — | Informativo, tanto para aceptación como para rechazo. |
 | Solicitud vencida | Solicitante | Sí | — | Informar que venció sin respuesta y que los animales quedaron sin enlazar. |
 | El receptor abre el aviso original vencido | Receptor | Aviso existente | — | Mostrar «El tiempo para enlazar los animales expiró» y ocultar las acciones. |
-| Alta manual | — | — | — | El vínculo aparece al guardar. |
+| Alta manual en el árbol propio | — | — | — | El vínculo aparece al guardar. Para incorporar una cría a una pareja de distintos tutores se envía la solicitud anterior. |
 | Enlace entre animales del mismo tutor | — | — | — | El vínculo aparece confirmado al guardar. |
 
 Cada solicitud de genealogía tiene inicialmente **30 días para responder**.
@@ -487,11 +488,110 @@ consultar la ficha activa de otro tutor.
    integrada. Entregar el contrato a Flutter al cerrar la API y probar la
    campanita y el push con el equipo móvil.
 
+## Ramas con segundo progenitor por completar
+
+El backend genera el `id` de cada rama. Flutter usa ese valor como
+`familyBranchId` en las rutas de la rama. El árbol activa el círculo azul
+mientras `partner` sea `null`. La forma de la rama es
+`{ id, root, partner, children, revision }`. Cada integrante tiene
+`{ id, type, name, code? }`. Los tipos son `MANUAL` y `REGISTERED`.
+
+| Acción | Contrato HTTP |
+| --- | --- |
+| Abrir una rama nueva desde la raíz | `POST /animals/{animalId}/genealogy/family-branches` con `{ child }`. Enviar `{}` para crear una rama sin crías. |
+| Usar el «+» de la pareja | `POST /animals/{animalId}/genealogy/family-branches/{familyBranchId}/children` con los datos de la cría. |
+| Completar el círculo azul | `POST /animals/{animalId}/genealogy/family-branches/{familyBranchId}/partner` con los datos de la pareja. Admite formulario o animal registrado del mismo tutor. |
+| Volver a abrir el árbol | `GET /animals/{animalId}/genealogy/family-branches` devuelve `{ items, nextCursor? }`. Admite `limit` y `cursor`. |
+| Abrir el árbol histórico | `GET /animal-ownership-history/{periodId}/genealogy/family-branches` devuelve las ramas capturadas al terminar el período de propiedad. |
+
+Para una referencia registrada enviar `{ type: "REGISTERED", animalId }`.
+Para una manual enviar `{ type: "MANUAL", details: { name, sex?, birthDate?, isAlive?, deathDate? } }`.
+Las escrituras usan `Idempotency-Key` UUID. Devuelven 201 y la rama al
+guardar, y 200 con el resultado original al repetir la misma intención.
+Si dos escrituras compiten por el lugar de pareja o cambió la revisión, la
+respuesta 409 indica que se debe volver a leer la rama. Los animales
+registrados afectados deben pertenecer al tutor que realiza el cambio.
+
+Abrir una rama con la primera cría, guardar el pariente manual y crear los
+vínculos registrados son operaciones transaccionales. Completar una rama
+agrega el segundo vínculo de cada cría de esa rama. Si uno de los nodos es
+manual, la relación se representa en la rama y en el árbol manual de origen.
+Los integrantes registrados pueden leer la misma rama desde su ficha
+autorizada. Los flujos existentes con `familyPartnerId` siguen en sus rutas.
+Mongo prepara las colecciones de ramas e idempotencia al arrancar.
+
+### Aprobar una cría en una pareja de distintos tutores
+
+Para una pareja ya confirmada, cualquiera de sus tutores puede proponer una
+cría manual o registrada desde su propio animal. Si la cría está registrada,
+debe ser del tutor que envía. El otro tutor recibe la solicitud por la
+campanita y por push según la configuración de genealogía. La cría queda
+visible en el detalle de la solicitud y entra a la rama compartida solo al
+aceptar. Aceptar guarda la cría y sus vínculos parentales en la misma
+transacción. Rechazar, cancelar o vencer deja intacta la rama. Un cambio de
+tutor en cualquiera de los tres animales registrados invalida la solicitud.
+
+- `POST /animals/{animalId}/genealogy/family-child-requests` usa el Bearer
+  del tutor del `animalId` e `Idempotency-Key` UUID. El cuerpo lleva
+  `{ familyBranchId, child }`. Para una pareja confirmada mediante un
+  vínculo `PARTNER` anterior a las ramas, enviar `partnerAnimalId` en lugar
+  de `familyBranchId`. En ese caso, la rama se crea o reutiliza al aceptar.
+- `child` admite `{ type: "REGISTERED", animalId }` o
+  `{ type: "MANUAL", details: { name, sex?, birthDate?, isAlive?, deathDate? } }`.
+  La respuesta es la solicitud con `id`, `status` y
+  `familyChild: { familyBranchId, child }`. Un 200 al reintentar devuelve el
+  estado vigente con el mismo ID. Usar `familyChild` en Flutter para mostrar la
+  cría propuesta y los dos progenitores de la solicitud.
+- Se reutilizan el detalle, `POST /animal-genealogy/requests/{id}/decision`
+  con `ACCEPT` o `REJECT` y la cancelación del emisor. Ante `ACCEPTED`,
+  refrescar las ramas del animal. Para una cría manual, su `treeAnimalId`
+  identifica el árbol donde se guardó el formulario.
+
+### Diseño pendiente para completar entre cuentas
+
+El reporte de Flutter del 29 de noviembre distingue varias ramas abiertas
+del mismo animal y la confirmación del segundo progenitor de otra cuenta.
+La solicitud entre tutores debe reservar el lugar exacto de una rama y
+hacer que la aceptación complete los vínculos acordados.
+
+1. **Identidad y lectura.** Persistir un `familyBranchId` asignado por el
+   backend, con un progenitor inicial, un segundo lugar opcional e identidad
+   para cada cría. Las referencias indican si el nodo es registrado o manual
+   y en qué árbol existe un nodo manual. Proyectar la rama en las vistas
+   autorizadas y en el corte de propiedad. Un segundo ID de lugar solo es
+   necesario si el contrato deja de tener un único lugar libre por rama.
+2. **Altas.** Crear la rama y su primera cría en la misma operación al
+   agregarla desde el menú del animal. Admitir ramas sin crías y altas
+   sucesivas sobre una rama elegida. Una escritura con `familyBranchId`
+   resuelve y valida una rama persistida. Los clientes que envían
+   `familyPartnerId` para una pareja conocida conservan su flujo.
+3. **Completar el lugar.** Resolver la rama elegida y registrar al segundo
+   progenitor con sus vínculos a las crías de esa rama. Confirmar los permisos
+   de cada animal registrado, impedir ciclos y comprobar el máximo de dos
+   progenitores por cría. La escritura y la confirmación de los vínculos se
+   hacen con la transacción de la aplicación. Comparar la revisión de la
+   rama al ocupar el lugar y devolver el estado vigente en caso de conflicto.
+   Conservar el mismo resultado al reintentar la misma intención.
+4. **Solicitudes.** Asociar la aprobación con la rama y la revisión del lugar.
+   Mantener las crías guardadas si una solicitud se cancela, se rechaza o
+   vence. Comparar versiones de propiedad de los animales afectados antes
+   de confirmar y reutilizar el mecanismo de cierre por traspaso.
+5. **Compatibilidad e histórico.** Conservar asociaciones anteriores con
+   evidencia explícita. Sin evidencia de que dos crías pertenecen a la misma
+   pareja, conservarlas independientes. El corte del antiguo tutor conserva
+   la rama y sus vínculos al momento del traspaso. Verificar alta, reintento,
+   aprobación, dos equipos completando el mismo lugar y reapertura del árbol
+   con dos ramas abiertas y varias crías en cada una.
+
+Pendiente integrar la aceptación cuando se completa un segundo lugar que
+estaba vacío con un animal de otro tutor. Si la cría registrada pertenece a
+un tercer tutor, queda por acordar su participación. También se pidió un DELETE de crías manuales
+que preserve a la pareja, las hermanas y las otras ramas. Acordar primero qué
+ocurre con los nodos que dependen directamente de la cría eliminada.
+
 ## Decisiones para confirmar
 
-- Consentimiento para el alta conjunta de una cría registrada con animales
-  registrados de distintos tutores. Asociación de una cría registrada con un
-  segundo progenitor manual, que solo tiene identidad en su árbol de origen.
+- Consentimiento si la cría registrada pertenece a un tercer tutor.
 - Hermandad explícita sin copiar progenitores. Confirmar también si se pueden
   retirar vínculos ya confirmados y qué consentimiento se pide para hacerlo.
 - Tratamiento del aviso asociado a solicitudes cerradas por cambio de

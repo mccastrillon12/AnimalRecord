@@ -1,0 +1,349 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Headers,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Request,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiHeader,
+  ApiOkResponse,
+  ApiOperation,
+  ApiProperty,
+  ApiPropertyOptional,
+  ApiTags,
+  OmitType,
+} from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  IsIn,
+  IsObject,
+  IsUUID,
+  ValidateIf,
+  ValidateNested,
+} from 'class-validator';
+import type { Response } from 'express';
+import { AnimalFamilyBranches } from '../../context/animal-genealogy/application/animal-family-branches';
+import { GenealogyRequests } from '../../context/animal-genealogy/application/genealogy-requests';
+import type {
+  FamilyMember,
+  FamilyMemberInput,
+} from '../../context/animal-genealogy/domain/family-branch';
+import { InvalidArgumentError } from '../../context/shared/domain/errors/InvalidArgumentError';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import type { AuthenticatedRequest } from '../shared/authenticated-request';
+import {
+  AnimalGenealogyPageDto,
+  CreateManualRelativeDto,
+} from './animal-genealogy.dto';
+
+const memberTypes = ['MANUAL', 'REGISTERED'] as const;
+class FamilyMemberDetailsDto extends OmitType(CreateManualRelativeDto, [
+  'anchorId',
+  'familyPartnerId',
+  'relationship',
+] as const) {}
+
+class FamilyMemberInputDto {
+  @ApiProperty({ enum: memberTypes })
+  @IsIn(memberTypes)
+  type: FamilyMember['type'];
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Required for REGISTERED',
+  })
+  @ValidateIf(
+    (node: FamilyMemberInputDto, value: unknown) =>
+      node.type === 'REGISTERED' || value !== undefined,
+  )
+  @IsUUID()
+  animalId?: string;
+
+  @ApiPropertyOptional({
+    type: FamilyMemberDetailsDto,
+    description: 'Required for MANUAL',
+  })
+  @ValidateIf(
+    (node: FamilyMemberInputDto, value: unknown) =>
+      node.type === 'MANUAL' || value !== undefined,
+  )
+  @IsObject()
+  @ValidateNested()
+  @Type(() => FamilyMemberDetailsDto)
+  details?: FamilyMemberDetailsDto;
+}
+
+class CreateFamilyBranchDto {
+  @ApiPropertyOptional({ type: FamilyMemberInputDto })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => FamilyMemberInputDto)
+  child?: FamilyMemberInputDto;
+}
+
+class FamilyMemberDto implements FamilyMember {
+  @ApiProperty({ enum: memberTypes }) type: FamilyMember['type'];
+  @ApiProperty({ format: 'uuid' }) id: string;
+  @ApiProperty() name: string;
+  @ApiPropertyOptional() code?: string;
+  @ApiPropertyOptional({ format: 'uuid' }) treeAnimalId?: string;
+}
+
+class FamilyChildApprovalDto {
+  @ApiProperty({ type: FamilyMemberInputDto })
+  @IsObject()
+  @ValidateNested()
+  @Type(() => FamilyMemberInputDto)
+  child: FamilyMemberInputDto;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Confirmed family branch. Use either this or partnerAnimalId.',
+  })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsUUID()
+  familyBranchId?: string;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      'Other animal in a confirmed PARTNER link. Use either this or familyBranchId.',
+  })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsUUID()
+  partnerAnimalId?: string;
+}
+
+class RequestedFamilyChildDto {
+  @ApiProperty({ format: 'uuid' }) familyBranchId: string;
+  @ApiProperty({ type: FamilyMemberDto }) child: FamilyMemberDto;
+}
+
+class FamilyChildRequestDto {
+  @ApiProperty({ format: 'uuid' }) id: string;
+  @ApiProperty({ example: 'PENDING' }) status: string;
+  @ApiProperty({ type: RequestedFamilyChildDto })
+  familyChild: RequestedFamilyChildDto;
+}
+
+class FamilyBranchDto {
+  @ApiProperty({ format: 'uuid', description: 'Persistent familyBranchId' })
+  id: string;
+  @ApiProperty({ type: FamilyMemberDto }) root: FamilyMemberDto;
+  @ApiProperty({ type: FamilyMemberDto, nullable: true })
+  partner: FamilyMemberDto | null;
+  @ApiProperty({ type: [FamilyMemberDto] }) children: FamilyMemberDto[];
+  @ApiProperty() revision: number;
+}
+
+class FamilyBranchPageDto {
+  @ApiProperty({ type: [FamilyBranchDto] }) items: FamilyBranchDto[];
+  @ApiPropertyOptional({ format: 'uuid' }) nextCursor?: string;
+}
+
+class FamilyBranchHistoryDto extends FamilyBranchPageDto {
+  @ApiProperty({ format: 'uuid' }) animalId: string;
+  @ApiProperty({ format: 'uuid' }) periodId: string;
+  @ApiProperty({ example: true }) readOnly: boolean;
+}
+
+function member(input: FamilyMemberInputDto): FamilyMemberInput {
+  if (
+    input.type === 'REGISTERED' &&
+    input.animalId &&
+    input.details === undefined
+  )
+    return { type: input.type, animalId: input.animalId };
+  if (input.type === 'MANUAL' && input.details && input.animalId === undefined)
+    return { type: input.type, details: input.details };
+  throw new InvalidArgumentError(
+    'Provide the registered animal ID or the manual details',
+  );
+}
+
+@ApiTags('animal-genealogy')
+@Controller('animals/:animalId/genealogy/family-child-requests')
+@UseGuards(JwtAuthGuard)
+@ApiBearerAuth('access-token')
+export class FamilyChildRequestsController {
+  constructor(private readonly requests: GenealogyRequests) {}
+
+  @Post()
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary:
+      'Request the other parent’s approval to add a child to a confirmed pair',
+  })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    schema: { type: 'string', format: 'uuid' },
+  })
+  @ApiCreatedResponse({ type: FamilyChildRequestDto })
+  @ApiOkResponse({ type: FamilyChildRequestDto })
+  async create(
+    @Request() req: AuthenticatedRequest,
+    @Param('animalId', ParseUUIDPipe) animalId: string,
+    @Headers('Idempotency-Key') key: string,
+    @Body() body: FamilyChildApprovalDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.requests.createFamilyChild(req.user.id, key, {
+      animalId,
+      familyBranchId: body.familyBranchId,
+      partnerAnimalId: body.partnerAnimalId,
+      child: member(body.child),
+    });
+    response.status(result.created ? 201 : 200);
+    return result.request;
+  }
+}
+
+@ApiTags('animal-genealogy')
+@Controller('animals/:animalId/genealogy/family-branches')
+@UseGuards(JwtAuthGuard)
+@ApiBearerAuth('access-token')
+export class AnimalFamilyBranchesController {
+  constructor(private readonly branches: AnimalFamilyBranches) {}
+
+  @Get()
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: FamilyBranchPageDto })
+  @ApiOperation({ summary: 'List family branches of an owned animal' })
+  list(
+    @Request() req: AuthenticatedRequest,
+    @Param('animalId', ParseUUIDPipe) animalId: string,
+    @Query() page: AnimalGenealogyPageDto,
+  ) {
+    return this.branches.list(req.user.id, animalId, page.limit, page.cursor);
+  }
+
+  @Post()
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary:
+      'Create a family branch with an empty partner slot and an optional first child',
+  })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    schema: { type: 'string', format: 'uuid' },
+  })
+  @ApiOkResponse({ type: FamilyBranchDto })
+  @ApiCreatedResponse({ type: FamilyBranchDto })
+  async create(
+    @Request() req: AuthenticatedRequest,
+    @Param('animalId', ParseUUIDPipe) animalId: string,
+    @Headers('Idempotency-Key') key: string,
+    @Body() body: CreateFamilyBranchDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.branches.create(
+      req.user.id,
+      animalId,
+      key,
+      body.child && member(body.child),
+    );
+    response.status(result.created ? 201 : 200);
+    return result.branch;
+  }
+
+  @Post(':familyBranchId/children')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Add a child to a particular family branch' })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    schema: { type: 'string', format: 'uuid' },
+  })
+  @ApiOkResponse({ type: FamilyBranchDto })
+  @ApiCreatedResponse({ type: FamilyBranchDto })
+  async addChild(
+    @Request() req: AuthenticatedRequest,
+    @Param('animalId', ParseUUIDPipe) animalId: string,
+    @Param('familyBranchId', ParseUUIDPipe) branchId: string,
+    @Headers('Idempotency-Key') key: string,
+    @Body() body: FamilyMemberInputDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.branches.addChild(
+      req.user.id,
+      animalId,
+      key,
+      branchId,
+      member(body),
+    );
+    response.status(result.created ? 201 : 200);
+    return result.branch;
+  }
+
+  @Post(':familyBranchId/partner')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary:
+      'Fill the open partner slot in a family branch using manual details or an owned animal',
+  })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    schema: { type: 'string', format: 'uuid' },
+  })
+  @ApiOkResponse({ type: FamilyBranchDto })
+  @ApiCreatedResponse({ type: FamilyBranchDto })
+  async complete(
+    @Request() req: AuthenticatedRequest,
+    @Param('animalId', ParseUUIDPipe) animalId: string,
+    @Param('familyBranchId', ParseUUIDPipe) branchId: string,
+    @Headers('Idempotency-Key') key: string,
+    @Body() body: FamilyMemberInputDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.branches.completePartner(
+      req.user.id,
+      animalId,
+      key,
+      branchId,
+      member(body),
+    );
+    response.status(result.created ? 201 : 200);
+    return result.branch;
+  }
+}
+
+@ApiTags('animal-genealogy')
+@Controller('animal-ownership-history/:periodId/genealogy/family-branches')
+@UseGuards(JwtAuthGuard)
+@ApiBearerAuth('access-token')
+export class AnimalFamilyBranchHistoryController {
+  constructor(private readonly branches: AnimalFamilyBranches) {}
+
+  @Get()
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: FamilyBranchHistoryDto })
+  @ApiOperation({
+    summary: 'List family branches as of the end of an ownership period',
+  })
+  list(
+    @Request() req: AuthenticatedRequest,
+    @Param('periodId', ParseUUIDPipe) periodId: string,
+    @Query() page: AnimalGenealogyPageDto,
+  ) {
+    return this.branches.historical(
+      req.user.id,
+      periodId,
+      page.limit,
+      page.cursor,
+    );
+  }
+}
