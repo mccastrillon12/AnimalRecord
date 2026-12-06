@@ -46,6 +46,195 @@ describe('MedicalDocumentReviewer', () => {
     };
   }
 
+  it('stores only configured reminders for each animal and changes only the requested switch', async () => {
+    const vaccination = {
+      ...extraction,
+      documentType: MedicalDocumentType.VaccinationCard,
+      diagnoses: [],
+      vaccinations: [
+        { id: 'rabies', name: 'Rabia', nextDoseDate: '2027-03-10' },
+        { id: 'other-vaccine', name: 'Vacuna B', nextDoseDate: '2027-03-12' },
+        { id: 'ambiguous', name: 'Vacuna C', nextDoseDate: '03/10/2027' },
+      ],
+    };
+    const document = MedicalDocument.create(
+      ownerId,
+      [animalId, secondAnimalId],
+      'vaccination.pdf',
+      'application/pdf',
+      100,
+      'intake/source.pdf',
+    );
+    document.markAnalyzing();
+    document.completeAnalysis(
+      MedicalDocumentType.VaccinationCard,
+      [{ category: MedicalDocumentType.VaccinationCard }],
+      { [MedicalDocumentType.VaccinationCard]: vaccination },
+      { provider: 'TEST' },
+    );
+    const copies: MedicalDocument[] = [];
+    const update = jest.fn().mockResolvedValue(true);
+    const save = jest.fn((copy: MedicalDocument) => {
+      copies.push(copy);
+      return Promise.resolve(copy);
+    });
+    const repository = {
+      findById: (id: string) =>
+        Promise.resolve(
+          id === document.id
+            ? document
+            : (copies.find((copy) => copy.id === id) ?? null),
+        ),
+      save,
+      update,
+    } as unknown as MedicalDocumentRepository;
+    const copyObject = jest.fn().mockResolvedValue(undefined);
+    const storage = {
+      copyObject,
+      deleteObject: jest.fn(),
+    } as unknown as MedicalDocumentStorage;
+    const animals = new Map(
+      [animalId, secondAnimalId].map((id) => [
+        id,
+        {
+          addDiagnoses: jest.fn(),
+        },
+      ]),
+    );
+    const access = {
+      findWritableAnimals: jest.fn().mockResolvedValue(animals),
+    } as unknown as MedicalDocumentAnimalAccess;
+    const { generator, generate } = codeGenerator();
+    generate.mockResolvedValue(undefined);
+    const reviewer = new MedicalDocumentReviewer(
+      repository,
+      storage,
+      {
+        update: jest.fn().mockResolvedValue(true),
+      } as unknown as AnimalRepository,
+      access,
+      generator,
+    );
+    const reviewVersion = document.version;
+    const assignments = [
+      { animalId, extractedItemIds: ['rabies', 'ambiguous'] },
+      { animalId: secondAnimalId, extractedItemIds: ['other-vaccine'] },
+    ];
+    const selection = {
+      animalId,
+      vaccinationId: 'rabies',
+      daysBefore: [1, 7, 0],
+      enabled: true,
+    };
+    await expect(
+      reviewer.accept(
+        document.id,
+        ownerId,
+        reviewVersion,
+        MedicalDocumentType.VaccinationCard,
+        vaccination,
+        assignments,
+        [{ ...selection, animalId: secondAnimalId }],
+      ),
+    ).rejects.toThrow('assigned to the animal');
+    await expect(
+      reviewer.accept(
+        document.id,
+        ownerId,
+        reviewVersion,
+        MedicalDocumentType.VaccinationCard,
+        vaccination,
+        assignments,
+        [{ ...selection, vaccinationId: 'ambiguous' }],
+      ),
+    ).rejects.toThrow('valid nextDoseDate');
+    expect(copyObject).not.toHaveBeenCalled();
+
+    const accepted = await reviewer.accept(
+      document.id,
+      ownerId,
+      reviewVersion,
+      MedicalDocumentType.VaccinationCard,
+      vaccination,
+      assignments,
+      [
+        selection,
+        {
+          animalId: secondAnimalId,
+          vaccinationId: 'other-vaccine',
+          daysBefore: [1],
+          enabled: false,
+        },
+      ],
+    );
+    expect(accepted.vaccinationReminders).toEqual([
+      {
+        ...selection,
+        daysBefore: [7, 1, 0],
+        nextDoseDate: '2027-03-10',
+      },
+    ]);
+    expect(copies[0].vaccinationReminders).toEqual([
+      {
+        animalId: secondAnimalId,
+        vaccinationId: 'other-vaccine',
+        daysBefore: [1],
+        nextDoseDate: '2027-03-12',
+        enabled: false,
+      },
+    ]);
+    expect(
+      MedicalDocument.fromPrimitives(accepted.toPrimitives())
+        .vaccinationReminders,
+    ).toEqual(accepted.vaccinationReminders);
+
+    await reviewer.accept(
+      document.id,
+      ownerId,
+      reviewVersion,
+      MedicalDocumentType.VaccinationCard,
+      vaccination,
+      assignments,
+    );
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(copyObject).toHaveBeenCalledTimes(2);
+    const acceptedVersion = accepted.version;
+    await reviewer.setVaccinationReminderEnabled(
+      document.id,
+      ownerId,
+      acceptedVersion,
+      'rabies',
+      false,
+    );
+    expect(update).toHaveBeenLastCalledWith(document, acceptedVersion);
+    expect(accepted.validatedExtraction?.vaccinations).toEqual(
+      vaccination.vaccinations,
+    );
+    expect(accepted.vaccinationReminders?.[0]).toMatchObject({
+      enabled: false,
+      nextDoseDate: '2027-03-10',
+      daysBefore: [7, 1, 0],
+    });
+    await expect(
+      reviewer.setVaccinationReminderEnabled(
+        document.id,
+        ownerId,
+        acceptedVersion,
+        'rabies',
+        true,
+      ),
+    ).rejects.toThrow('modified by another request');
+    await expect(
+      reviewer.setVaccinationReminderEnabled(
+        document.id,
+        ownerId,
+        accepted.version,
+        'ambiguous',
+        true,
+      ),
+    ).rejects.toThrow('not configured');
+  });
+
   it('persists the versioned acceptance before applying diagnoses and can retry safely', async () => {
     const document = MedicalDocument.create(
       ownerId,

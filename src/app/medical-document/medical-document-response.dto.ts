@@ -18,6 +18,7 @@ import {
   MedicalDocumentAssignmentDto,
   ValidatedMedicalDocumentExtractionDto,
 } from './review-medical-document.dto';
+import { VaccinationReminderSettingsDto } from './vaccination-reminder.dto';
 
 export class MedicalDocumentDetectedCategoryDto {
   @ApiProperty({
@@ -220,6 +221,9 @@ export class MedicalDocumentResponseDto {
   })
   assignments: MedicalDocumentAssignment[];
 
+  @ApiPropertyOptional({ type: [VaccinationReminderSettingsDto] })
+  vaccinationReminders?: VaccinationReminderSettingsDto[];
+
   @ApiProperty({
     example: 1,
     minimum: 1,
@@ -329,6 +333,9 @@ export function toMedicalDocumentResponse(
     documentCountryCode: document.documentCountryCode,
     validatedExtraction: document.validatedExtraction,
     assignments: document.assignments,
+    ...(document.vaccinationReminders?.length && {
+      vaccinationReminders: document.vaccinationReminders,
+    }),
     version: document.version,
     createdAt: document.createdAt,
     updatedAt: document.updatedAt,

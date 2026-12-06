@@ -21,6 +21,7 @@ import {
   MedicalDocumentRejectionReason,
   MedicalDocumentType,
 } from '../../context/medical-document/domain/medical-document';
+import { VaccinationReminderSelectionDto } from './vaccination-reminder.dto';
 
 export enum MedicalDocumentReviewDecision {
   Accept = 'ACCEPT',
@@ -1035,6 +1036,19 @@ export class ReviewMedicalDocumentDto {
   @ValidateNested({ each: true })
   @Type(() => MedicalDocumentAssignmentDto)
   assignments?: MedicalDocumentAssignmentDto[];
+
+  @ApiPropertyOptional({
+    type: [VaccinationReminderSelectionDto],
+    description:
+      'Optional reminder settings for assigned vaccines when accepting a vaccination card.',
+  })
+  @ValidateIf(
+    (dto: ReviewMedicalDocumentDto) => dto.vaccinationReminders !== undefined,
+  )
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => VaccinationReminderSelectionDto)
+  vaccinationReminders?: VaccinationReminderSelectionDto[];
 
   @ApiPropertyOptional({
     enum: MedicalDocumentRejectionReason,

@@ -997,6 +997,48 @@ Efectos backend de la aceptacion:
 - Los demas datos siguen disponibles dentro de `validatedExtraction` para las
   pantallas medicas.
 
+#### Configurar recordatorios de vacunación durante la revisión
+
+En un `ACCEPT` con `finalCategory: "VACCINATION_CARD"`, cada próxima dosis
+confirmada se envía en `validatedExtraction.vaccinations[].nextDoseDate`.
+Si el tutor eligió avisos para esa vacuna, enviar además la propiedad
+opcional `vaccinationReminders`. Usar los IDs de la asignación y de la
+vacuna confirmada.
+
+```json
+{
+  "vaccinationReminders": [
+    {
+      "animalId": "<UUID del animal>",
+      "vaccinationId": "<id de la vacuna confirmada>",
+      "daysBefore": [7, 1, 0],
+      "enabled": true
+    }
+  ]
+}
+```
+
+`daysBefore` recibe días enteros de antelación y `0` indica el día de la
+dosis. Omitir la entrada si no se configuraron intervalos. Para guardar
+intervalos se requiere una próxima dosis válida en formato `YYYY-MM-DD`.
+El documento puede aceptarse sin esta configuración, incluso si la fecha
+está ausente o sigue siendo ambigua. Cada animal recibe solo las opciones
+que le corresponden.
+
+El documento aceptado devuelve sus configuraciones en `vaccinationReminders`,
+cada una con `animalId`, `vaccinationId`, `nextDoseDate`, `daysBefore` y
+`enabled`. Mostrar la fecha arriba en el detalle. Si falta fecha, ocultar
+el recuadro. Mostrar los intervalos como etiquetas de solo lectura cuando
+exista configuración. En el detalle se puede cambiar el interruptor con
+`PATCH /medical-documents/{documentId}/vaccination-reminders/{vaccinationId}`
+enviando solo `{ "documentVersion": 2, "enabled": false }`. Usar la versión
+vigente que devuelve el documento, refrescar ante `409` y usar el
+documento devuelto para actualizar la vista. `404` indica que no existe
+esa configuración para el carné actual.
+
+Este bloque persiste la configuración. El envío programado a campanita y
+push queda para el bloque del ejecutor.
+
 ### Paso 6B: rechazar
 
 El rechazo se usa cuando el usuario decide no conservar el documento.

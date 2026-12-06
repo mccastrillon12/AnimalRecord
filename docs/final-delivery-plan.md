@@ -8,6 +8,19 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-05. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Configuración de recordatorios de vacunación, 2026-12-05.** Rama
+  `feature/vaccination-reminders` desde `695660f` de `origin/main`.
+  La revisión de un carné permite guardar intervalos por vacuna y animal
+  cuando la próxima dosis confirmada tiene fecha civil válida. Cada copia
+  aceptada conserva sus propios ajustes. El detalle expone el interruptor
+  con control de versión. Un reemplazo conserva la configuración solo si
+  coincide la vacuna confirmada, sigue asignada y la fecha no cambia.
+  Pasaron 198 pruebas del módulo, 37 enfocadas en el cierre, compilación
+  y lint. **Siguiente.** Implementar el ejecutor durable de fechas y los
+  avisos de campanita y push con el tutor vigente. Queda definir la hora,
+  la zona y el tratamiento de avisos cuyo intervalo ya pasó.
+  [Contrato de revisión](./frontend-medical-document-integration.md#configurar-recordatorios-de-vacunación-durante-la-revisión).
+
 - **Sustitución con invitaciones por cría, 2026-12-05.** Base verificada
   `60b03c9` en `feature/animal-genealogy`. Tras retirar una pareja manual,
   la solicitud al tutor del animal registrado admite
@@ -327,7 +340,7 @@ evidencia que no figuren aquí.
   Pendientes hora/zona/antelación y reglas de reemplazo, fechas tardías, duplicados
   entre documentos, cancelación y traspaso tras aviso. No se ejecutaron pruebas
   nuevas ni infraestructura, ni se cambiaron runtime o contratos de Flutter.
-  [Propuesta y decisiones abiertas](./medical-document-strategy.md#recordatorios-de-próximas-dosis--propuesta-del-2026-11-25).
+  [Estrategia y decisiones abiertas](./medical-document-strategy.md#recordatorios-de-próximas-dosis).
 - **Revisión push, 2026-11-21; sin activación.** Referencia histórica, con alcance
   de avisos y canales actualizado el 2026-11-26. Árbol limpio al iniciar. Se
   comparó la guía de Flutter con bandeja/dispositivos/outbox/procesador actuales.

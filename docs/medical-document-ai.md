@@ -34,6 +34,15 @@ BDA/S3 closure; copying, retention, the stable cut and ownership commit remain p
 
 ## Runtime flow
 
+Configuración de vacunación. La revisión inicial valida los recordatorios
+por vacuna y por animal antes de copiar el archivo. Cada copia aceptada
+persiste sus ajustes junto con la extracción, con fecha civil confirmada
+y antelaciones explícitas. El PATCH de activación usa la versión del
+documento y el coordinador de escritura por animal. El análisis de BDA
+y el almacenamiento S3 siguen sus flujos existentes. Sigue pendiente el
+ejecutor de avisos.
+[Contrato para Flutter](./frontend-medical-document-integration.md#configurar-recordatorios-de-vacunación-durante-la-revisión).
+
 Block 338 stores `uploadedBy: { id, name?, uploadedAt }` at authenticated
 upload. Accepted per-animal copies and animal transfers preserve it; accepted
 file replacements take the candidate uploader. The name is read through a
