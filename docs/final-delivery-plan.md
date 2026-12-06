@@ -8,6 +8,18 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-05. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Retiro de parientes manuales, 2026-12-05.** Base verificada `24ba143`
+  en `feature/animal-genealogy`. El tutor del árbol puede retirar un nodo
+  manual con un DELETE idempotente. Si retira la pareja manual de una
+  rama, se conserva el mismo lugar, el resto de la familia y la opción
+  de completarlo con un animal registrado. Se preservan los cortes
+  históricos y se rechazan los retiros que dejarían vínculos huérfanos.
+  Pasaron 180 pruebas locales de genealogía, traspaso de fotos, coordinación
+  y push, además de compilación y lint. Integración con Flutter y validación
+  en el entorno desplegado pendientes. **Siguiente.** Retiro de vínculos
+  entre registrados y reenvío de las invitaciones de sustitución.
+  [Contrato HTTP](./animal-genealogy-strategy.md#retirar-un-pariente-manual).
+
 - **Lectura ampliada de genealogía, 2026-12-05.** Base verificada
   `0285b83` en `feature/animal-genealogy`. Desde un animal propio se pueden
   explorar vínculos registrados, ramas y parientes manuales en páginas de

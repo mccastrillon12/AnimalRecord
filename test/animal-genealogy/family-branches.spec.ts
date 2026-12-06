@@ -178,7 +178,22 @@ function fixture() {
   const registered = {
     saveFamilyLinksInTransaction: saveLinks,
   } as unknown as MongoRegisteredGenealogy;
+  const retire = jest.fn((row: ManualRelativeRecord) => {
+    manuals.set(row._id, { ...row, removedAt: new Date().toISOString() });
+    for (const child of manuals.values())
+      if (child.animalId === row.animalId && child.familyPartnerId === row._id)
+        delete child.familyPartnerId;
+    return Promise.resolve();
+  });
   const manual = {
+    lockTree: jest.fn().mockResolvedValue(undefined),
+    find: (animalId: string, id: string) => {
+      const row = manuals.get(id);
+      return Promise.resolve(
+        row?.animalId === animalId && !row.removedAt ? row : null,
+      );
+    },
+    retire,
     addFamilyRelative: (row: ManualRelativeRecord) =>
       Promise.resolve(manuals.set(row._id, row)),
     linkFamilyChildren: (_root: string, ids: string[], partnerId: string) => {
@@ -211,6 +226,7 @@ function fixture() {
     manuals,
     links,
     saveLinks,
+    retire,
     access: {
       findOwnedAnimal: own,
       findOwnedAnimals: (ids: string[], actor: string) =>
@@ -411,6 +427,10 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
     await post(11, path() + '/' + branch.id + '/children')
       .send(manual('Mía'))
       .expect(409);
+    await expect(
+      f.store.removeManualRelative(thor, branch.children[0].id),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(f.retire).not.toHaveBeenCalled();
     await f.store.captureForPeriod(
       {
         id: uuid(71),
@@ -460,5 +480,78 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
     await post(11, append).send(registered(mango)).expect(409);
     await get().expect(200, { items: [initial] });
     await post(11, append).send(registered(mango)).expect(201);
+  });
+
+  it('reopens the same partner slot and removes only the selected manual child with the prior cut preserved', async () => {
+    const initial = branchOf(
+      await post(10)
+        .send({ child: manual('Lilo') })
+        .expect(201),
+    );
+    const second = branchOf(
+      await post(11)
+        .send({ child: manual('Mía') })
+        .expect(201),
+    );
+    const family = path() + '/' + initial.id;
+    const filled = branchOf(
+      await post(12, family + '/partner')
+        .send(manual('Luna'))
+        .expect(201),
+    );
+    const paired = branchOf(
+      await post(13, family + '/children')
+        .send(registered(mango))
+        .expect(201),
+    );
+    const partnerId = filled.partner!.id;
+    const childId = initial.children[0].id;
+    await f.store.captureForPeriod(
+      {
+        id: uuid(71),
+        animalId: thor,
+        ownerId: 'owner',
+        recipientId: 'visitor',
+        periodId: period,
+        transferId: uuid(72),
+        ownershipVersion: 1,
+      },
+      f.session,
+      f.connection,
+    );
+    f.retire.mockRejectedValueOnce(
+      new ConflictError('Dependent manual relative'),
+    );
+    await expect(
+      f.store.removeManualRelative(thor, partnerId),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(await f.store.find(thor, initial.id)).toEqual(paired);
+
+    await f.store.removeManualRelative(thor, partnerId);
+    await f.store.removeManualRelative(thor, partnerId);
+    expect(await f.store.find(thor, initial.id)).toEqual({
+      ...paired,
+      partner: null,
+      revision: paired.revision + 1,
+    });
+    expect(f.manuals.get(partnerId)?.removedAt).toBeDefined();
+    expect(f.manuals.get(childId)?.familyPartnerId).toBeUndefined();
+    expect(f.links.size).toBe(1);
+    expect(await f.store.find(thor, second.id)).toEqual(second);
+    expect(await f.store.listArchived(period, 10)).toContainEqual(paired);
+
+    const withRegisteredPartner = branchOf(
+      await post(14, family + '/partner')
+        .send(registered(luna))
+        .expect(201),
+    );
+    expect(withRegisteredPartner.children).toEqual(paired.children);
+    await f.store.removeManualRelative(thor, childId);
+    expect(await f.store.find(thor, initial.id)).toEqual({
+      ...withRegisteredPartner,
+      children: [paired.children[1]],
+      revision: withRegisteredPartner.revision + 1,
+    });
+    expect(await f.store.listArchived(period, 10)).toContainEqual(paired);
   });
 });

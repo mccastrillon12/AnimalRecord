@@ -52,6 +52,11 @@ const majority = {
   readPreference: 'primary',
   readConcern: { level: 'majority' },
 } as const;
+const transactionOptions = {
+  readPreference: 'primary',
+  readConcern: { level: 'snapshot' },
+  writeConcern: { w: 'majority' },
+} as const;
 const archiveRowId = (periodId: string, branchId: string) =>
   [periodId, 'family', branchId].join(':');
 type BranchRow = { _id: string; children?: FamilyBranch['children'] } & Omit<
@@ -111,6 +116,64 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
       majority,
     );
     return row ? view(row) : null;
+  }
+
+  async removeManualRelative(animalId: string, relativeId: string) {
+    try {
+      await this.connection.transaction(async (session) => {
+        await this.manual.lockTree(animalId, session);
+        const relative = await this.manual.find(animalId, relativeId, session);
+        if (!relative) return;
+
+        const row = await this.rows().findOne(
+          {
+            $or: [{ 'partner.id': relativeId }, { 'children.id': relativeId }],
+          },
+          { ...readOptions, session },
+        );
+        if (row) {
+          const branch = view(row);
+          const isPartner = branch.partner?.id === relativeId;
+          const member = isPartner
+            ? branch.partner
+            : branch.children.find(({ id }) => id === relativeId);
+          if (
+            member?.type !== 'MANUAL' ||
+            (member.treeAnimalId ?? branch.root.id) !== animalId
+          )
+            throw new ConflictError(
+              'The manual relative does not belong to this branch tree',
+            );
+          if (branch.pendingPartner)
+            throw new ConflictError(
+              'The family branch is awaiting the proposed parent’s decision',
+            );
+
+          await this.writeBranch(
+            branch,
+            {
+              ...branch,
+              partner: isPartner ? null : branch.partner,
+              children: isPartner
+                ? branch.children
+                : branch.children.filter(({ id }) => id !== relativeId),
+              revision: branch.revision + 1,
+            },
+            session,
+          );
+        }
+        await this.manual.retire(relative, session);
+      }, transactionOptions);
+    } catch (error) {
+      if (
+        error instanceof DomainError ||
+        error instanceof ServiceUnavailableException
+      )
+        throw error;
+      throw new ServiceUnavailableException(
+        'The manual relative removal could not be confirmed; retry the same request',
+      );
+    }
   }
 
   async findInTransaction(
@@ -240,31 +303,24 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     } = change;
     const rootId = branch.root.id;
     try {
-      return await this.connection.transaction(
-        async (session) => {
-          const replayed = await this.replay(
-            rootId,
-            operationId,
-            fingerprint,
-            session,
-          );
-          if (replayed) return { branch: replayed, created: false };
-          await this.writeBranch(previous, branch, session);
-          if (manual) await this.manual.addFamilyRelative(manual, session);
-          await this.linkManualChildren(branch, session);
-          await this.writeRegisteredLinks(branch, registeredLinks, session);
-          await this.receipts().insertOne(
-            { _id: operationId, rootId, fingerprint, branch },
-            { session },
-          );
-          return { branch, created: true };
-        },
-        {
-          readPreference: 'primary',
-          readConcern: { level: 'snapshot' },
-          writeConcern: { w: 'majority' },
-        },
-      );
+      return await this.connection.transaction(async (session) => {
+        const replayed = await this.replay(
+          rootId,
+          operationId,
+          fingerprint,
+          session,
+        );
+        if (replayed) return { branch: replayed, created: false };
+        await this.writeBranch(previous, branch, session);
+        if (manual) await this.manual.addFamilyRelative(manual, session);
+        await this.linkManualChildren(branch, session);
+        await this.writeRegisteredLinks(branch, registeredLinks, session);
+        await this.receipts().insertOne(
+          { _id: operationId, rootId, fingerprint, branch },
+          { session },
+        );
+        return { branch, created: true };
+      }, transactionOptions);
     } catch (error) {
       if (error instanceof mongo.MongoServerError && error.code === 11000) {
         const replayed = await this.replay(rootId, operationId, fingerprint);

@@ -13,6 +13,8 @@ import {
   type ArchiveDefinition,
 } from '../../animal-transfer/domain/ownership-archive';
 import { ConflictError } from '../../shared/domain/errors/ConflictError';
+import { ResourceNotFoundError } from '../../shared/domain/errors/ResourceNotFoundError';
+import { DomainError } from '../../shared/domain/DomainError';
 import type {
   ArchivedManualRelative,
   ManualGenealogyCut,
@@ -51,6 +53,12 @@ const readOptions = {
   maxTimeMS: 5000,
   collation: { locale: 'simple' },
 } as const;
+const transactionOptions = {
+  readPreference: 'primary',
+  readConcern: { level: 'snapshot' },
+  writeConcern: { w: 'majority' },
+} as const;
+const active = { removedAt: { $exists: false } } as const;
 
 @Injectable()
 export class MongoManualRelatives
@@ -74,8 +82,12 @@ export class MongoManualRelatives
   async find(
     animalId: string,
     id: string,
+    session?: ClientSession,
   ): Promise<ManualRelativeRecord | null> {
-    return this.collection().findOne({ animalId, _id: id }, readOptions);
+    return this.collection().findOne(
+      { animalId, _id: id, ...active },
+      session ? { session, maxTimeMS: readOptions.maxTimeMS } : readOptions,
+    );
   }
 
   async list(
@@ -84,38 +96,122 @@ export class MongoManualRelatives
     after?: string,
   ): Promise<ManualRelativeRecord[]> {
     return this.collection()
-      .find({ animalId, ...(after && { _id: { $gt: after } }) }, readOptions)
+      .find(
+        { animalId, ...active, ...(after && { _id: { $gt: after } }) },
+        readOptions,
+      )
       .sort({ _id: 1 })
       .limit(limit)
       .toArray();
   }
 
-  async save(relative: ManualRelativeRecord) {
+  async save(
+    relative: ManualRelativeRecord,
+    manualDependencies: readonly string[] = [],
+  ) {
     let created = false;
     try {
-      const result = await this.collection().updateOne(
-        { _id: relative._id },
-        { $setOnInsert: relative },
-        {
-          upsert: true,
-          ignoreUndefined: true,
-          writeConcern: { w: 'majority' },
-          collation: { locale: 'simple' },
-        },
-      );
-      created = result.upsertedCount === 1;
+      created = manualDependencies.length
+        ? await this.connection.transaction(async (session) => {
+            await this.lockTree(relative.animalId, session);
+            for (const id of new Set(manualDependencies))
+              if (!(await this.find(relative.animalId, id, session)))
+                throw new ResourceNotFoundError(
+                  'Genealogy anchor was not found in this tree',
+                );
+            return this.upsertRelative(relative, session);
+          }, transactionOptions)
+        : await this.upsertRelative(relative);
     } catch (error) {
+      if (error instanceof DomainError) throw error;
       if (!(error instanceof mongo.MongoServerError) || error.code !== 11000)
         throw new ServiceUnavailableException(
           'Manual relative outcome could not be confirmed; retry with the same Idempotency-Key',
         );
     }
-    const record = await this.find(relative.animalId, relative._id);
+    const record = await this.collection().findOne(
+      { _id: relative._id, animalId: relative.animalId },
+      readOptions,
+    );
     if (!record)
       throw new ServiceUnavailableException(
         'Manual relative outcome could not be confirmed; retry with the same Idempotency-Key',
       );
+    if (record.removedAt)
+      throw new ConflictError(
+        'The manual relative was removed; use a new Idempotency-Key',
+      );
     return { record, created };
+  }
+
+  private async upsertRelative(
+    relative: ManualRelativeRecord,
+    session?: ClientSession,
+  ) {
+    const result = await this.collection().updateOne(
+      { _id: relative._id },
+      { $setOnInsert: relative },
+      {
+        upsert: true,
+        ignoreUndefined: true,
+        collation: readOptions.collation,
+        ...(session ? { session } : { writeConcern: { w: 'majority' } }),
+      },
+    );
+    return result.upsertedCount === 1;
+  }
+
+  async lockTree(animalId: string, session: ClientSession) {
+    // Manual adds that reference existing nodes and removals must order their reads.
+    const result = await this.database()
+      .collection('animal_ownership_controls')
+      .updateOne(
+        { animalId, transferLock: { $exists: false } },
+        { $inc: { genealogyRequestRevision: 1 } },
+        { session },
+      );
+    if (result.modifiedCount !== 1)
+      throw new ConflictError(
+        'The genealogy tree is not available for changes',
+      );
+  }
+
+  async retire(relative: ManualRelativeRecord, session: ClientSession) {
+    const { _id, animalId, anchorId, relationship } = relative;
+    const collection = this.collection();
+    const scope = { animalId, ...active };
+    const childrenOfPair = [
+      { anchorId, familyPartnerId: _id, relationship: 'CHILD' as const },
+      {
+        anchorId: _id,
+        familyPartnerId: anchorId,
+        relationship: 'CHILD' as const,
+      },
+    ];
+    const reparent = relationship === 'PARTNER';
+    const dependent = await collection.findOne(
+      {
+        ...scope,
+        $or: [{ anchorId: _id }, { familyPartnerId: _id }],
+        ...(reparent && { $nor: childrenOfPair }),
+      },
+      { session, maxTimeMS: readOptions.maxTimeMS, projection: { _id: 1 } },
+    );
+    if (dependent)
+      throw new ConflictError('Another relative depends on this manual node');
+
+    if (reparent) {
+      await collection.updateMany(
+        { ...scope, $or: childrenOfPair },
+        { $set: { anchorId }, $unset: { familyPartnerId: '' } },
+        { session },
+      );
+    }
+    await collection.updateOne(
+      { ...scope, _id },
+      { $set: { removedAt: new Date().toISOString() } },
+      { session },
+    );
   }
 
   async addFamilyRelative(
@@ -138,6 +234,7 @@ export class MongoManualRelatives
     const result = await this.collection().updateMany(
       {
         animalId,
+        ...active,
         _id: { $in: childIds },
         anchorId: animalId,
         relationship: 'CHILD',
@@ -160,6 +257,7 @@ export class MongoManualRelatives
         {
           animalId,
           _id: id,
+          ...active,
           ...(expectedRevision === NO_MANUAL_PHOTO
             ? { photo: { $exists: false } }
             : { 'photo.revision': expectedRevision }),
@@ -194,7 +292,7 @@ export class MongoManualRelatives
     const live = this.collection();
     const entries = await live
       .find(
-        { animalId: archive.animalId },
+        { animalId: archive.animalId, ...active },
         {
           session,
           collation: { locale: 'simple' },

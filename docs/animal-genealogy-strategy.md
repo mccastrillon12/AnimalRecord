@@ -607,8 +607,40 @@ registradas de esa rama deben pertenecer al solicitante.
   del período, junto con la rama y las crías que ya estaban guardadas.
 
 Si alguna cría registrada pertenece a un tercer tutor, queda por acordar su
-participación. También queda pendiente el retiro de crías manuales y el
-tratamiento de vínculos que dependen de la cría eliminada.
+participación.
+
+### Retirar un pariente manual
+
+`DELETE /animals/{animalId}/genealogy/manual-relatives/{relativeId}` requiere
+la sesión del tutor actual del árbol donde se guardó el registro manual. Para
+un nodo de una rama que trae `treeAnimalId`, usar ese valor como `animalId`.
+La respuesta es **204** sin cuerpo, también al repetir un retiro aplicado.
+Al recibirla, refrescar el árbol manual y las ramas de la pantalla.
+
+- Al retirar una cría manual, sus progenitores, sus hermanos y las otras
+  ramas se conservan. Si era la última cría, se conserva la rama.
+- Al retirar la pareja manual de una rama, `partner` pasa a `null` y
+  conserva el mismo `familyBranchId` y las crías. Las crías manuales de
+  esa pareja mantienen el vínculo con el progenitor que queda. Las
+  relaciones manuales añadidas antes de las ramas persistentes conservan
+  ese vínculo cuando su pareja se puede identificar con certeza.
+- Si la rama espera la decisión de un progenitor, primero resolver o
+  cancelar la solicitud. Si otro nodo depende del pariente y el servidor
+  no puede conservar el vínculo, responde **409** y no aplica cambios.
+  También responde **409** si la transferencia tiene el animal reservado.
+- El pariente retirado deja de aparecer en el árbol activo y su ruta
+  activa de foto responde **404**. Los cortes existentes conservan el
+  estado y las fotos archivadas al momento de publicarse. El backend
+  conserva la marca de retiro para que un reintento de la creación
+  original no vuelva a insertar el pariente.
+
+Para agregar un segundo progenitor a una rama que quedó abierta, reutilizar
+`POST .../family-branches/{familyBranchId}/partner` cuando el animal registrado
+pertenece al mismo tutor o la [solicitud al otro tutor](#completar-el-segundo-progenitor-entre-tutores)
+cuando pertenece a otra cuenta. Esta solicitud muestra las crías de la
+rama y mantiene el lugar pendiente hasta recibir aprobación. Queda por
+implementar el retiro de vínculos entre animales registrados y el reenvío
+de invitaciones individuales que requiera una sustitución.
 
 ## Decisiones para confirmar
 

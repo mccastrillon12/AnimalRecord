@@ -7,6 +7,10 @@ import { ConflictError } from '../../shared/domain/errors/ConflictError';
 import { InvalidArgumentError } from '../../shared/domain/errors/InvalidArgumentError';
 import { ResourceNotFoundError } from '../../shared/domain/errors/ResourceNotFoundError';
 import {
+  FAMILY_BRANCH_STORE,
+  type FamilyBranchStore,
+} from '../domain/family-branch';
+import {
   type AddManualRelative,
   MANUAL_RELATIVE_STORE,
   type ManualRelative,
@@ -105,6 +109,8 @@ export class AnimalGenealogy {
     private readonly writes: AnimalWriteCoordinator,
     @Inject(MANUAL_RELATIVE_STORE)
     private readonly relatives: ManualRelativeStore,
+    @Inject(FAMILY_BRANCH_STORE)
+    private readonly branches: Pick<FamilyBranchStore, 'removeManualRelative'>,
     @Inject(REGISTERED_GENEALOGY)
     private readonly registered: Pick<
       RegisteredGenealogyStore,
@@ -128,6 +134,15 @@ export class AnimalGenealogy {
       items: page.map(manualRelativeView),
       ...(rows.length > limit && { nextCursor: page[page.length - 1]._id }),
     };
+  }
+
+  removeManual(actorId: string, animalId: string, relativeId: string) {
+    return this.writes.run(
+      [animalId],
+      actorId,
+      () => this.branches.removeManualRelative(animalId, relativeId),
+      { kind: 'GENEALOGY_MANUAL_REMOVE' },
+    );
   }
 
   async addManual(
@@ -164,8 +179,10 @@ export class AnimalGenealogy {
             'Genealogy anchor was not found in this tree',
           );
 
+        const manualDependencies = anchor ? [anchor._id] : [];
         if (familyPartnerId) {
           const partner = await this.relatives.find(animalId, familyPartnerId);
+          if (partner) manualDependencies.push(partner._id);
           const manualPair =
             (partner?.relationship === 'PARTNER' &&
               partner.anchorId === anchorId) ||
@@ -186,13 +203,16 @@ export class AnimalGenealogy {
             );
         }
 
-        const { record, created } = await this.relatives.save({
-          ...fields,
-          _id: id,
-          animalId,
-          fingerprint,
-          createdAt: new Date().toISOString(),
-        });
+        const { record, created } = await this.relatives.save(
+          {
+            ...fields,
+            _id: id,
+            animalId,
+            fingerprint,
+            createdAt: new Date().toISOString(),
+          },
+          manualDependencies,
+        );
         return this.result(record, fingerprint, created);
       },
       { kind: 'GENEALOGY_MANUAL_CREATE' },

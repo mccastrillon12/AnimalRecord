@@ -50,6 +50,7 @@ export type FamilyBranchChange = {
 };
 
 export interface FamilyBranchStore {
+  removeManualRelative(animalId: string, relativeId: string): Promise<void>;
   find(rootId: string, branchId: string): Promise<FamilyBranch | null>;
   list(
     animalId: string,

@@ -71,7 +71,7 @@ describe('Manual genealogy startup preparation', () => {
     );
     await f.adapter.find('animal', 'relative');
     expect(f.findOne).toHaveBeenCalledWith(
-      { animalId: 'animal', _id: 'relative' },
+      { animalId: 'animal', _id: 'relative', removedAt: { $exists: false } },
       expect.objectContaining({ readConcern: { level: 'majority' } }),
     );
   });

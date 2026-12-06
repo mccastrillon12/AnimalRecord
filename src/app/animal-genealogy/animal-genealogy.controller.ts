@@ -1,9 +1,11 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Header,
   Headers,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Post,
@@ -85,5 +87,28 @@ export class AnimalGenealogyController {
     );
     response.status(result.created ? 201 : 200);
     return result.relative;
+  }
+
+  @Delete('manual-relatives/:relativeId')
+  @HttpCode(204)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary: 'Remove a manual relative while preserving other family members',
+  })
+  @ApiResponse({
+    status: 204,
+    description: 'The manual relative is absent from the active tree',
+  })
+  @ApiResponse({
+    status: 409,
+    description:
+      'The tree is reserved, the branch is pending or another relative depends on the selected node',
+  })
+  removeManual(
+    @Request() req: AuthenticatedRequest,
+    @Param('animalId', ParseUUIDPipe) animalId: string,
+    @Param('relativeId', ParseUUIDPipe) relativeId: string,
+  ) {
+    return this.genealogy.removeManual(req.user.id, animalId, relativeId);
   }
 }

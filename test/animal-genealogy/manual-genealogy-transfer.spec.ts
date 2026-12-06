@@ -111,10 +111,47 @@ function fixture() {
       }),
     };
   };
-  const match = (row: object, filter: Record<string, unknown>) =>
-    Object.entries(filter).every(
-      ([k, v]) => (row as Record<string, unknown>)[k] === v,
-    );
+  const match = (row: object, filter: Record<string, unknown>): boolean =>
+    Object.entries(filter).every(([key, expected]) => {
+      if (key === '$or' || key === '$nor') {
+        const any = (expected as Record<string, unknown>[]).some((clause) =>
+          match(row, clause),
+        );
+        return key === '$or' ? any : !any;
+      }
+      const actual = (row as Record<string, unknown>)[key];
+      if (expected && typeof expected === 'object') {
+        if ('$exists' in expected)
+          return (actual !== undefined) === expected.$exists;
+        if ('$gt' in expected)
+          return (
+            typeof actual === 'string' &&
+            typeof expected.$gt === 'string' &&
+            actual > expected.$gt
+          );
+      }
+      return actual === expected;
+    });
+  const updateRows = (
+    filter: Record<string, unknown>,
+    update: {
+      $set?: Partial<ManualRelativeRecord>;
+      $unset?: { familyPartnerId: '' };
+      $setOnInsert?: ManualRelativeRecord;
+    },
+  ) => {
+    const rows = [...live.values()].filter((row) => match(row, filter));
+    if (!rows.length && update.$setOnInsert) {
+      live.set(update.$setOnInsert._id, update.$setOnInsert);
+      return Promise.resolve({ upsertedCount: 1 });
+    }
+    for (const row of rows) {
+      const next = { ...row, ...update.$set };
+      if (update.$unset) delete next.familyPartnerId;
+      live.set(next._id, next);
+    }
+    return Promise.resolve({ upsertedCount: 0, modifiedCount: rows.length });
+  };
   const db = {
     listCollections: () => ({
       toArray: () =>
@@ -124,6 +161,8 @@ function fixture() {
         ]),
     }),
     collection: (name: string) => {
+      if (name === 'animal_ownership_controls')
+        return { updateOne: () => Promise.resolve({ modifiedCount: 1 }) };
       if (name === 'animal_ownership_periods')
         return {
           findOne: (filter: Record<string, unknown>) =>
@@ -153,22 +192,22 @@ function fixture() {
           toArray: () => Promise.resolve([{ key: { animalId: 1, _id: 1 } }]),
         }),
         bulkWrite: bulk,
-        find: ({
-          animalId,
-          _id,
-        }: {
-          animalId: string;
-          _id?: { $gt: string };
-        }) =>
-          cursor(
-            [...live.values()].filter(
-              (row) => row.animalId === animalId && (!_id || row._id > _id.$gt),
-            ),
+        find: (filter: Record<string, unknown>) =>
+          cursor([...live.values()].filter((row) => match(row, filter))),
+        findOne: (filter: Record<string, unknown>) =>
+          Promise.resolve(
+            [...live.values()].find((row) => match(row, filter)) ?? null,
           ),
+        updateOne: updateRows,
+        updateMany: updateRows,
       };
     },
   };
-  const connection = { db } as unknown as Connection;
+  const connection = {
+    db,
+    transaction: (work: (session: ClientSession) => Promise<unknown>) =>
+      work(connectionSession),
+  } as unknown as Connection;
   const store = new MongoManualRelatives(connection);
   const copies = jest
     .fn<Promise<string[]>, Parameters<ManualPhotoStorage['copyForTransfer']>>()
@@ -214,6 +253,102 @@ function fixture() {
 }
 
 describe('Genealogy across consecutive ownership periods', () => {
+  it('rejects a manual add whose validated anchor was removed before the save', async () => {
+    const f = fixture();
+    await f.store.onModuleInit();
+    expect(await f.store.find(parent.animalId, parent._id)).not.toBeNull();
+    await f.store.retire(parent, f.connectionSession);
+    const child: ManualRelativeRecord = {
+      ...parent,
+      _id: 'new-relative',
+      anchorId: parent._id,
+      relationship: 'CHILD',
+      photo: undefined,
+    };
+    await expect(f.store.save(child, [parent._id])).rejects.toBeInstanceOf(
+      ResourceNotFoundError,
+    );
+    expect(f.live.has(child._id)).toBe(false);
+  });
+  it('retires a manual partner while preserving both forms of legacy child references and the old cut', async () => {
+    const f = fixture();
+    await f.store.onModuleInit();
+    const partner: ManualRelativeRecord = {
+      ...parent,
+      relationship: 'PARTNER',
+    };
+    f.live.set(partner._id, partner);
+    const firstChild: ManualRelativeRecord = {
+      ...parent,
+      _id: 'first-child',
+      relationship: 'CHILD',
+      familyPartnerId: partner._id,
+      photo: undefined,
+    };
+    const secondChild: ManualRelativeRecord = {
+      ...firstChild,
+      _id: 'second-child',
+      anchorId: partner._id,
+      familyPartnerId: first.animalId,
+    };
+    const dependent: ManualRelativeRecord = {
+      ...firstChild,
+      _id: 'other-relative',
+      anchorId: partner._id,
+      relationship: 'SIBLING',
+      familyPartnerId: undefined,
+    };
+    f.live.set(firstChild._id, firstChild);
+    f.live.set(secondChild._id, secondChild);
+    f.live.set(dependent._id, dependent);
+    await expect(
+      f.store.retire(partner, f.connectionSession),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(await f.store.find(first.animalId, partner._id)).not.toBeNull();
+    expect(await f.store.find(first.animalId, secondChild._id)).toMatchObject({
+      anchorId: partner._id,
+    });
+    f.live.delete(dependent._id);
+
+    const cut = await f.transfers.prepare(first, target);
+    await f.store.commitCut(cut, first, at, f.connectionSession, f.connection);
+    f.close(first);
+    const livePartner = (await f.store.find(first.animalId, partner._id))!;
+    await f.store.retire(livePartner, f.connectionSession);
+    await expect(f.store.save(livePartner)).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+    expect(await f.store.find(first.animalId, partner._id)).toBeNull();
+    const liveChildren = await f.store.list(first.animalId, 20);
+    expect(
+      liveChildren.map(({ _id, anchorId, familyPartnerId }) => [
+        _id,
+        anchorId,
+        familyPartnerId,
+      ]),
+    ).toEqual([
+      [firstChild._id, first.animalId, undefined],
+      [secondChild._id, first.animalId, undefined],
+    ]);
+    const history = await f.reader.list('A', first.periodId, 20);
+    expect(history.items).toContainEqual(
+      expect.objectContaining({ id: partner._id, photoRevision: 'photo-a' }),
+    );
+    expect(history.items).toContainEqual(
+      expect.objectContaining({
+        id: secondChild._id,
+        anchorId: partner._id,
+        familyPartnerId: first.animalId,
+      }),
+    );
+    const next = await f.transfers.prepare(second, target);
+    expect(next.rows.map(({ source }) => source._id)).toEqual([
+      firstChild._id,
+      secondChild._id,
+    ]);
+    expect(f.copies).toHaveBeenCalledTimes(1);
+  });
+
   it('preserves the explicit manual child and pair in the previous owner’s cut', async () => {
     const f = fixture();
     await f.store.onModuleInit();
