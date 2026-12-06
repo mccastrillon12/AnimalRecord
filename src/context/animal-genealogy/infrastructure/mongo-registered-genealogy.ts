@@ -59,6 +59,7 @@ export const animalLifeProjection = {
   isActive: 1,
   deactivationReason: 1,
   deathDate: 1,
+  deactivatedAt: 1,
 } as const;
 
 const lookupProjection = {

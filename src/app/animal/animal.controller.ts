@@ -340,7 +340,7 @@ export class AnimalController {
     const data = animal.toPrimitives();
     return {
       ...data,
-      deathDate: animalLifeStatus(data).deathDate,
+      deathDate: animalLifeStatus(animal).deathDate,
       ...(this.owners ? { ownerHistory: await this.owners.read(data) } : {}),
     };
   }
@@ -349,7 +349,7 @@ export class AnimalController {
   @ApiResponse({
     status: 409,
     description:
-      'Animal writes are temporarily blocked while its transfer is processed.',
+      'The animal changed during the edit or its transfer is in progress.',
     type: HttpErrorDto,
   })
   @UseGuards(JwtAuthGuard)

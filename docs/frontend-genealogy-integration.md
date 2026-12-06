@@ -40,51 +40,10 @@ En **Buscar ID**, usa `GET /registered-animals?code=...` para el código exacto 
 
 ### Fallecimiento en Buscar ID
 
-#### Guardar o quitar la fecha en la ficha propia
-
-1. Abre `GET /animals/{id}` con el Bearer de la cuenta en sesión. Lee
-   `deathDate`, que devuelve una fecha civil `YYYY-MM-DD` o `null`.
-2. Al seleccionar «Fallecimiento del paciente», muestra el selector de fecha
-   como opcional. Envía `PUT /animals/{id}`. Guarda el día civil elegido sin
-   convertirlo a un instante o aplicarle una zona horaria.
-
-   ```json
-   {
-     "isActive": false,
-     "deactivationReason": "Fallecimiento del paciente",
-     "deathDate": "2026-11-01"
-   }
-   ```
-
-3. Para quitar solo la fecha de una ficha ya marcada como fallecida, envía
-   `{ "deathDate": null }`. Omitir `deathDate` al editar otro campo conserva
-   la fecha si la ficha sigue marcada como fallecida. Reactivar la ficha o
-   cambiar el motivo de inactivación limpia la fecha anterior.
-4. Tras el `200` del `PUT`, recarga `GET /animals/{id}` y las vistas de
-   Genealogía que muestren al animal. El `PUT` responde con el resultado de
-   la escritura y el `GET` devuelve la ficha actualizada. Si el backend
-   devuelve `400`, conserva el formulario y permite corregir la fecha o el
-   motivo. La fecha exige un día válido y puede ser igual o posterior al
-   nacimiento conocido.
-
-#### Mostrar la fecha en Genealogía
-
-| Vista | Campo que debe leer Flutter |
-| --- | --- |
-| **Buscar ID** por `code` o sugerencias por `q` | `isAlive` y `deathDate` en el resultado de cada animal registrado. |
-| Vínculos registrados | `item.animal.isAlive` y `item.animal.deathDate` cuando exista `animal`. |
-| Nodo conectado | `response.animal.isAlive` y `response.animal.deathDate`. Los `items` dependen de la sección solicitada. |
-| Ramas familiares activas y conectadas | `isAlive` y `deathDate` de cada miembro `REGISTERED` en `root`, `partner` o `children`. |
-
-Muestra «Fallecido» cuando `isAlive` sea `false`, aunque `deathDate` sea
-`null`. Muestra la fecha real si existe y calcula la edad al fallecer solo si
-también se conoce `birthDate`. En cortes históricos anteriores, la ausencia de
-`deathDate` indica que el corte no dispone de ese dato. Usa los campos del corte
-para renderizar el historial.
-
-Comprueba el flujo creando una fecha, recargando la ficha y abriendo al mismo
-animal desde Buscar ID y una rama. Después retira la fecha con `null` y confirma
-que «Fallecido» sigue visible sin fecha en las tres vistas.
+Al confirmar «Fallecimiento del paciente» en la ficha, el backend guarda la
+fecha de confirmación en `America/Bogota`. Buscar ID y los nodos registrados
+incluyen `isAlive` y `deathDate`. Integra el formulario y la lectura de todas
+las vistas con la [guía breve de fallecimiento](./frontend-death-date.md).
 
 El alta directa devuelve una **rama** y su ID está en `response.id`. El POST de aprobación de cría devuelve una **solicitud** y el ID de rama está en `response.familyChild.familyBranchId`. En el POST de pareja externa está en `response.familyPartner.familyBranchId`. El `response.id` de una solicitud identifica la solicitud. Tras crear la primera propuesta externa ya existe la rama, aunque `children` todavía esté vacío. Para un vínculo anterior sin rama, integra la acción de asociación mediante `associateConfirmed`. Las acciones del círculo azul y del «+» usan las rutas persistentes de la tabla.
 

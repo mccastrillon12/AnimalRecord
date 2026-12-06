@@ -129,14 +129,19 @@ su copia.
   Una ficha inactiva por «Fallecimiento del paciente» devuelve `isAlive: false`,
   con la fecha de fallecimiento registrada o `deathDate: null` si se desconoce.
   Las demás fichas devuelven `isAlive: true` y `deathDate: null`. Las fechas
-  disponibles se devuelven como `YYYY-MM-DD`. El tutor puede guardar la fecha
-  real opcional en la ficha registrada. El servidor valida el día civil y su
-  coherencia con el nacimiento cuando se conoce. Los registros anteriores
-  conservan el estado de fallecimiento aunque les falte fecha.
-- `GET /animals/{id}` devuelve `deathDate` como fecha civil o `null`, incluso
-  si el dato nunca se guardó. Con `PUT /animals/{id}`, omitir `deathDate`
-  conserva la fecha si la ficha sigue marcada como fallecida. Enviar
-  `deathDate: null` borra la fecha y conserva el motivo de fallecimiento.
+  disponibles se devuelven como `YYYY-MM-DD`.
+- En `PUT /animals/{id}`, enviar `isActive: false` y
+  `deactivationReason: "Fallecimiento del paciente"`. El backend guarda
+  `deathDate` con el día de confirmación en `America/Bogota` al pasar al
+  estado de fallecido. El campo de entrada `deathDate` se acepta por
+  compatibilidad y su valor se ignora. Reintentar o editar otros datos
+  conserva la fecha. Otros motivos de inactivación y la reactivación
+  dejan `deathDate: null`.
+- `GET /animals/{id}` devuelve `deathDate` como fecha civil o `null`. Para
+  registros anteriores, se conserva la fecha guardada y, si falta, se usa
+  `deactivatedAt` cuando contiene una marca explícita de inactivación válida.
+  Los registros sin esa evidencia devuelven `null` y pueden seguir marcados
+  como fallecidos.
 - Para sugerencias, `GET /animals/{animalId}/genealogy/registered-animals?q=AR-F`
   acepta desde la letra de especie, con cero o más dígitos. Normaliza
   mayúsculas y espacios exteriores. Devuelve `{ items }` con hasta 10 resultados

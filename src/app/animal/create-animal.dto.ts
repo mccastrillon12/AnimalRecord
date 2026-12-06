@@ -164,7 +164,7 @@ export class CreateAnimalDto {
     @IsOptional()
     deactivationReason?: string;
 
-    @ApiProperty({ type: String, format: 'date', nullable: true, required: false, example: '2026-01-15' })
+    @ApiProperty({ type: String, format: 'date', nullable: true, required: false, deprecated: true, description: 'Legacy field. The server assigns the date when the animal is marked deceased.' })
     @IsString()
     @IsOptional()
     deathDate?: string | null;

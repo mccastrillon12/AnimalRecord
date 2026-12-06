@@ -451,6 +451,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
           isActive: 1,
           deactivationReason: 1,
           deathDate: 1,
+          deactivatedAt: 1,
         },
       }),
     );
@@ -493,6 +494,26 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       .query({ code: 'AR-F004' })
       .expect(200);
     expect(response.body).not.toHaveProperty('birthDate');
+  });
+
+  it('recovers the Colombian date from a legacy inactivation in search and connected nodes', async () => {
+    Object.assign(f.animals[1], {
+      isActive: false,
+      deactivationReason: 'Fallecimiento del paciente',
+      deactivatedAt: new Date('2026-11-12T03:00:00.000Z'),
+    });
+    await link(mother, child, 'CHILD').expect(201);
+    const expected = { isAlive: false, deathDate: '2026-11-11' };
+    const path = endpoint(mother, 'registered-animals');
+    expect(
+      (await get(path).query({ code: 'AR-F002' }).expect(200)).body,
+    ).toMatchObject(expected);
+    expect((await get(endpoint(mother)).expect(200)).body).toMatchObject({
+      items: [{ animal: expected }],
+    });
+    expect(
+      (await get(connected(mother, child)).expect(200)).body,
+    ).toMatchObject({ animal: expected });
   });
 
   it('suggests an ordered and bounded list by partial code without including the source animal', async () => {

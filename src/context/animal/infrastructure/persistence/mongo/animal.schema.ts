@@ -129,6 +129,9 @@ export class AnimalEntity {
 
   @Prop({ type: String })
   deathDate?: string | null;
+
+  @Prop({ type: Date })
+  deactivatedAt?: Date | null;
 }
 
 export const AnimalSchema = SchemaFactory.createForClass(AnimalEntity);

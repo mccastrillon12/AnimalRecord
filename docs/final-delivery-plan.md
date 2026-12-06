@@ -8,20 +8,24 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-06. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
-- **Fecha de fallecimiento en ficha y árbol, 2026-12-06.** Implementado
-  localmente en `feature/genealogy-death-date`, desde `5236997` de `origin/main`.
-  `PUT /animals/{id}` ya guardaba la fecha opcional y acepta `null` para
-  borrarla. `GET /animals/{id}` ahora devuelve `deathDate` aunque nunca se
-  hubiera guardado. Los nodos registrados de los vínculos, las ramas y la
-  vista conectada incluyen `isAlive` y `deathDate`; los cortes existentes
-  conservan sus datos capturados. Pasaron compilación, lint y 4.222 pruebas
-  en 176 suites locales. **Siguiente.** Validar guardado, recarga y
-  borrado con una sesión autorizada en el ambiente de integración.
-  [Contrato para Flutter](./frontend-genealogy-integration.md#fallecimiento-en-buscar-id).
+- **Fecha automática de fallecimiento, 2026-12-06.** Implementada localmente
+  en `feature/automatic-death-date`, desde `5902d5d` de `origin/main`.
+  `PUT /animals/{id}` toma el día de confirmación en `America/Bogota` al
+  marcar «Fallecimiento del paciente». Conserva la fecha en reintentos e
+  ignora el campo de entrada anterior por compatibilidad. La ficha y
+  Genealogía leen la fecha guardada o la marca explícita `deactivatedAt`
+  cuando exista. Un fallecimiento histórico sin ambos datos devuelve
+  `null`. El esquema anterior carecía de una marca dedicada y `updatedAt`
+  también registra ediciones ajenas a la inactivación. Pasaron compilación,
+  lint sin hallazgos nuevos y 136 pruebas enfocadas en 10 suites. La regresión
+  general pasó 4.233 pruebas en 180 suites y registró 8 suites fallidas por
+  configuración de `AuthController` o errores TypeScript de pruebas anteriores.
+  **Siguiente.** Validar confirmación y recarga con una sesión autorizada de
+  Flutter en el ambiente de integración. [Guía breve para Flutter](./frontend-death-date.md).
 
 - **Fallecimiento y detalle de solicitudes de genealogía, 2026-12-06.**
   El commit `b6c58b4` está integrado en `main` en GitHub por `5236997`.
-  La ficha acepta la fecha opcional de fallecimiento. Buscar ID devuelve fechas civiles y el
+  Esa versión aceptaba una fecha opcional de fallecimiento. Buscar ID devuelve fechas civiles y el
   estado de fallecimiento de los registros anteriores, incluso sin fecha.
   El detalle autorizado proyecta `senderName` desde el tutor iniciador.
   Se verificó el acceso de solo lectura de Spot a las ramas confirmadas de

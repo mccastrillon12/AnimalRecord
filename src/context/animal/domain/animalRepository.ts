@@ -9,5 +9,5 @@ export interface AnimalRepository {
     findAll(): Promise<Animal[]>;
     findByOwner(ownerId: Uuid): Promise<Animal[]>;
     findWithFilters(filters: AnimalFilters): Promise<Animal[]>;
-    update(animal: Animal): Promise<boolean>;
+    update(animal: Animal, previous?: Animal): Promise<boolean>;
 }
