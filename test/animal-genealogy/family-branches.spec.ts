@@ -410,14 +410,21 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
     await get(historyPath, 'visitor').expect(404);
   });
 
-  it('adds the current birth date to an existing registered branch and preserves it at transfer', async () => {
+  it('adds current life dates to an existing registered branch and preserves them at transfer', async () => {
     const created = branchOf(
       await post(10)
         .send({ child: { type: 'REGISTERED', animalId: mango } })
         .expect(201),
     );
     expect(created.children[0]).not.toHaveProperty('birthDate');
-    const child = { id: mango, birthDate: '2022-10-04', ownerId: 'owner' };
+    const child = {
+      id: mango,
+      birthDate: '2022-10-04',
+      ownerId: 'owner',
+      isActive: false,
+      deactivationReason: 'Fallecimiento del paciente',
+      deathDate: '2025-01-15',
+    };
     f.dates.push(child);
     await get()
       .expect(200)
@@ -426,6 +433,8 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
         expect(items[0].children[0]).toEqual({
           ...created.children[0],
           birthDate: '2022-10-04',
+          isAlive: false,
+          deathDate: '2025-01-15',
         });
       });
     await f.store.captureForPeriod(
@@ -442,11 +451,13 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
       f.connection,
     );
     child.birthDate = '2022-10-05';
+    child.deathDate = '2025-02-15';
     await get(historyPath)
       .expect(200)
       .expect(({ body }) => {
         const { items } = body as { items: FamilyBranch[] };
         expect(items[0].children[0].birthDate).toBe('2022-10-04');
+        expect(items[0].children[0].deathDate).toBe('2025-01-15');
       });
   });
 

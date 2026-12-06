@@ -25,7 +25,12 @@ export type GenealogyAnimal = {
 export type GenealogyAnimalSummary = Pick<
   GenealogyAnimal,
   'id' | 'name' | 'code' | 'birthDate'
->;
+> &
+  GenealogyAnimalLifeStatus;
+export type GenealogyAnimalLifeStatus = {
+  isAlive?: boolean;
+  deathDate?: string | null;
+};
 
 export type GenealogyOwnerPreview = { ownerName?: string; ownerEmail?: string };
 
@@ -34,8 +39,17 @@ export function genealogyAnimalSummary({
   name,
   code,
   birthDate,
+  isAlive,
+  deathDate,
 }: GenealogyAnimalSummary): GenealogyAnimalSummary {
-  return { id, name, code, ...(birthDate && { birthDate }) };
+  return {
+    id,
+    name,
+    code,
+    ...(birthDate && { birthDate }),
+    ...(isAlive !== undefined && { isAlive }),
+    ...(deathDate !== undefined && { deathDate }),
+  };
 }
 
 export type RegisteredGenealogyLink = {

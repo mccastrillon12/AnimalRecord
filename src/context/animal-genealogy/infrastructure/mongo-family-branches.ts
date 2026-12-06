@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { mongo, type ClientSession, type Connection } from 'mongoose';
+import { animalLifeStatus } from '../../animal/domain/animal-life-status';
 import type { ArchiveDefinition } from '../../animal-transfer/domain/ownership-archive';
 import type { ManualRelativeRecord } from '../domain/manual-relative';
 import type { RegisteredGenealogyLink } from '../domain/registered-genealogy';
@@ -23,7 +24,10 @@ import {
   type PendingFamilyPartner,
 } from '../domain/family-branch';
 import { MongoManualRelatives } from './mongo-manual-relatives';
-import { MongoRegisteredGenealogy } from './mongo-registered-genealogy';
+import {
+  animalLifeProjection,
+  MongoRegisteredGenealogy,
+} from './mongo-registered-genealogy';
 
 const branches: FlowCollection = {
   name: FAMILY_BRANCH_COLLECTION,
@@ -322,7 +326,7 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
   ): Promise<FamilyBranch[]> {
     const rows = await this.listRows(animalId, count, after);
     const at = new Date().toISOString();
-    return this.withBirthDates(
+    return this.withRegisteredDetails(
       rows.map((row) => {
         const branch = view(row);
         if (branch.pendingPartner && branch.pendingPartner.expiresAt <= at)
@@ -332,7 +336,10 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     );
   }
 
-  private async withBirthDates(items: FamilyBranch[], session?: ClientSession) {
+  private async withRegisteredDetails(
+    items: FamilyBranch[],
+    session?: ClientSession,
+  ) {
     const ids = new Set<string>();
     for (const { root, partner, children, pendingPartner } of items) {
       for (const member of [
@@ -346,34 +353,39 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     }
     if (!ids.size) return items;
     const animals = await this.db()
-      .collection<{ id: string; birthDate?: string }>('animals')
+      .collection<
+        { id: string; birthDate?: string } & Parameters<
+          typeof animalLifeStatus
+        >[0]
+      >('animals')
       .find(
         { id: { $in: [...ids] } },
         {
           ...(session ? { ...readOptions, session } : majority),
-          projection: { _id: 0, id: 1, birthDate: 1 },
+          projection: { _id: 0, id: 1, birthDate: 1, ...animalLifeProjection },
         },
       )
       .toArray();
-    const dates = new Map(animals.map(({ id, birthDate }) => [id, birthDate]));
-    function withBirthDate(member: FamilyMember): FamilyMember {
-      if (member.type !== 'REGISTERED' || !dates.has(member.id)) return member;
-      const result = { ...member };
-      const date = dates.get(member.id);
-      if (date) result.birthDate = date;
+    const byId = new Map(animals.map((animal) => [animal.id, animal]));
+    function withDetails(member: FamilyMember): FamilyMember {
+      if (member.type !== 'REGISTERED') return member;
+      const animal = byId.get(member.id);
+      if (!animal) return member;
+      const result = { ...member, ...animalLifeStatus(animal) };
+      if (animal.birthDate) result.birthDate = animal.birthDate;
       else delete result.birthDate;
       return result;
     }
     return items.map(
       ({ root, partner, children, pendingPartner, ...branch }) => ({
         ...branch,
-        root: withBirthDate(root),
-        partner: partner && withBirthDate(partner),
-        children: children.map(withBirthDate),
+        root: withDetails(root),
+        partner: partner && withDetails(partner),
+        children: children.map(withDetails),
         ...(pendingPartner && {
           pendingPartner: {
             ...pendingPartner,
-            candidate: withBirthDate(pendingPartner.candidate),
+            candidate: withDetails(pendingPartner.candidate),
           },
         }),
       }),
@@ -547,7 +559,7 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     for (;;) {
       const page = await this.listRows(archive.animalId, 50, after, session);
       if (!page.length) return;
-      const snapshots = await this.withBirthDates(
+      const snapshots = await this.withRegisteredDetails(
         page.map((row) => view(row, false)),
         session,
       );

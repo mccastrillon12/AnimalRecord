@@ -5,6 +5,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
+import { animalLifeStatus } from '../../animal/domain/animal-life-status';
 import type { ClientSession, Connection } from 'mongoose';
 import type { FlowCollection } from '../../animal-transfer/domain/transfer-flow-mongo-requirements';
 import type { ArchiveDefinition } from '../../animal-transfer/domain/ownership-archive';
@@ -27,7 +28,6 @@ import {
   registeredLinkId,
   registeredLinkView,
   type GenealogyAnimal,
-  type GenealogyAnimalSummary,
   type GenealogyOwnerPreview,
   type RegisteredGenealogyLink,
   type RegisteredGenealogyLinkView,
@@ -55,6 +55,12 @@ const majorityRead = {
   readPreference: 'primary',
   readConcern: { level: 'majority' },
 } as const;
+export const animalLifeProjection = {
+  isActive: 1,
+  deactivationReason: 1,
+  deathDate: 1,
+} as const;
+
 const lookupProjection = {
   _id: 0,
   id: 1,
@@ -63,6 +69,7 @@ const lookupProjection = {
   ownerId: 1,
   profilePictureUrl: 1,
   birthDate: 1,
+  ...animalLifeProjection,
 } as const;
 const summaryProjection = {
   _id: 0,
@@ -70,6 +77,7 @@ const summaryProjection = {
   name: 1,
   code: 1,
   birthDate: 1,
+  ...animalLifeProjection,
 } as const;
 const transactionOptions = {
   readPreference: 'primary',
@@ -147,9 +155,6 @@ export class MongoRegisteredGenealogy
           projection: {
             ...lookupProjection,
             unknownBirthDate: 1,
-            isActive: 1,
-            deactivationReason: 1,
-            deathDate: 1,
           },
         },
       );
@@ -681,10 +686,15 @@ export class MongoRegisteredGenealogy
       link.leftId === animalId ? link.rightId : link.leftId,
     );
     const animals = await db
-      .collection<GenealogyAnimalSummary>('animals')
+      .collection<GenealogyAnimal>('animals')
       .find({ id: { $in: ids } }, { ...options, projection: summaryProjection })
       .toArray();
-    const byId = new Map(animals.map((animal) => [animal.id, animal]));
+    const byId = new Map(
+      animals.map((animal) => [
+        animal.id,
+        { ...genealogyAnimalSummary(animal), ...animalLifeStatus(animal) },
+      ]),
+    );
     return links.map((link, index) =>
       registeredLinkView(animalId, link, byId.get(ids[index])),
     );
@@ -716,7 +726,10 @@ export class MongoRegisteredGenealogy
           { ...majorityRead, projection: { _id: 1 } },
         ));
     if (previousPeriod) return [];
-    return animals.map(genealogyAnimalSummary);
+    return animals.map((animal) => ({
+      ...genealogyAnimalSummary(animal),
+      ...animalLifeStatus(animal),
+    }));
   }
 
   private db() {

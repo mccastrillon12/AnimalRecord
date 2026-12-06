@@ -524,6 +524,9 @@ describe('Animal ownership at HTTP boundaries', () => {
       return Promise.resolve(true);
     };
     try {
+      expect((await client.get(path).expect(200)).body).toMatchObject({
+        deathDate: null,
+      });
       await client.put(path).send({ deathDate: '2025-01-15' }).expect(400);
       await client
         .put(path)
@@ -536,7 +539,10 @@ describe('Animal ownership at HTTP boundaries', () => {
       expect(update).not.toHaveBeenCalled();
       update.mockImplementationOnce(persist);
       await client.put(path).send(deceased).expect(200);
-      expect((await client.get(path).expect(200)).body).toMatchObject(deceased);
+      expect((await client.get(path).expect(200)).body).toMatchObject({
+        ...deceased,
+        deathDate: null,
+      });
       update.mockImplementationOnce(persist);
       await client.put(path).send({ deathDate: '2025-01-15' }).expect(200);
       update.mockImplementationOnce(persist);
@@ -545,6 +551,14 @@ describe('Animal ownership at HTTP boundaries', () => {
         ...deceased,
         deathDate: '2025-01-15',
       });
+      update.mockImplementationOnce(persist);
+      await client.put(path).send({ deathDate: null }).expect(200);
+      expect((await client.get(path).expect(200)).body).toMatchObject({
+        ...deceased,
+        deathDate: null,
+      });
+      update.mockImplementationOnce(persist);
+      await client.put(path).send({ deathDate: '2025-01-15' }).expect(200);
       update.mockImplementationOnce(persist);
       await client.put(path).send({ isActive: true }).expect(200);
       expect((await client.get(path).expect(200)).body).toMatchObject({

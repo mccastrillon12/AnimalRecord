@@ -1,16 +1,28 @@
 import { isCivilDate } from '../../shared/domain/civil-date';
 import { InvalidArgumentError } from '../../shared/domain/errors/InvalidArgumentError';
 
-export function isAnimalDeceased(animal: {
+type AnimalLifeState = {
   isActive?: boolean;
   deactivationReason?: string;
-}) {
+  deathDate?: string | null;
+};
+
+export function isAnimalDeceased(animal: AnimalLifeState) {
   return (
     animal.isActive === false &&
     typeof animal.deactivationReason === 'string' &&
     animal.deactivationReason.trim().toLowerCase() ===
       'fallecimiento del paciente'
   );
+}
+
+export function animalLifeStatus(animal: AnimalLifeState) {
+  const isAlive = !isAnimalDeceased(animal);
+  const deathDate = animal.deathDate ?? undefined;
+  return {
+    isAlive,
+    deathDate: !isAlive && isCivilDate(deathDate) ? deathDate : null,
+  };
 }
 
 export function animalBirthCivilDate(value?: string): string | undefined {

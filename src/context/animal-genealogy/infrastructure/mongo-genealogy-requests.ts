@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { InjectConnection } from '@nestjs/mongoose';
+import { animalLifeStatus } from '../../animal/domain/animal-life-status';
 import { type ClientSession, type Connection, mongo } from 'mongoose';
 import { v5 as uuidFromKey } from 'uuid';
 import {
@@ -56,7 +57,10 @@ import {
   type FamilyMember,
 } from '../domain/family-branch';
 import { MongoFamilyBranches } from './mongo-family-branches';
-import { MongoRegisteredGenealogy } from './mongo-registered-genealogy';
+import {
+  animalLifeProjection,
+  MongoRegisteredGenealogy,
+} from './mongo-registered-genealogy';
 
 const requests: FlowCollection = {
   name: 'animal_genealogy_requests',
@@ -146,6 +150,7 @@ function registeredMember(animal: AnimalRow): FamilyMember {
     name: animal.name,
     code: animal.code,
     ...(animal.birthDate && { birthDate: animal.birthDate }),
+    ...animalLifeStatus(animal),
   };
 }
 
@@ -1447,6 +1452,7 @@ export class MongoGenealogyRequests
             ownerId: 1,
             sex: 1,
             birthDate: 1,
+            ...animalLifeProjection,
           },
         },
       )

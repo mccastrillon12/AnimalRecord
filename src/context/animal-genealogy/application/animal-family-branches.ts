@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { validate as isUuid, v5 as uuidFromKey } from 'uuid';
 import { AnimalAccessPolicy } from '../../animal/application/animal-access-policy';
+import { animalLifeStatus } from '../../animal/domain/animal-life-status';
 import { AnimalWriteCoordinator } from '../../animal-transfer/application/animal-write-coordinator';
 import { ConflictError } from '../../shared/domain/errors/ConflictError';
 import { ForbiddenError } from '../../shared/domain/errors/ForbiddenError';
@@ -206,6 +207,7 @@ export class AnimalFamilyBranches {
             name: animal.name.value,
             code: animal.code.value,
             ...(animal.birthDate && { birthDate: animal.birthDate.value }),
+            ...animalLifeStatus(animal),
           };
         };
         const at = new Date().toISOString();

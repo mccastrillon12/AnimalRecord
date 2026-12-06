@@ -100,6 +100,9 @@ class FamilyMemberDto implements FamilyMember {
   @ApiProperty() name: string;
   @ApiPropertyOptional() code?: string;
   @ApiPropertyOptional({ example: '2022-08-10' }) birthDate?: string;
+  @ApiPropertyOptional() isAlive?: boolean;
+  @ApiPropertyOptional({ type: String, format: 'date', nullable: true })
+  deathDate?: string | null;
   @ApiPropertyOptional({ format: 'uuid' }) treeAnimalId?: string;
   @ApiPropertyOptional({
     type: [String],

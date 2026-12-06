@@ -29,7 +29,11 @@ import { CreateAnimalDto } from './create-animal.dto';
 import { UpdateAnimalDto } from './update-animal.dto';
 import { JwtAuthGuard } from '../../app/auth/jwt-auth.guard';
 import { HttpErrorDto } from '../shared/dto/http-error.dto';
-import { AnimalResponseDto } from './animal-response.dto';
+import {
+  AnimalDetailResponseDto,
+  AnimalResponseDto,
+} from './animal-response.dto';
+import { animalLifeStatus } from '../../context/animal/domain/animal-life-status';
 import { GenerateAnimalProfilePictureUploadUrlUseCase } from '../../context/animal/application/profile-picture/generate-animal-profile-picture-upload-url.usecase';
 import { UpdateAnimalProfilePictureUseCase } from '../../context/animal/application/profile-picture/update-animal-profile-picture.usecase';
 import { AnimalAccessPolicy } from '../../context/animal/application/animal-access-policy';
@@ -319,7 +323,7 @@ export class AnimalController {
   @ApiResponse({
     status: 200,
     description: 'Return the animal.',
-    type: AnimalResponseDto,
+    type: AnimalDetailResponseDto,
   })
   @ApiResponse({
     status: 401,
@@ -333,11 +337,11 @@ export class AnimalController {
   })
   async findOne(@Param('id') id: string, @Request() req: AuthenticatedRequest) {
     const animal = await this.animalAccess.findOwnedAnimal(id, req.user.id);
+    const data = animal.toPrimitives();
     return {
-      ...animal.toPrimitives(),
-      ...(this.owners
-        ? { ownerHistory: await this.owners.read(animal.toPrimitives()) }
-        : {}),
+      ...data,
+      deathDate: animalLifeStatus(data).deathDate,
+      ...(this.owners ? { ownerHistory: await this.owners.read(data) } : {}),
     };
   }
 
