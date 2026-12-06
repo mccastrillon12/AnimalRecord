@@ -172,6 +172,7 @@ function fixture() {
   const requestRows = collection(rows);
   const ownerRows = collection(controls);
   const animalRows = collection(animals);
+  const users = [{ id: actor, name: '  Lorena Villa  ' }];
   const indexes: Row[] = [];
   const session = { inTransaction: () => true } as ClientSession;
   const connection = {
@@ -189,6 +190,7 @@ function fixture() {
       collection: (name: string) => {
         if (name === 'animal_ownership_controls') return ownerRows;
         if (name === 'animals') return animalRows;
+        if (name === 'users') return collection(users);
         return {
           ...(name === 'notifications'
             ? collection(notices)
@@ -279,6 +281,7 @@ function fixture() {
   const stored = (id: string) =>
     rows.find((row) => row._id === id) as unknown as GenealogyRequest;
   return {
+    users,
     store,
     controls,
     animals,
@@ -831,6 +834,11 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
       await expect(pushFor(childTutor, another)).resolves.toBe(true);
       await expect(pushFor(childTutor, target)).resolves.toBe(false);
       await get('other', id).expect(404);
+      for (const tutor of [recipient, childTutor]) {
+        const details = await get(tutor, id).expect(200);
+        expect(details.body).toMatchObject({ id, senderName: 'Lorena Villa' });
+      }
+      expect(JSON.stringify(f.outbox)).not.toContain('Lorena Villa');
       const inbox = await get(childTutor)
         .query({ direction: 'INCOMING' })
         .expect(200);
@@ -893,6 +901,13 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
     expect(f.outbox).toHaveLength(1);
     await decide(idOf(pending), recipient, 'ACCEPT').expect(200);
     expect(f.appendApprovedChild).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses a null sender name when the initiating tutor has no visible name', async () => {
+    f.users[0].name = ' ';
+    const sent = await send(60).expect(201);
+    const details = await get(recipient, idOf(sent)).expect(200);
+    expect(details.body).toMatchObject({ senderName: null });
   });
 
   it('accepts a manual child from either side of a branch and leaves the branch intact on rejection', async () => {

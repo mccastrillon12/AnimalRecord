@@ -16,6 +16,10 @@ export type GenealogyAnimal = {
   ownerId: string;
   profilePictureUrl?: string;
   birthDate?: string;
+  unknownBirthDate?: boolean;
+  isActive?: boolean;
+  deactivationReason?: string;
+  deathDate?: string | null;
 };
 
 export type GenealogyAnimalSummary = Pick<

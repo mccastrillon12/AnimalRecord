@@ -430,6 +430,8 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       code: 'AR-F004',
       sameOwner: false,
       birthDate: '2022-08-10',
+      isAlive: true,
+      deathDate: null,
       ownerName: 'Lorena Villa',
       ownerEmail: 'l***@e***',
       profilePictureUrl: signedPhoto,
@@ -445,6 +447,10 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
           ownerId: 1,
           profilePictureUrl: 1,
           birthDate: 1,
+          unknownBirthDate: 1,
+          isActive: 1,
+          deactivationReason: 1,
+          deathDate: 1,
         },
       }),
     );
@@ -453,6 +459,40 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
     );
     await link(child, foreign, 'SIBLING').expect(403);
     expect(f.linkRows).toHaveLength(0);
+  });
+
+  it.each([
+    ['Fallecimiento del paciente', '2026-11-01', false, '2026-11-01'],
+    ['Fallecimiento del paciente', undefined, false, null],
+    ['Fallecimiento del paciente', '2026-02-30', false, null],
+    ['Historia duplicada', undefined, true, null],
+  ])(
+    'returns a civil life status by exact code for inactive records (%s, %s)',
+    async (deactivationReason, deathDate, isAlive, expectedDeathDate) => {
+      Object.assign(f.animals[3], {
+        isActive: false,
+        deactivationReason,
+        deathDate,
+        birthDate: '2022-08-10T00:00:00.000Z',
+      });
+      const response = await get(endpoint(child, 'registered-animals'))
+        .query({ code: 'AR-F004' })
+        .expect(200);
+      expect(response.body).toMatchObject({
+        birthDate: '2022-08-10',
+        isAlive,
+        deathDate: expectedDeathDate,
+      });
+      expect(response.body).not.toHaveProperty('deactivationReason');
+    },
+  );
+
+  it('omits birthDate in the exact preview when the record marks it unknown', async () => {
+    Object.assign(f.animals[3], { unknownBirthDate: true });
+    const response = await get(endpoint(child, 'registered-animals'))
+      .query({ code: 'AR-F004' })
+      .expect(200);
+    expect(response.body).not.toHaveProperty('birthDate');
   });
 
   it('suggests an ordered and bounded list by partial code without including the source animal', async () => {
@@ -531,6 +571,8 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       code: 'AR-F004',
       sameOwner: false,
       birthDate: '2022-08-10',
+      isAlive: true,
+      deathDate: null,
       ownerName: 'Lorena Villa',
       ownerEmail: 'l***@e***',
     };
@@ -1090,6 +1132,50 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
         relationship: 'CHILD',
       },
     ]);
+  });
+
+  it('lets Spot’s owner see Kiara’s other confirmed partner and their children from Spot’s tree', async () => {
+    const spot = { id: mother, type: 'REGISTERED', name: 'Spot' } as const;
+    const kiara = { id: foreign, type: 'REGISTERED', name: 'Kiara' } as const;
+    const eithan = { id: child, type: 'REGISTERED', name: 'Eithan' } as const;
+    const puppy = {
+      id: grandchild,
+      type: 'REGISTERED',
+      name: 'Cachorro',
+    } as const;
+    Object.assign(f.animals[0], { name: spot.name });
+    Object.assign(f.animals[1], { name: eithan.name, ownerId: 'third' });
+    Object.assign(f.animals[2], { name: puppy.name, ownerId: 'third' });
+    Object.assign(f.animals[3], { name: kiara.name });
+    const first = {
+      id: uuid(150),
+      root: spot,
+      partner: kiara,
+      children: [],
+      revision: 1,
+    };
+    const other = {
+      id: uuid(151),
+      root: kiara,
+      partner: eithan,
+      children: [puppy],
+      revision: 2,
+    };
+    f.familyBranches.push(first, other);
+    f.branchList.mockResolvedValueOnce([first, other]);
+    const response = await get(connected(spot.id, kiara.id))
+      .query({ section: 'family-branches' })
+      .expect(200);
+    expect(response.body).toMatchObject({
+      rootAnimalId: spot.id,
+      readOnly: true,
+      items: [first, other],
+    });
+    expect(f.branchList).toHaveBeenCalledWith(kiara.id, 21, undefined);
+    await get(connected(spot.id, eithan.id)).expect(404);
+    await get(connected(spot.id, eithan.id))
+      .query({ via: kiara.id })
+      .expect(200);
   });
 
   it('does not return the live page if a path edge or the root ownership is lost during the read', async () => {

@@ -38,6 +38,19 @@ Las sustituciones `<cría>` y `<pareja>` toman una de estas formas:
 
 En **Buscar ID**, usa `GET /registered-animals?code=...` para el código exacto o `GET /registered-animals?q=...` para sugerencias. Usa `id` devuelto como UUID y `sameOwner` para decidir el tipo de alta. Para una pareja registrada ya presente en la rama, determina si es propia con los IDs de los animales de la sesión o con la búsqueda por su código. Usa el nombre y el correo enmascarado solo para la vista previa. El servidor revalida la propiedad al escribir.
 
+### Fallecimiento en Buscar ID
+
+- En el detalle por código, muestra «Fallecido» cuando `isAlive` sea `false`.
+  Si `deathDate` es `null`, muestra el estado sin fecha. Si trae una fecha, usa
+  `YYYY-MM-DD` como fecha civil. Calcula la edad al fallecer solo si también
+  viene `birthDate`. Las sugerencias por `q` siguen siendo vistas previas.
+- En la ficha de un animal propio, muestra una fecha opcional junto al motivo
+  «Fallecimiento del paciente». Guarda por `PUT /animals/{id}` con
+  `{ "isActive": false, "deactivationReason": "Fallecimiento del paciente", "deathDate": "2026-11-01" }`.
+  Usa `deathDate: null` para borrar la fecha. Omitirla al editar conserva la
+  fecha conocida si la ficha sigue marcada como fallecida. Reactivar la ficha
+  o cambiar el motivo limpia la fecha anterior.
+
 El alta directa devuelve una **rama** y su ID está en `response.id`. El POST de aprobación de cría devuelve una **solicitud** y el ID de rama está en `response.familyChild.familyBranchId`. En el POST de pareja externa está en `response.familyPartner.familyBranchId`. El `response.id` de una solicitud identifica la solicitud. Tras crear la primera propuesta externa ya existe la rama, aunque `children` todavía esté vacío. Para un vínculo anterior sin rama, integra la acción de asociación mediante `associateConfirmed`. Las acciones del círculo azul y del «+» usan las rutas persistentes de la tabla.
 
 ### Matriz de aprobación del «+»
@@ -54,6 +67,10 @@ Aplica la matriz desde el animal propio que inicia el alta. Si se inicia desde l
 ## Bandeja y decisiones
 
 - Abre `GET /animal-genealogy/requests/{requestId}` al tocar una propuesta, un aviso de campanita o un push con `genealogyRequestId`. En la UI usa `familyChild.child` para identificar la cría y `familyPartner` para la reserva. `target` puede identificar a la cría o a otro progenitor según el caso.
+- Muestra `senderName` del detalle al abrir la campanita. Si es `null` o falta,
+  usa «Otro tutor». En solicitudes con varias aprobaciones, el campo siempre
+  identifica a quien la inició. Lee el nombre de la API al abrir la app desde
+  el push y conserva el texto genérico de la notificación del teléfono.
 - Ofrece **Aceptar** y **Rechazar** para una solicitud `PENDING` si `familyChild.approvals.canDecide` es `true`. Si `approvals` no viene, ofrece las acciones para una solicitud entrante `PENDING`. Para una solicitud saliente pendiente, ofrece cancelar.
 - Decide con `POST /animal-genealogy/requests/{requestId}/decision` y `{ "decision": "ACCEPT" }` o `{ "decision": "REJECT" }`. Usa `POST /animal-genealogy/requests/{requestId}/cancel` para cancelar.
 - Un `200` con `status: "PENDING"` y `approvals.viewerDecision: "ACCEPT"` registra la decisión de esta cuenta. Muestra «Pendiente de otra aprobación» y desactiva los botones de decisión. Solo `ACCEPTED` confirma la propuesta. Tras la decisión, recarga el detalle, la rama visible y sus pendientes según corresponda. `REJECTED`, `CANCELLED` y `EXPIRED` retiran el pendiente y conservan los integrantes confirmados.
@@ -71,6 +88,18 @@ Aplica la matriz desde el animal propio que inicia el alta. Si se inicia desde l
 - Genera el UUID al iniciar el envío y reutiliza la clave, la ruta y el cuerpo al reintentar la misma intención. Una respuesta `201` indica creación y `200` puede reproducir el resultado inicial, incluido `PENDING`. Después de un reintento, consulta el detalle para conocer el estado vigente. Un cambio de intención usa otra clave.
 - Ante `409`, vuelve a leer la rama y el detalle de la solicitud antes de ofrecer reintentar. La pareja, el cupo parental, la reserva, el vencimiento o la propiedad pueden haber cambiado. Un cierre puede incluir `closureReason: "BRANCH_CHANGED"` o `"OWNER_CHANGED"`. Trata `403` como acceso denegado y `404` como recurso ausente o fuera del alcance de la sesión.
 
+## Explorar las parejas de una pareja
+
+- Desde el árbol propio de Spot, toca a Kiara y consulta
+  `GET /animals/{spotId}/genealogy/connected/{kiaraId}?section=family-branches`.
+  Usa las ramas devueltas para mostrar a Eithan y a sus crías con Kiara, con los
+  `parentIds` que correspondan. Si hay vínculos anteriores a las ramas, consulta
+  `section=registered-links` para los vínculos confirmados de Kiara.
+- Para abrir el árbol de Eithan, conserva el UUID de Spot como raíz y envía
+  `GET /animals/{spotId}/genealogy/connected/{eithanId}?via={kiaraId}&section=family-branches`.
+  Sigue `nextCursor` en la sección que estés mostrando. La respuesta marca
+  `readOnly: true` y solo permite navegar por saltos confirmados.
+
 ## Pruebas de aceptación en Flutter
 
 1. Crear una cría propia o manual y comprobar que ambos controles conservan el ID. Repetir con una cría externa, aprobar desde su cuenta, agregar una segunda cría con el «+» y comprobar que ambas quedan en la misma rama.
@@ -79,3 +108,7 @@ Aplica la matriz desde el animal propio que inicia el alta. Si se inicia desde l
 4. Asociar un vínculo individual confirmado a una rama y comprobar que la cría se ve una vez y conserva sus progenitores.
 5. Retirar una pareja registrada con crías, recargar, agregar otra cría y colocar una nueva pareja. Verificar que la rama conserva su ID y que las filiaciones previas permanecen. Repetir el retiro con pareja manual y probar una rama cerrada del formato anterior.
 6. Simular un timeout y repetir el mismo POST con la misma clave. Reabrir la pantalla, paginar los pendientes y comprobar que no hay crías o solicitudes duplicadas.
+7. Buscar por código un animal fallecido con fecha y otro sin fecha. Verificar
+   el cálculo de edad cuando se conocen ambas fechas. Abrir una solicitud con
+   dos aprobadores y verificar el mismo nombre en ambos detalles y un push
+   genérico. Desde Spot, abrir Kiara y comprobar que aparecen Eithan y sus crías.

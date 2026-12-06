@@ -140,7 +140,19 @@ export class MongoRegisteredGenealogy
   findAnimalByCode(code: string): Promise<GenealogyAnimal | null> {
     return this.db()
       .collection<GenealogyAnimal>('animals')
-      .findOne({ code }, { ...majorityRead, projection: lookupProjection });
+      .findOne(
+        { code },
+        {
+          ...majorityRead,
+          projection: {
+            ...lookupProjection,
+            unknownBirthDate: 1,
+            isActive: 1,
+            deactivationReason: 1,
+            deathDate: 1,
+          },
+        },
+      );
   }
 
   async findOwnerPreviews(ownerIds: readonly string[]) {

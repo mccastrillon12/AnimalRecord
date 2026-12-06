@@ -19,6 +19,7 @@ import { AnimalPurpose } from "./animalPurpose";
 import { AnimalFeedingType } from "./animalFeedingType";
 import { AnimalBirthType } from "./animalBirthType";
 import { AnimalBirthCondition } from "./animalBirthCondition";
+import { assertAnimalDeathDate } from './animal-life-status';
 
 export type NameHistoryEntry = {
     name: string;
@@ -66,6 +67,7 @@ export type AnimalPrimitiveType = {
     otherDiagnosis?: boolean;
     otherDiagnosisDetail?: string;
     deactivationReason?: string;
+    deathDate?: string | null;
 };
 
 export class Animal {
@@ -108,6 +110,7 @@ export class Animal {
     otherDiagnosis?: boolean;
     otherDiagnosisDetail?: string;
     deactivationReason?: string;
+    deathDate?: string | null;
 
     constructor(
         id: AnimalId,
@@ -148,7 +151,8 @@ export class Animal {
         approximateAgeMaxMonths?: number,
         otherDiagnosis?: boolean,
         otherDiagnosisDetail?: string,
-        deactivationReason?: string
+        deactivationReason?: string,
+        deathDate?: string | null
     ) {
         this.id = id;
         this.name = name;
@@ -189,6 +193,7 @@ export class Animal {
         this.otherDiagnosis = otherDiagnosis;
         this.otherDiagnosisDetail = otherDiagnosisDetail;
         this.deactivationReason = deactivationReason;
+        this.deathDate = deathDate;
     }
 
     addDiagnoses(diagnoses: string[]): void {
@@ -210,6 +215,7 @@ export class Animal {
     }
 
     static fromPrimitives(plainData: AnimalPrimitiveType): Animal {
+        assertAnimalDeathDate(plainData);
         return new Animal(
             new AnimalId(plainData.id),
             new AnimalName(plainData.name),
@@ -249,7 +255,8 @@ export class Animal {
             plainData.approximateAgeMaxMonths,
             plainData.otherDiagnosis,
             plainData.otherDiagnosisDetail,
-            plainData.deactivationReason
+            plainData.deactivationReason,
+            plainData.deathDate
         );
     }
 
@@ -294,7 +301,8 @@ export class Animal {
             approximateAgeMaxMonths: this.approximateAgeMaxMonths,
             otherDiagnosis: this.otherDiagnosis,
             otherDiagnosisDetail: this.otherDiagnosisDetail,
-            deactivationReason: this.deactivationReason
+            deactivationReason: this.deactivationReason,
+            ...(this.deathDate !== undefined && { deathDate: this.deathDate })
         };
     }
 }

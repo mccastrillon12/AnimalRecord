@@ -4,6 +4,7 @@ import { Animal, NameHistoryEntry } from '../../domain/animal';
 import { Uuid } from '../../../shared/domain/value-object/Uuid';
 import { ResourceNotFoundError } from '../../../shared/domain/errors/ResourceNotFoundError';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { isAnimalDeceased } from '../../domain/animal-life-status';
 
 const NAME_CHANGE_COOLDOWN_DAYS = 30;
 
@@ -81,6 +82,10 @@ export class AnimalUpdater {
       nameUpdatedAt: nameUpdatedAt,
       nameHistory: nameHistory,
     };
+    if (data.deathDate === undefined && currentPrimitives.deathDate != null)
+      updatedPrimitives.deathDate = isAnimalDeceased(updatedPrimitives)
+        ? currentPrimitives.deathDate
+        : null;
 
     const updatedAnimal = Animal.fromPrimitives(updatedPrimitives);
     return await this.animalRepository.update(updatedAnimal);

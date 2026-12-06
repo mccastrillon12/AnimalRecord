@@ -174,7 +174,8 @@ export class MongoAnimalRepository implements AnimalRepository {
             animal.approximateAgeMaxMonths,
             animal.otherDiagnosis,
             animal.otherDiagnosisDetail,
-            animal.deactivationReason
+            animal.deactivationReason,
+            animal.deathDate
         );
     }
 

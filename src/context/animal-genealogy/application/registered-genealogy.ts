@@ -1,6 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AnimalAccessPolicy } from '../../animal/application/animal-access-policy';
 import {
+  animalBirthCivilDate,
+  isAnimalDeceased,
+} from '../../animal/domain/animal-life-status';
+import { isCivilDate } from '../../shared/domain/civil-date';
+import {
   animalProfilePictureKey,
   type AnimalMediaDownloadStorage,
 } from '../../animal-media/domain/animal-media-download-storage';
@@ -49,7 +54,21 @@ export class RegisteredGenealogy {
     const owners = await this.store.findOwnerPreviews([match.ownerId]);
     const preview = await this.preview(actor, match, owners.get(match.ownerId));
     await this.access.findOwnedAnimal(animalId, actor);
-    return preview;
+    const deceased = isAnimalDeceased(match);
+    const birthDate = match.unknownBirthDate
+      ? undefined
+      : animalBirthCivilDate(match.birthDate);
+    const detail = {
+      ...preview,
+      isAlive: !deceased,
+      deathDate:
+        deceased && match.deathDate && isCivilDate(match.deathDate)
+          ? match.deathDate
+          : null,
+    };
+    if (birthDate) detail.birthDate = birthDate;
+    else delete detail.birthDate;
+    return detail;
   }
 
   async search(actor: string, animalId: string, prefixInput: string) {

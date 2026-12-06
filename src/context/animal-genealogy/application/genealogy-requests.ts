@@ -197,7 +197,8 @@ export class GenealogyRequests {
   }
 
   async detail(actorId: string, requestId: string) {
-    return view(actorId, await this.store.find(actorId, requestId));
+    const row = await this.store.find(actorId, requestId);
+    return { ...view(actorId, row), senderName: row.senderName };
   }
 
   async list(
