@@ -59,6 +59,8 @@ function matches(row: Row, filter: Row): boolean {
   return Object.entries(filter).every(([key, value]) => {
     if (key === '$or')
       return (value as Row[]).some((clause) => matches(row, clause));
+    if (key === '$and')
+      return (value as Row[]).every((clause) => matches(row, clause));
     const actual = readPath(row, key);
     if (!value || typeof value !== 'object')
       return Array.isArray(actual) ? actual.includes(value) : actual === value;
@@ -84,7 +86,12 @@ function collection(rows: Row[]) {
     row: Row,
     mutation: { $set?: Row; $unset?: Row; $inc?: Record<string, number> },
   ) => {
-    Object.assign(row, mutation.$set);
+    for (const [key, value] of Object.entries(mutation.$set ?? {})) {
+      const keys = key.split('.');
+      const field = keys.pop()!;
+      const parent = keys.reduce((current, part) => current[part] as Row, row);
+      parent[field] = structuredClone(value);
+    }
     for (const key of Object.keys(mutation.$unset ?? {})) delete row[key];
     for (const [key, step] of Object.entries(mutation.$inc ?? {}))
       row[key] = Number(row[key] ?? 0) + step;
@@ -656,6 +663,103 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
     expect(f.notices).toHaveLength(3);
   });
 
+  it.each(['ACCEPT', 'REJECT'])(
+    'requires both external tutors and honors the child tutor decision %s',
+    async (childDecision) => {
+      const childTutor = 'child-tutor';
+      f.controls[2].ownerId = childTutor;
+      f.animals[2].ownerId = childTutor;
+      const input = {
+        familyBranchId: branchId,
+        child: { type: 'REGISTERED', animalId: another },
+      };
+      const pending = await askForChild(21).send(input).expect(201);
+      const id = idOf(pending);
+      expect(f.outbox.map(({ userId }) => userId).sort()).toEqual([
+        childTutor,
+        recipient,
+      ]);
+      expect(new Set(f.notices.map(({ _id }) => _id)).size).toBe(2);
+      await askForChild(21).send(input).expect(200, pending.body);
+      expect(f.outbox).toHaveLength(2);
+      const createdAt = f.stored(id).createdAt;
+      const pushFor = (owner: string, animalId: string) =>
+        f.store.fencePendingPush(
+          id,
+          owner,
+          animalId,
+          createdAt,
+          createdAt,
+          f.session,
+          f.connection,
+        );
+      await expect(pushFor(childTutor, another)).resolves.toBe(true);
+      await expect(pushFor(childTutor, target)).resolves.toBe(false);
+      await get('other', id).expect(404);
+      const inbox = await get(childTutor)
+        .query({ direction: 'INCOMING' })
+        .expect(200);
+      expect(inbox.body).toMatchObject({
+        items: [
+          {
+            id,
+            familyChild: {
+              approvals: { required: 2, accepted: 0, canDecide: true },
+            },
+          },
+        ],
+      });
+      const partial = await decide(id, recipient, 'ACCEPT').expect(200);
+      expect(partial.body).toMatchObject({
+        status: 'PENDING',
+        familyChild: {
+          approvals: {
+            required: 2,
+            accepted: 1,
+            viewerDecision: 'ACCEPT',
+            canDecide: false,
+          },
+        },
+      });
+      await decide(id, recipient, 'ACCEPT').expect(200, partial.body);
+      await expect(pushFor(recipient, target)).resolves.toBe(false);
+      expect(f.appendApprovedChild).not.toHaveBeenCalled();
+      const final = await decide(id, childTutor, childDecision).expect(200);
+      const accepted = childDecision === 'ACCEPT';
+      expect(final.body).toMatchObject({
+        status: accepted ? 'ACCEPTED' : 'REJECTED',
+      });
+      expect(f.appendApprovedChild).toHaveBeenCalledTimes(accepted ? 1 : 0);
+      expect(f.branchRows.get(branchId)).toMatchObject({
+        partner: { id: target },
+        children: accepted ? [{ id: another }] : [],
+      });
+      expect(f.notices.filter(({ userId }) => userId === actor)).toEqual([
+        expect.objectContaining({
+          type: accepted
+            ? 'ANIMAL_GENEALOGY_ACCEPTED'
+            : 'ANIMAL_GENEALOGY_REJECTED',
+        }),
+      ]);
+      await decide(id, childTutor, childDecision).expect(200, final.body);
+      expect(f.notices).toHaveLength(5);
+    },
+  );
+
+  it('asks an outside tutor once when their account owns both the partner and the registered child', async () => {
+    const body = {
+      familyBranchId: branchId,
+      child: { type: 'REGISTERED', animalId: another },
+    };
+    const pending = await askForChild(21).send(body).expect(201);
+    expect(pending.body).toMatchObject({
+      familyChild: { approvals: { required: 1, accepted: 0 } },
+    });
+    expect(f.outbox).toHaveLength(1);
+    await decide(idOf(pending), recipient, 'ACCEPT').expect(200);
+    expect(f.appendApprovedChild).toHaveBeenCalledTimes(1);
+  });
+
   it('accepts a manual child from either side of a branch and leaves the branch intact on rejection', async () => {
     const input = {
       familyBranchId: branchId,
@@ -723,7 +827,6 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
       familyBranchId: branchId,
       child: { type: 'REGISTERED', animalId: another },
     };
-    await askForChild(21).send(input).expect(403);
     f.controls[2].ownerId = actor;
     f.animals[2].ownerId = actor;
     const id = idOf(await askForChild(21).send(input).expect(201));

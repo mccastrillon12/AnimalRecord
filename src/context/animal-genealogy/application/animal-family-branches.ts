@@ -171,12 +171,16 @@ export class AnimalFamilyBranches {
       actor,
       async () => {
         const animals = await this.access.findOwnedAnimals(animalIds, actor);
-        const registered = (id: string): FamilyMember => ({
-          id,
-          type: 'REGISTERED',
-          name: animals.get(id)!.name.value,
-          code: animals.get(id)!.code.value,
-        });
+        const registered = (id: string): FamilyMember => {
+          const animal = animals.get(id)!;
+          return {
+            id,
+            type: 'REGISTERED',
+            name: animal.name.value,
+            code: animal.code.value,
+            ...(animal.birthDate && { birthDate: animal.birthDate.value }),
+          };
+        };
         const at = new Date().toISOString();
         const manual = manualFields && {
           ...manualFields,

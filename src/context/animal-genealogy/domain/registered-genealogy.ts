@@ -15,12 +15,24 @@ export type GenealogyAnimal = {
   code: string;
   ownerId: string;
   profilePictureUrl?: string;
+  birthDate?: string;
 };
 
 export type GenealogyAnimalSummary = Pick<
   GenealogyAnimal,
-  'id' | 'name' | 'code'
+  'id' | 'name' | 'code' | 'birthDate'
 >;
+
+export type GenealogyOwnerPreview = { ownerName?: string; ownerEmail?: string };
+
+export function genealogyAnimalSummary({
+  id,
+  name,
+  code,
+  birthDate,
+}: GenealogyAnimalSummary): GenealogyAnimalSummary {
+  return { id, name, code, ...(birthDate && { birthDate }) };
+}
 
 export type RegisteredGenealogyLink = {
   _id: string;
@@ -41,6 +53,9 @@ export type RegisteredGenealogyLinkView = {
 
 export interface RegisteredGenealogyStore {
   findAnimalByCode(code: string): Promise<GenealogyAnimal | null>;
+  findOwnerPreviews(
+    ownerIds: readonly string[],
+  ): Promise<ReadonlyMap<string, GenealogyOwnerPreview>>;
   findConnectedAnimalSummaries(
     ids: readonly string[],
     actor: string,
@@ -179,7 +194,7 @@ export function registeredLinkView(
         : link.kind,
     createdAt: link.createdAt,
     ...(relative && {
-      animal: { id: relative.id, name: relative.name, code: relative.code },
+      animal: genealogyAnimalSummary(relative),
     }),
   };
 }

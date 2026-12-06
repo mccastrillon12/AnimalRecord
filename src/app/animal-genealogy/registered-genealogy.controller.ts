@@ -78,6 +78,15 @@ class RegisteredAnimalPreviewDto {
   @ApiProperty()
   sameOwner: boolean;
 
+  @ApiPropertyOptional({ example: '2022-08-10' })
+  birthDate?: string;
+
+  @ApiPropertyOptional()
+  ownerName?: string;
+
+  @ApiPropertyOptional({ example: 'l***@e***' })
+  ownerEmail?: string;
+
   @ApiPropertyOptional({
     format: 'uri',
     description: 'Temporary signed profile image URL.',

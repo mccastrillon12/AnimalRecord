@@ -98,6 +98,7 @@ class FamilyMemberDto implements FamilyMember {
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiProperty() name: string;
   @ApiPropertyOptional() code?: string;
+  @ApiPropertyOptional({ example: '2022-08-10' }) birthDate?: string;
   @ApiPropertyOptional({ format: 'uuid' }) treeAnimalId?: string;
   @ApiPropertyOptional({
     type: [String],
@@ -166,10 +167,20 @@ class FamilyChildApprovalDto {
   partnerAnimalId?: string;
 }
 
+class FamilyChildApprovalProgressDto {
+  @ApiProperty({ minimum: 1 }) required: number;
+  @ApiProperty({ minimum: 0 }) accepted: number;
+  @ApiProperty() canDecide: boolean;
+  @ApiPropertyOptional({ enum: ['ACCEPT', 'REJECT'] })
+  viewerDecision?: 'ACCEPT' | 'REJECT';
+}
+
 class RequestedFamilyChildDto {
   @ApiProperty({ format: 'uuid' }) familyBranchId: string;
   @ApiProperty({ type: FamilyMemberDto }) child: FamilyMemberDto;
   @ApiPropertyOptional({ format: 'uuid' }) partnerRequestId?: string;
+  @ApiPropertyOptional({ type: FamilyChildApprovalProgressDto })
+  approvals?: FamilyChildApprovalProgressDto;
 }
 
 class FamilyChildRequestDto {

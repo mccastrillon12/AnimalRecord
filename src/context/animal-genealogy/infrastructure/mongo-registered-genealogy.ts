@@ -20,11 +20,13 @@ import {
   type FamilyBranch,
 } from '../domain/family-branch';
 import {
+  genealogyAnimalSummary,
   registeredLinkIdentity,
   registeredLinkId,
   registeredLinkView,
   type GenealogyAnimal,
   type GenealogyAnimalSummary,
+  type GenealogyOwnerPreview,
   type RegisteredGenealogyLink,
   type RegisteredGenealogyLinkView,
   type RegisteredGenealogyStore,
@@ -58,8 +60,15 @@ const lookupProjection = {
   code: 1,
   ownerId: 1,
   profilePictureUrl: 1,
+  birthDate: 1,
 } as const;
-const summaryProjection = { _id: 0, id: 1, name: 1, code: 1 } as const;
+const summaryProjection = {
+  _id: 0,
+  id: 1,
+  name: 1,
+  code: 1,
+  birthDate: 1,
+} as const;
 const transactionOptions = {
   readPreference: 'primary',
   readConcern: { level: 'snapshot' },
@@ -130,6 +139,34 @@ export class MongoRegisteredGenealogy
     return this.db()
       .collection<GenealogyAnimal>('animals')
       .findOne({ code }, { ...majorityRead, projection: lookupProjection });
+  }
+
+  async findOwnerPreviews(ownerIds: readonly string[]) {
+    if (!ownerIds.length) return new Map<string, GenealogyOwnerPreview>();
+    const users = await this.db()
+      .collection<{ id: string; name?: string; email?: string }>('users')
+      .find(
+        { id: { $in: [...new Set(ownerIds)] } },
+        { ...majorityRead, projection: { _id: 0, id: 1, name: 1, email: 1 } },
+      )
+      .toArray();
+    return new Map(
+      users.map(({ id, name, email }) => {
+        const match =
+          typeof email === 'string' &&
+          /^([^@\s]+)@([^@\s]+)$/.exec(email.trim());
+        const mask = (value: string) =>
+          value.length > 1 ? `${value[0]}***` : '***';
+        return [
+          id,
+          {
+            ...(typeof name === 'string' &&
+              name.trim() && { ownerName: name.trim() }),
+            ...(match && { ownerEmail: `${mask(match[1])}@${mask(match[2])}` }),
+          },
+        ];
+      }),
+    );
   }
 
   findAnimalsByCodePrefix(
@@ -638,7 +675,7 @@ export class MongoRegisteredGenealogy
           { ...majorityRead, projection: { _id: 1 } },
         ));
     if (previousPeriod) return [];
-    return animals.map(({ id, name, code }) => ({ id, name, code }));
+    return animals.map(genealogyAnimalSummary);
   }
 
   private db() {

@@ -12,10 +12,12 @@ import {
   type ManualGenealogyHistoryStore,
 } from '../domain/manual-genealogy-history';
 import {
+  genealogyAnimalSummary,
   REGISTERED_GENEALOGY,
   registeredLink,
   registeredLinkView,
   type GenealogyAnimal,
+  type GenealogyOwnerPreview,
   type RegisteredGenealogyStore,
   type RegisteredGenealogyLinkView,
   type RegisteredRelationship,
@@ -44,7 +46,8 @@ export class RegisteredGenealogy {
       throw new ResourceNotFoundError(
         'No other animal matches this AnimalRecord code',
       );
-    const preview = await this.preview(actor, match);
+    const owners = await this.store.findOwnerPreviews([match.ownerId]);
+    const preview = await this.preview(actor, match, owners.get(match.ownerId));
     await this.access.findOwnedAnimal(animalId, actor);
     return preview;
   }
@@ -61,19 +64,27 @@ export class RegisteredGenealogy {
       animalId,
       10,
     );
+    const owners = await this.store.findOwnerPreviews(
+      matches.map(({ ownerId }) => ownerId),
+    );
     const items = await Promise.all(
-      matches.map((match) => this.preview(actor, match)),
+      matches.map((match) =>
+        this.preview(actor, match, owners.get(match.ownerId)),
+      ),
     );
     await this.access.findOwnedAnimal(animalId, actor);
     return { items };
   }
 
-  private async preview(actor: string, animal: GenealogyAnimal) {
+  private async preview(
+    actor: string,
+    animal: GenealogyAnimal,
+    owner?: GenealogyOwnerPreview,
+  ) {
     const preview = {
-      id: animal.id,
-      code: animal.code,
-      name: animal.name,
+      ...genealogyAnimalSummary(animal),
       sameOwner: animal.ownerId === actor,
+      ...owner,
     };
     try {
       const key = animalProfilePictureKey(
@@ -144,6 +155,7 @@ export class RegisteredGenealogy {
             id: relativeId,
             name: relative.name.value,
             code: relative.code.value,
+            ...(relative.birthDate && { birthDate: relative.birthDate.value }),
           }),
         };
       },

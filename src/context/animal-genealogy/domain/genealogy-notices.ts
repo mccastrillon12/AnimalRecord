@@ -8,9 +8,10 @@ import {
   GENEALOGY_RECEIVED_NOTICE,
   type PushOutbox,
 } from '../../notification/domain/notification-push';
-import type {
-  GenealogyParticipant,
-  GenealogyRequest,
+import {
+  familyChildApprovers,
+  type GenealogyParticipant,
+  type GenealogyRequest,
 } from './genealogy-request';
 
 function notice(
@@ -20,10 +21,11 @@ function notice(
   title: string,
   text: string,
   at: string,
+  distinctRecipient = false,
 ): NotificationRecord {
   return {
     _id: uuidFromKey(
-      `https://animalrecord.app/genealogy/notice/${request._id}/${type}`,
+      `https://animalrecord.app/genealogy/notice/${request._id}/${type}${distinctRecipient ? `/${participant.animalId}` : ''}`,
       uuidFromKey.URL,
     ),
     userId: participant.ownerId,
@@ -46,12 +48,15 @@ const roles = {
   PARTNER: 'pareja',
 } as const;
 
-export function receivedGenealogyNotice(request: GenealogyRequest) {
+export function receivedGenealogyNotice(
+  request: GenealogyRequest,
+  recipient = request.target,
+) {
   const child = request.familyChild?.member;
   const partner = request.familyPartner;
   const received = notice(
     request,
-    request.target,
+    recipient,
     GENEALOGY_RECEIVED_NOTICE,
     partner
       ? 'Solicitud para completar una rama familiar'
@@ -68,6 +73,7 @@ export function receivedGenealogyNotice(request: GenealogyRequest) {
         ? `¿Confirmas que ${child.name} es cría de ${request.source.name} y ${request.target.name}?`
         : `¿Confirmas que ${request.target.name} es ${roles[request.relationship]} de ${request.source.name}?`,
     request.createdAt,
+    recipient.animalId !== request.target.animalId,
   );
   const outbox: PushOutbox = {
     _id: uuidFromKey(
@@ -114,6 +120,36 @@ export function genealogyResolutionNotices(
 
   const accepted = status === 'ACCEPTED';
   const label = accepted ? 'aceptada' : 'rechazada';
+  const approvers = familyChildApprovers(request);
+  if (approvers) {
+    const title = `Propuesta de parentesco ${label}`;
+    const text = accepted
+      ? `Todos los tutores requeridos confirmaron la propuesta de ${subject}.`
+      : `La propuesta de ${subject} fue rechazada.`;
+    return [
+      notice(
+        request,
+        source,
+        accepted ? 'ANIMAL_GENEALOGY_ACCEPTED' : 'ANIMAL_GENEALOGY_REJECTED',
+        title,
+        text,
+        at,
+      ),
+      ...approvers.map((recipient) =>
+        notice(
+          request,
+          recipient,
+          accepted
+            ? 'ANIMAL_GENEALOGY_RESPONSE_ACCEPTED'
+            : 'ANIMAL_GENEALOGY_RESPONSE_REJECTED',
+          title,
+          text,
+          at,
+          true,
+        ),
+      ),
+    ];
+  }
   return [
     notice(
       request,

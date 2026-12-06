@@ -8,6 +8,20 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-05. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Vistas de genealogía y aprobación de crías, 2026-12-05.** Rama
+  `feature/genealogy-previews` desde `690a157` de `origin/main`. La búsqueda
+  autorizada incluye nombre y correo enmascarado del tutor. La fecha de
+  nacimiento se incluye en las vistas autorizadas de registrados y se conserva
+  al capturar nuevos históricos. Las propuestas de crías de otra cuenta usan
+  un único ID, invitan en paralelo a los tutores externos y confirman los
+  vínculos al completar las aprobaciones. Un rechazo preserva la rama y
+  comunica el resultado a los participantes. Pasaron compilación, lint y
+  3.966 pruebas locales de genealogía y transferencias, incluidas la aprobación
+  doble, el rechazo tras una aprobación y el transporte de avisos simulado.
+  **Siguiente.** Validar el listado, las acciones y los avisos con Flutter en
+  el ambiente que despliegue el equipo.
+  [Contrato HTTP](./animal-genealogy-strategy.md#aprobar-una-cría-de-una-pareja-confirmada).
+
 - **Recordatorios de vacunación, 2026-12-05.** Rama
   `feature/vaccination-reminders` publicada en `34a6d2a`, dos commits por delante
   de `main` al verificar GitHub. La revisión

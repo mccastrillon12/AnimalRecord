@@ -68,6 +68,8 @@ function matches(row: Row, filter: Row): boolean {
           typeof required.$gt === 'string' &&
           value > required.$gt
         );
+      if (required && typeof required === 'object' && '$in' in required)
+        return (required.$in as unknown[]).includes(value);
       return value === required;
     });
   });
@@ -103,6 +105,10 @@ function fixture() {
           ),
         ),
       find: (filter: Row) => ({
+        toArray: () =>
+          Promise.resolve(
+            structuredClone(rows(name).filter((row) => matches(row, filter))),
+          ),
         sort: () => ({
           limit: (count: number) => ({
             toArray: () =>
@@ -220,6 +226,7 @@ function fixture() {
     return animal;
   };
   return {
+    dates: rows('animals'),
     store,
     connection,
     session,
@@ -399,6 +406,46 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
       readOnly: true,
     });
     await get(historyPath, 'visitor').expect(404);
+  });
+
+  it('adds the current birth date to an existing registered branch and preserves it at transfer', async () => {
+    const created = branchOf(
+      await post(10)
+        .send({ child: { type: 'REGISTERED', animalId: mango } })
+        .expect(201),
+    );
+    expect(created.children[0]).not.toHaveProperty('birthDate');
+    const child = { id: mango, birthDate: '2022-10-04', ownerId: 'owner' };
+    f.dates.push(child);
+    await get()
+      .expect(200)
+      .expect(({ body }) => {
+        const { items } = body as { items: FamilyBranch[] };
+        expect(items[0].children[0]).toEqual({
+          ...created.children[0],
+          birthDate: '2022-10-04',
+        });
+      });
+    await f.store.captureForPeriod(
+      {
+        id: uuid(71),
+        animalId: thor,
+        ownerId: 'owner',
+        recipientId: 'visitor',
+        periodId: period,
+        transferId: uuid(72),
+        ownershipVersion: 1,
+      },
+      f.session,
+      f.connection,
+    );
+    child.birthDate = '2022-10-05';
+    await get(historyPath)
+      .expect(200)
+      .expect(({ body }) => {
+        const { items } = body as { items: FamilyBranch[] };
+        expect(items[0].children[0].birthDate).toBe('2022-10-04');
+      });
   });
 
   it('blocks live edits while the slot is reserved and keeps pending consent out of history', async () => {

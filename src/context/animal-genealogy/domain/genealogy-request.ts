@@ -49,6 +49,11 @@ export type GenealogyParticipant = {
   ownerId: string;
   ownershipVersion: number;
 };
+export type FamilyChildApproval = {
+  ownerId: string;
+  animalId: string;
+  decision?: (typeof GENEALOGY_DECISIONS)[number];
+};
 export type GenealogyRequest = {
   _id: string;
   senderId: string;
@@ -64,6 +69,7 @@ export type GenealogyRequest = {
     member: FamilyMember;
     partnerRequestId?: string;
     registeredChild?: GenealogyParticipant;
+    approvals?: FamilyChildApproval[];
     manual?: ManualRelativeRecord;
   };
   familyPartner?: {
@@ -80,6 +86,16 @@ export type GenealogyRequest = {
   closureReason?: 'OWNER_CHANGED';
   inboundPushRevision?: number;
 };
+
+export function familyChildApprovers(row: GenealogyRequest) {
+  const approvals = row.familyChild?.approvals;
+  const child = row.familyChild?.registeredChild;
+  return approvals && child
+    ? [row.target, child].filter((participant) =>
+        approvals.some(({ animalId }) => animalId === participant.animalId),
+      )
+    : undefined;
+}
 export type GenealogyRequestCursor = { at: string; id: string };
 export type GenealogyOwnerStamp = Pick<
   GenealogyParticipant,

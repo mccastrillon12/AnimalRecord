@@ -12,6 +12,7 @@ import {
   type ManualRelativeStore,
 } from '../domain/manual-relative';
 import {
+  genealogyAnimalSummary,
   REGISTERED_GENEALOGY,
   type RegisteredGenealogyStore,
 } from '../domain/registered-genealogy';
@@ -99,7 +100,7 @@ export class ConnectedGenealogy {
     );
     const target = animals.find(({ id }) => id === path[path.length - 1]);
     if (!target || animals.length !== path.length) throw missing();
-    return { id: target.id, name: target.name, code: target.code };
+    return genealogyAnimalSummary(target);
   }
 
   private async readSection(

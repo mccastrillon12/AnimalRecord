@@ -285,8 +285,58 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
   ): Promise<FamilyBranch[]> {
     const rows = await this.listRows(animalId, count, after);
     const at = new Date().toISOString();
-    return rows.map((row) =>
-      view(row, !row.pendingPartner || row.pendingPartner.expiresAt > at),
+    return this.withBirthDates(
+      rows.map((row) =>
+        view(row, !row.pendingPartner || row.pendingPartner.expiresAt > at),
+      ),
+    );
+  }
+
+  private async withBirthDates(items: FamilyBranch[], session?: ClientSession) {
+    const ids = new Set<string>();
+    for (const { root, partner, children, pendingPartner } of items) {
+      for (const member of [
+        root,
+        partner,
+        ...children,
+        pendingPartner?.candidate,
+      ]) {
+        if (member?.type === 'REGISTERED') ids.add(member.id);
+      }
+    }
+    if (!ids.size) return items;
+    const animals = await this.db()
+      .collection<{ id: string; birthDate?: string }>('animals')
+      .find(
+        { id: { $in: [...ids] } },
+        {
+          ...(session ? { ...readOptions, session } : majority),
+          projection: { _id: 0, id: 1, birthDate: 1 },
+        },
+      )
+      .toArray();
+    const dates = new Map(animals.map(({ id, birthDate }) => [id, birthDate]));
+    function withBirthDate(member: FamilyMember): FamilyMember {
+      if (member.type !== 'REGISTERED' || !dates.has(member.id)) return member;
+      const result = { ...member };
+      const date = dates.get(member.id);
+      if (date) result.birthDate = date;
+      else delete result.birthDate;
+      return result;
+    }
+    return items.map(
+      ({ root, partner, children, pendingPartner, ...branch }) => ({
+        ...branch,
+        root: withBirthDate(root),
+        partner: partner && withBirthDate(partner),
+        children: children.map(withBirthDate),
+        ...(pendingPartner && {
+          pendingPartner: {
+            ...pendingPartner,
+            candidate: withBirthDate(pendingPartner.candidate),
+          },
+        }),
+      }),
     );
   }
 
@@ -456,12 +506,16 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     for (;;) {
       const page = await this.listRows(archive.animalId, 50, after, session);
       if (!page.length) return;
+      const snapshots = await this.withBirthDates(
+        page.map((row) => view(row, false)),
+        session,
+      );
       await this.history().insertMany(
-        page.map((row) => ({
-          _id: archiveRowId(archive.periodId, row.id),
+        snapshots.map((branch) => ({
+          _id: archiveRowId(archive.periodId, branch.id),
           periodId: archive.periodId,
           kind: 'FAMILY_BRANCH' as const,
-          branch: view(row, false),
+          branch,
         })),
         { session },
       );

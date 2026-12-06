@@ -22,6 +22,7 @@ export type FamilyMember = {
   id: string;
   name: string;
   code?: string;
+  birthDate?: string;
   treeAnimalId?: string;
   parentIds?: string[];
 };

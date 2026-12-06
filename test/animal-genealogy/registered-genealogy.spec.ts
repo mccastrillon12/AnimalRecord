@@ -166,6 +166,7 @@ function fixture() {
       sex: 'Macho',
       ownerId: 'other',
       email: 'private@example.invalid',
+      birthDate: '2022-08-10',
       profilePictureUrl: storedForeignPhoto,
     },
   ];
@@ -176,6 +177,15 @@ function fixture() {
   const links = collection(linkRows);
   const history = collection(pastRows);
   const animalRows = collection(animals);
+  const ownerRows = collection([
+    { id: 'owner', name: 'Tutor propio' },
+    {
+      id: 'other',
+      name: 'Lorena Villa',
+      email: 'lorena@example.invalid',
+      cellPhone: 'private',
+    },
+  ]);
   const familyBranches: Array<
     Pick<FamilyBranch, 'root' | 'partner'> &
       Omit<Partial<FamilyBranch>, 'root' | 'partner'> & { _id?: string }
@@ -231,6 +241,7 @@ function fixture() {
       }),
       collection: (name: string) => {
         if (name === 'animals') return animalRows;
+        if (name === 'users') return ownerRows;
         if (name === 'animal_genealogy_history') return history;
         if (name === 'animal_ownership_periods')
           return collection(ownershipPeriods);
@@ -418,6 +429,9 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       name: 'Cedro',
       code: 'AR-F004',
       sameOwner: false,
+      birthDate: '2022-08-10',
+      ownerName: 'Lorena Villa',
+      ownerEmail: 'l***@e***',
       profilePictureUrl: signedPhoto,
     });
     expect(f.lookup).toHaveBeenCalledWith(
@@ -430,6 +444,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
           code: 1,
           ownerId: 1,
           profilePictureUrl: 1,
+          birthDate: 1,
         },
       }),
     );
@@ -491,6 +506,9 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
           name: 'Cedro',
           code: 'AR-F004',
           sameOwner: false,
+          birthDate: '2022-08-10',
+          ownerName: 'Lorena Villa',
+          ownerEmail: 'l***@e***',
           profilePictureUrl: signedPhoto,
         });
       });
@@ -512,6 +530,9 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       name: 'Cedro',
       code: 'AR-F004',
       sameOwner: false,
+      birthDate: '2022-08-10',
+      ownerName: 'Lorena Villa',
+      ownerEmail: 'l***@e***',
     };
     f.animals[3].profilePictureUrl = storedForeignPhoto.replace(foreign, child);
     await get(path).query({ code: 'AR-F004' }).expect(200, expected);
@@ -536,8 +557,21 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
     await link(grandchild, child, 'SIBLING').expect(200);
     await link(mother, mother, 'PARTNER').expect(400);
     expect(f.linkRows).toHaveLength(2);
+    const row = f.animals[1];
+    Object.assign(row, { birthDate: '2023-10-03' });
     expect((await get(endpoint(mother)).expect(200)).body).toMatchObject({
-      items: [{ relativeAnimalId: child, relationship: 'CHILD' }],
+      items: [
+        {
+          relativeAnimalId: child,
+          relationship: 'CHILD',
+          animal: {
+            id: child,
+            name: 'Pino',
+            code: 'AR-F002',
+            birthDate: '2023-10-03',
+          },
+        },
+      ],
     });
     const { items } = (await get(endpoint(child)).expect(200)).body as {
       items: Array<{ relativeAnimalId: string; relationship: string }>;
@@ -1033,6 +1067,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       id: foreign,
       name: 'Cedro',
       code: 'AR-F004',
+      birthDate: '2022-08-10',
     });
     f.manualList.mockResolvedValueOnce([
       {

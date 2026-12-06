@@ -60,6 +60,8 @@ function animalPreview({ animalId, name, code }: GenealogyParticipant) {
 }
 
 function view(actorId: string, row: GenealogyRequest) {
+  const approvals = row.familyChild?.approvals;
+  const viewerApproval = approvals?.find(({ ownerId }) => ownerId === actorId);
   return {
     id: row._id,
     direction:
@@ -77,6 +79,20 @@ function view(actorId: string, row: GenealogyRequest) {
       familyChild: {
         familyBranchId: row.familyChild.branchId,
         child: row.familyChild.member,
+        ...(approvals && {
+          approvals: {
+            required: approvals.length,
+            accepted: approvals.filter(({ decision }) => decision === 'ACCEPT')
+              .length,
+            canDecide:
+              row.status === 'PENDING' &&
+              !!viewerApproval &&
+              !viewerApproval.decision,
+            ...(viewerApproval?.decision && {
+              viewerDecision: viewerApproval.decision,
+            }),
+          },
+        }),
         ...(row.familyChild.partnerRequestId && {
           partnerRequestId: row.familyChild.partnerRequestId,
         }),
@@ -178,7 +194,13 @@ export class GenealogyRequests {
       throw new ConflictError('The genealogy request has expired');
     if (row.closureReason === 'OWNER_CHANGED')
       throw new ConflictError('The owner of an animal has changed');
-    if (row.status !== genealogyOutcome[action])
+    const acceptedWhilePending =
+      action === 'ACCEPT' &&
+      row.status === 'PENDING' &&
+      row.familyChild?.approvals?.some(
+        ({ ownerId, decision }) => ownerId === actorId && decision === 'ACCEPT',
+      );
+    if (row.status !== genealogyOutcome[action] && !acceptedWhilePending)
       throw new ConflictError('The genealogy request was already resolved');
     return view(actorId, row);
   }
