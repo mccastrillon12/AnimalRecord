@@ -1055,16 +1055,31 @@ ya no está disponible para esa cuenta, mostrar ese estado en la app.
 FCM usa el mismo tipo en `data.type`, con `schemaVersion: "1"`,
 `notificationId`, `animalId`, `documentId` y `vaccinationId`. En Android,
 crear el canal `animal_vaccination` al inicializar las notificaciones.
-Desde el push usar el mismo destino y los
-permisos de siempre. El aviso de campanita se guarda aunque el dispositivo
-no esté registrado o Firebase no pueda entregar el push.
+Desde el push usar el mismo destino. El aviso de campanita se guarda aunque
+el dispositivo no esté registrado o Firebase no pueda entregar el push.
 
-Para probar en el ambiente de integración, aceptar un carné con fecha de
-próxima dosis de hoy e intervalo `[0]`, después de las 09:00 de Colombia.
-Comprobar una entrada de campanita, la apertura del documento y el push en un
-dispositivo registrado. Repetir con otro carné y el interruptor apagado para
-comprobar que no genera aviso. El push reutiliza la configuración desplegada
-de FCM, la fecha de activación `TRANSFER_PUSH_FROM` y el registro de dispositivos.
+#### Probar recordatorios en el ambiente de integración
+
+1. Usar un Android y un iPhone de prueba con notificaciones permitidas.
+   Iniciar sesión con la cuenta que tiene el animal y dejar las apps en
+   segundo plano tras aceptar el carné en uno de los dispositivos.
+2. Después de las 09:00 de Colombia, revisar y aceptar un carné con la
+   fecha civil de hoy, `daysBefore: [0]` y `enabled: true`. Comprobar que
+   la respuesta de revisión devuelve la misma fecha, vacuna e intervalo
+   en `vaccinationReminders`.
+3. Verificar un solo aviso en la campanita, la apertura del carné correcto
+   desde la campanita y el push en cada dispositivo registrado. Probar
+   también la apertura desde el push y marcar el aviso como leído.
+4. Aceptar un segundo carné con la fecha de hoy y `enabled: false`. Verificar
+   que permanezca sin aviso. Encender el interruptor con el PATCH del detalle
+   y comprobar que genere un solo aviso durante ese día. Volver a abrir la
+   bandeja para comprobar que se conserva una sola entrada por carné e intervalo.
+
+Si falla, compartir plataforma, versión de app, hora de Colombia,
+`documentId`, `notificationId` si existe y el paso, estado HTTP y mensaje
+literal del backend. Indicar por separado si el aviso apareció en
+`GET /notifications`, si llegó el push y si se abrió el carné correcto.
+Omitir credenciales, tokens, enlaces firmados y datos clínicos.
 
 ### Paso 6B: rechazar
 
