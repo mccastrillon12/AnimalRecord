@@ -2,6 +2,7 @@ import {
   Injectable,
   HttpException,
   Inject,
+  Logger,
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -721,6 +722,8 @@ export class MongoTransferItemCapture
     ItemCopyRecordStore,
     PublishedOwnershipHistorySource
 {
+  private readonly logger = new Logger(MongoTransferItemCapture.name);
+
   constructor(
     @InjectModel(TRANSFER_REQUEST_MODEL)
     private readonly requests: Model<TransferRequestRecord>,
@@ -5938,10 +5941,33 @@ export class MongoTransferItemCapture
       .lean()
       .exec();
     const copy = file?.directCopies?.recipient;
-    if (!previous?.directTransfer || !file || !copy?.receipt)
+    if (!previous?.directTransfer || !file || !copy?.receipt) {
+      const path = key.split('/')[4];
+      const sourceType = path?.startsWith('profile_')
+        ? 'PROFILE_PHOTO'
+        : path === 'diary'
+          ? 'DIARY_ATTACHMENT'
+          : path === 'medical-documents'
+            ? 'MEDICAL_DOCUMENT'
+            : 'OTHER';
+      const reason = !previous?.directTransfer
+        ? 'PUBLICATION_MISSING'
+        : !file
+          ? 'DESTINATION_NOT_IN_PREDECESSOR'
+          : 'RECIPIENT_RECEIPT_MISSING';
+      this.logger.warn({
+        event: 'transfer-inherited-source-unverified',
+        transferId: archive.transferId,
+        animalId: archive.animalId,
+        predecessorArchiveId: predecessor.archiveId,
+        sourceType,
+        sourceKeyHash: archiveHash(key),
+        reason,
+      });
       throw new ConflictError(
         'The inherited source is not a published direct copy',
       );
+    }
     checkDirectCopyPlan(
       copy.plan,
       { expectedManifestHash: previous.directTransfer.manifestHash },
