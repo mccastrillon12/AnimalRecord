@@ -56,10 +56,14 @@ export function receivedGenealogyNotice(request: GenealogyRequest) {
     partner
       ? 'Solicitud para completar una rama familiar'
       : child
-        ? 'Solicitud para agregar una cría'
+        ? request.familyChild?.partnerRequestId
+          ? 'Solicitud para confirmar una cría'
+          : 'Solicitud para agregar una cría'
         : 'Solicitud de parentesco',
     partner
-      ? `¿Confirmas a ${request.target.name} como segundo progenitor en la rama de ${request.source.name}? Consulta las crías en la solicitud.`
+      ? partner.inviteChildrenSeparately
+        ? `¿Confirmas a ${request.target.name} como segundo progenitor en la rama de ${request.source.name}? Cada cría se confirmará con su propia solicitud.`
+        : `¿Confirmas a ${request.target.name} como segundo progenitor en la rama de ${request.source.name}? Consulta las crías en la solicitud.`
       : child
         ? `¿Confirmas que ${child.name} es cría de ${request.source.name} y ${request.target.name}?`
         : `¿Confirmas que ${request.target.name} es ${roles[request.relationship]} de ${request.source.name}?`,

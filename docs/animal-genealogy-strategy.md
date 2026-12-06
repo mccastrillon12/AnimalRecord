@@ -638,9 +638,43 @@ Para agregar un segundo progenitor a una rama que quedó abierta, reutilizar
 `POST .../family-branches/{familyBranchId}/partner` cuando el animal registrado
 pertenece al mismo tutor o la [solicitud al otro tutor](#completar-el-segundo-progenitor-entre-tutores)
 cuando pertenece a otra cuenta. Esta solicitud muestra las crías de la
-rama y mantiene el lugar pendiente hasta recibir aprobación. Queda por
-implementar el reenvío de invitaciones individuales que requiera una
-sustitución.
+rama y mantiene el lugar pendiente hasta recibir aprobación. Para sustituir
+una pareja manual de esa rama, usar el siguiente flujo.
+
+### Sustituir una pareja manual por un animal registrado
+
+1. Retirar la pareja manual con el DELETE anterior y conservar el
+   `familyBranchId` devuelto al consultar la rama. El lugar queda libre y
+   las crías existentes siguen con su progenitor confirmado.
+2. Buscar al animal por código de Animal Record. Si pertenece a otro
+   tutor, llamar a
+   `POST /animals/{animalId}/genealogy/family-branches/{familyBranchId}/partner-requests`
+   con `Idempotency-Key` UUID y el cuerpo
+   `{ "candidateAnimalId": "<uuid>", "inviteChildrenSeparately": true }`.
+   La respuesta lleva `familyPartner.inviteChildrenSeparately: true` y las
+   crías de la rama. El otro tutor recibe la solicitud en la campanita y
+   por push si está configurado. Si el animal es del mismo tutor, usar el
+   alta directa del segundo progenitor.
+3. Usar la ruta de decisión habitual. Al aceptar el lugar, el backend
+   genera una invitación por cada cría, sea manual o registrada. La
+   respuesta de la solicitud aceptada incluye
+   `familyPartner.childRequestIds` en el mismo orden de
+   `familyPartner.children`. Cada invitación tiene su propia notificación,
+   `familyChild.child` y `familyChild.partnerRequestId`. Repetir la decisión
+   devuelve los mismos IDs.
+4. El tutor receptor decide cada invitación de forma independiente con
+   `POST /animal-genealogy/requests/{id}/decision`. Aceptar agrega al nuevo
+   progenitor únicamente en `children[].parentIds` de esa cría y
+   conserva el ID y la foto del registro manual. Rechazar, cancelar
+   o vencer deja sus vínculos previos. Un cambio de propiedad invalida
+   las invitaciones pendientes que involucren al animal transferido.
+
+Si se rechaza la solicitud inicial, no se generan invitaciones. Si una
+cría ya tiene una invitación para ese mismo vínculo, resolverla antes de
+reintentar la aprobación inicial. La modalidad por cría es optativa en
+la API para que los flujos anteriores de completar un lugar sigan usando
+su confirmación conjunta. Aplica a ramas persistentes con `familyBranchId`.
+Las crías registradas de la rama deben pertenecer al tutor solicitante.
 
 ### Desvincular animales registrados
 

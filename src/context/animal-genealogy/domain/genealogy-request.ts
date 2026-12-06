@@ -2,6 +2,7 @@ import type { RegisteredRelationship } from './registered-genealogy';
 import type { RegisteredGenealogyLink } from './registered-genealogy';
 import type { FamilyMember, FamilyMemberInput } from './family-branch';
 import type { ManualRelativeRecord } from './manual-relative';
+import { v5 as uuidFromKey } from 'uuid';
 
 export const GENEALOGY_REQUESTS = Symbol('GenealogyRequests');
 export const GENEALOGY_REQUEST_DIRECTIONS = ['INCOMING', 'OUTGOING'] as const;
@@ -35,6 +36,7 @@ export type FamilyPartnerRequestInput = {
   animalId: string;
   familyBranchId: string;
   candidateAnimalId: string;
+  inviteChildrenSeparately?: boolean;
 };
 export type GenealogyRequestCommand =
   | GenealogyRequestInput
@@ -58,8 +60,9 @@ export type GenealogyRequest = {
   familyChild?: {
     branchId: string;
     fromRegisteredPair: boolean;
-    fingerprint: string;
+    fingerprint?: string;
     member: FamilyMember;
+    partnerRequestId?: string;
     registeredChild?: GenealogyParticipant;
     manual?: ManualRelativeRecord;
   };
@@ -67,6 +70,7 @@ export type GenealogyRequest = {
     branchId: string;
     children: FamilyMember[];
     registeredChildren: GenealogyParticipant[];
+    inviteChildrenSeparately?: true;
   };
   activeLinkId?: string;
   status: GenealogyStatus;
@@ -84,6 +88,16 @@ export type GenealogyOwnerStamp = Pick<
 
 export function genealogyExpiresAt(createdAt: Date): string {
   return new Date(createdAt.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
+}
+
+export function replacementChildRequestId(
+  partnerRequestId: string,
+  childId: string,
+) {
+  return uuidFromKey(
+    `https://animalrecord.app/genealogy/requests/${partnerRequestId}/child/${childId}`,
+    uuidFromKey.URL,
+  );
 }
 
 export function genealogyParticipants(

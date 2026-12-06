@@ -264,6 +264,7 @@ export class MongoRegisteredGenealogy
       empty,
       {
         $set: { partner: null },
+        $unset: { confirmedPartnerRequestId: '' },
         $inc: { revision: 1 },
       },
       options,
@@ -316,7 +317,13 @@ export class MongoRegisteredGenealogy
         ...(children.length
           ? { $set: { children } }
           : {
-              $unset: { children: '', ...(reopen && { partnershipEnded: '' }) },
+              $unset: {
+                children: '',
+                ...(reopen && {
+                  partnershipEnded: '',
+                  confirmedPartnerRequestId: '',
+                }),
+              },
               ...(reopen && { $set: { partner: null } }),
             }),
         $inc: { revision: 1 },

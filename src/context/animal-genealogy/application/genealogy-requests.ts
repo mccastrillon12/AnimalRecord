@@ -5,6 +5,7 @@ import { InvalidArgumentError } from '../../shared/domain/errors/InvalidArgument
 import {
   GENEALOGY_REQUESTS,
   genealogyOutcome,
+  replacementChildRequestId,
   type GenealogyAction,
   type GenealogyDirection,
   type GenealogyParticipant,
@@ -76,12 +77,23 @@ function view(actorId: string, row: GenealogyRequest) {
       familyChild: {
         familyBranchId: row.familyChild.branchId,
         child: row.familyChild.member,
+        ...(row.familyChild.partnerRequestId && {
+          partnerRequestId: row.familyChild.partnerRequestId,
+        }),
       },
     }),
     ...(row.familyPartner && {
       familyPartner: {
         familyBranchId: row.familyPartner.branchId,
         children: row.familyPartner.children,
+        ...(row.familyPartner.inviteChildrenSeparately && {
+          inviteChildrenSeparately: true,
+          ...(row.status === 'ACCEPTED' && {
+            childRequestIds: row.familyPartner.children.map(({ id }) =>
+              replacementChildRequestId(row._id, id),
+            ),
+          }),
+        }),
       },
     }),
   };

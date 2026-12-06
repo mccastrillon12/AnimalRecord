@@ -29,6 +29,7 @@ import {
   genealogyOutcome,
   genealogyParticipants,
   genealogyRequestState,
+  replacementChildRequestId,
   type FamilyChildRequestInput,
   type FamilyPartnerRequestInput,
   type GenealogyAction,
@@ -43,6 +44,7 @@ import {
 } from '../domain/genealogy-request';
 import {
   registeredLink,
+  registeredLinkId,
   type GenealogyAnimal,
 } from '../domain/registered-genealogy';
 import { manualRelativeFields } from '../application/animal-genealogy';
@@ -197,7 +199,7 @@ export class MongoGenealogyRequests
             input,
             session,
           );
-          await this.publish(row, session);
+          await this.publish([row], session);
           return { row, created: true };
         }
         if ('candidateAnimalId' in input) {
@@ -207,7 +209,7 @@ export class MongoGenealogyRequests
             input,
             session,
           );
-          await this.publish(row, session);
+          await this.publish([row], session);
           return { row, created: true };
         }
         const ids = [input.animalId, input.relativeAnimalId];
@@ -251,7 +253,7 @@ export class MongoGenealogyRequests
           createdAt: at,
           expiresAt: genealogyExpiresAt(now),
         };
-        await this.publish(row, session);
+        await this.publish([row], session);
         return { row, created: true };
       });
     } catch (error) {
@@ -347,6 +349,9 @@ export class MongoGenealogyRequests
         registeredChildren: childIds.map((id) =>
           participant(animals.get(id)!, owners.get(id)!),
         ),
+        ...(input.inviteChildrenSeparately && {
+          inviteChildrenSeparately: true,
+        }),
       },
       status: 'PENDING',
       createdAt: at,
@@ -503,13 +508,20 @@ export class MongoGenealogyRequests
     }
   }
 
-  private async publish(row: GenealogyRequest, session: ClientSession) {
-    await this.rows().insertOne(row, { session, ignoreUndefined: true });
-    const { received, outbox } = receivedGenealogyNotice(row);
-    await this.notices().insertOne(received, { session });
+  private async publish(rows: GenealogyRequest[], session: ClientSession) {
+    if (!rows.length) return;
+    await this.rows().insertMany(rows, { session, ignoreUndefined: true });
+    const notices = rows.map(receivedGenealogyNotice);
+    await this.notices().insertMany(
+      notices.map(({ received }) => received),
+      { session },
+    );
     await this.db()
       .collection<PushOutbox>('notification_outbox')
-      .insertOne(outbox, { session });
+      .insertMany(
+        notices.map(({ outbox }) => outbox),
+        { session },
+      );
   }
 
   async find(actorId: string, requestId: string) {
@@ -650,17 +662,79 @@ export class MongoGenealogyRequests
       throw new ConflictError(
         'The proposed family branch changed while pending',
       );
+    const separately = proposal.inviteChildrenSeparately;
     const confirmed: FamilyBranch = {
       id: branch.id,
       root: branch.root,
-      children: branch.children,
+      children: separately
+        ? branch.children.map((child) => ({
+            ...child,
+            parentIds: [branch.root.id],
+          }))
+        : branch.children,
       partner: registeredMember(target),
       revision: branch.revision + 1,
+      ...(separately && { confirmedPartnerRequestId: row._id }),
     };
-    const links = proposal.registeredChildren.map(({ animalId }) =>
-      this.buildLink(target, animals.get(animalId)!, 'CHILD', at),
-    );
+    const links = separately
+      ? []
+      : proposal.registeredChildren.map(({ animalId }) =>
+          this.buildLink(target, animals.get(animalId)!, 'CHILD', at),
+        );
+    const invitations = separately
+      ? await this.prepareReplacementChildren(row, at, session)
+      : [];
     await this.branches.confirmPartner(branch, confirmed, links, session);
+    try {
+      await this.publish(invitations, session);
+    } catch (error) {
+      if (duplicateKey(error))
+        throw new ConflictError(
+          'One child already has a pending genealogy request',
+        );
+      throw error;
+    }
+  }
+
+  private async prepareReplacementChildren(
+    partnerRequest: GenealogyRequest,
+    at: string,
+    session: ClientSession,
+  ) {
+    const proposal = partnerRequest.familyPartner!;
+    const registered = new Map(
+      proposal.registeredChildren.map((child) => [child.animalId, child]),
+    );
+    const expiresAt = genealogyExpiresAt(new Date(at));
+    const rows: GenealogyRequest[] = [];
+    for (const member of proposal.children) {
+      const id = replacementChildRequestId(partnerRequest._id, member.id);
+      const registeredChild = registered.get(member.id);
+      const activeLinkId = registeredChild
+        ? registeredLinkId(partnerRequest.target.animalId, member.id, 'PARENT')
+        : id;
+      await this.ensureRequestSlotIsFree(activeLinkId, at, session);
+      rows.push({
+        _id: id,
+        senderId: partnerRequest.senderId,
+        recipientId: partnerRequest.recipientId,
+        source: partnerRequest.source,
+        target: partnerRequest.target,
+        relationship: 'CHILD',
+        activeLinkId,
+        familyChild: {
+          branchId: proposal.branchId,
+          fromRegisteredPair: false,
+          partnerRequestId: partnerRequest._id,
+          member,
+          ...(registeredChild && { registeredChild }),
+        },
+        status: 'PENDING',
+        createdAt: at,
+        expiresAt,
+      });
+    }
+    return rows;
   }
 
   private async acceptFamilyChild(
@@ -692,6 +766,18 @@ export class MongoGenealogyRequests
         throw new ConflictError(
           'The family branch no longer has the proposed parents',
         );
+      if (proposal.partnerRequestId) {
+        await this.acceptReplacementChild(
+          branch,
+          proposal,
+          source,
+          target,
+          child,
+          at,
+          session,
+        );
+        return;
+      }
     } else if (!proposal.fromRegisteredPair) {
       throw new ConflictError('The family branch is no longer available');
     }
@@ -706,6 +792,9 @@ export class MongoGenealogyRequests
         child ? registeredMember(child) : proposal.member,
       ],
       revision: (branch?.revision ?? 0) + 1,
+      ...(branch?.confirmedPartnerRequestId && {
+        confirmedPartnerRequestId: branch.confirmedPartnerRequestId,
+      }),
     };
     const links = child
       ? [source, target].map((parent) =>
@@ -727,6 +816,44 @@ export class MongoGenealogyRequests
         );
       throw error;
     }
+  }
+
+  private async acceptReplacementChild(
+    branch: FamilyBranch,
+    proposal: NonNullable<GenealogyRequest['familyChild']>,
+    source: AnimalRow,
+    target: AnimalRow,
+    child: AnimalRow | undefined,
+    at: string,
+    session: ClientSession,
+  ) {
+    const member = branch.children.find(({ id }) => id === proposal.member.id);
+    if (
+      branch.confirmedPartnerRequestId !== proposal.partnerRequestId ||
+      !member?.parentIds?.includes(source.id) ||
+      member.type !== proposal.member.type
+    )
+      throw new ConflictError(
+        'The proposed child no longer belongs to this replacement',
+      );
+    if (member.parentIds.includes(target.id)) return;
+    const confirmed: FamilyBranch = {
+      ...branch,
+      revision: branch.revision + 1,
+      children: branch.children.map((node) =>
+        node.id === member.id
+          ? { ...node, parentIds: [source.id, target.id] }
+          : node,
+      ),
+    };
+    const links = child ? [this.buildLink(target, child, 'CHILD', at)] : [];
+    await this.branches.confirmReplacementChild(
+      branch,
+      confirmed,
+      member,
+      links,
+      session,
+    );
   }
 
   async expireBatch(limit: number): Promise<void> {
@@ -865,7 +992,9 @@ export class MongoGenealogyRequests
       'candidateAnimalId' in input
         ? row.familyPartner?.branchId === input.familyBranchId &&
           row.source.animalId === input.animalId &&
-          row.target.animalId === input.candidateAnimalId
+          row.target.animalId === input.candidateAnimalId &&
+          Boolean(row.familyPartner.inviteChildrenSeparately) ===
+            Boolean(input.inviteChildrenSeparately)
         : 'child' in input
           ? row.familyChild?.fingerprint === familyChildFingerprint(input)
           : !row.familyChild &&

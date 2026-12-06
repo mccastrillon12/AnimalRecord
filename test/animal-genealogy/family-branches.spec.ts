@@ -519,6 +519,78 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
     expect(f.links.size).toBe(1);
   });
 
+  it('keeps manual child photos and links each child only when its replacement invitation is approved', async () => {
+    const initial = branchOf(
+      await post(10)
+        .send({ child: manual('Lilo') })
+        .expect(201),
+    );
+    const branch = branchOf(
+      await post(11, path() + '/' + initial.id + '/children')
+        .send(manual('Mía'))
+        .expect(201),
+    );
+    const [lilo, mia] = branch.children;
+    const photo = {
+      ownerId: 'owner',
+      versionId: 'version-1',
+      revision: uuid(81),
+      expectedRevision: '0',
+      contentType: 'image/jpeg' as const,
+      checksum: 'checksum',
+      size: 3,
+    };
+    f.manuals.get(lilo.id)!.photo = photo;
+    const approvedPartner: FamilyBranch = {
+      ...branch,
+      partner: { id: foreign, name: 'Otro', type: 'REGISTERED' },
+      confirmedPartnerRequestId: uuid(82),
+      children: branch.children.map((member) => ({
+        ...member,
+        parentIds: [thor],
+      })),
+      revision: branch.revision + 1,
+    };
+    await f.store.confirmPartner(branch, approvedPartner, [], f.session);
+    expect(f.manuals.get(lilo.id)?.familyPartnerId).toBeUndefined();
+    const withLilo: FamilyBranch = {
+      ...approvedPartner,
+      children: [
+        { ...lilo, parentIds: [thor, foreign] },
+        { ...mia, parentIds: [thor] },
+      ],
+      revision: approvedPartner.revision + 1,
+    };
+    await f.store.confirmReplacementChild(
+      approvedPartner,
+      withLilo,
+      lilo,
+      [],
+      f.session,
+    );
+    expect(f.manuals.get(lilo.id)).toMatchObject({
+      familyPartnerId: foreign,
+      photo,
+    });
+    expect(f.manuals.get(mia.id)?.familyPartnerId).toBeUndefined();
+    await f.store.captureForPeriod(
+      {
+        id: uuid(71),
+        animalId: thor,
+        ownerId: 'owner',
+        recipientId: 'visitor',
+        periodId: period,
+        transferId: uuid(72),
+        ownershipVersion: 1,
+      },
+      f.session,
+      f.connection,
+    );
+    const [snapshot] = await f.store.listArchived(period, 5);
+    expect(snapshot.children).toEqual(withLilo.children);
+    expect(snapshot.confirmedPartnerRequestId).toBeUndefined();
+  });
+
   it('reopens the same partner slot and removes only the selected manual child with the prior cut preserved', async () => {
     const initial = branchOf(
       await post(10)

@@ -18,6 +18,7 @@ import {
   type FamilyBranch,
   type FamilyBranchChange,
   type FamilyBranchStore,
+  type FamilyMember,
   type PendingFamilyPartner,
 } from '../domain/family-branch';
 import { MongoManualRelatives } from './mongo-manual-relatives';
@@ -84,6 +85,7 @@ function view(row: BranchRow, includePending = true): FamilyBranch {
     children = [],
     revision,
     pendingPartner,
+    confirmedPartnerRequestId,
     partnershipEnded,
   } = row;
   return {
@@ -94,6 +96,8 @@ function view(row: BranchRow, includePending = true): FamilyBranch {
     revision,
     ...(partnershipEnded && { partnershipEnded }),
     ...(includePending && pendingPartner && { pendingPartner }),
+    ...(includePending &&
+      confirmedPartnerRequestId && { confirmedPartnerRequestId }),
   };
 }
 
@@ -255,6 +259,25 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     await this.writeRegisteredLinks(branch, links, session);
   }
 
+  async confirmReplacementChild(
+    previous: FamilyBranch,
+    branch: FamilyBranch,
+    child: FamilyMember,
+    links: RegisteredGenealogyLink[],
+    session: ClientSession,
+  ) {
+    await this.writeBranch(previous, branch, session);
+    if (child.type === 'MANUAL') {
+      await this.manual.linkFamilyChildren(
+        child.treeAnimalId ?? branch.root.id,
+        [child.id],
+        branch.partner!.id,
+        session,
+      );
+    }
+    await this.writeRegisteredLinks(branch, links, session);
+  }
+
   async list(
     animalId: string,
     count: number,
@@ -359,7 +382,8 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     branch: FamilyBranch,
     session: ClientSession,
   ) {
-    if (!branch.partner) return;
+    const partnerId = branch.partner?.id;
+    if (!partnerId) return;
     const rootId = branch.root.id;
     await this.manual.linkFamilyChildren(
       rootId,
@@ -367,10 +391,11 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
         .filter(
           (child) =>
             child.type === 'MANUAL' &&
-            (!child.treeAnimalId || child.treeAnimalId === rootId),
+            (!child.treeAnimalId || child.treeAnimalId === rootId) &&
+            (!child.parentIds || child.parentIds.includes(partnerId)),
         )
         .map((child) => child.id),
-      branch.partner.id,
+      partnerId,
       session,
     );
   }

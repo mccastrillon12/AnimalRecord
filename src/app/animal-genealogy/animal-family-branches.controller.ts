@@ -25,6 +25,7 @@ import {
 } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsIn,
   IsObject,
   IsUUID,
@@ -116,11 +117,21 @@ class FamilyPartnerApprovalInputDto {
   @ApiProperty({ format: 'uuid' })
   @IsUUID()
   candidateAnimalId: string;
+
+  @ApiPropertyOptional({
+    description:
+      'After accepting the replacement, invite the tutor to confirm each existing child separately.',
+  })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsBoolean()
+  inviteChildrenSeparately?: boolean;
 }
 
 class RequestedFamilyPartnerDto {
   @ApiProperty({ format: 'uuid' }) familyBranchId: string;
   @ApiProperty({ type: [FamilyMemberDto] }) children: FamilyMemberDto[];
+  @ApiPropertyOptional({ example: true }) inviteChildrenSeparately?: true;
+  @ApiPropertyOptional({ type: [String] }) childRequestIds?: string[];
 }
 
 class FamilyPartnerRequestDto {
@@ -158,6 +169,7 @@ class FamilyChildApprovalDto {
 class RequestedFamilyChildDto {
   @ApiProperty({ format: 'uuid' }) familyBranchId: string;
   @ApiProperty({ type: FamilyMemberDto }) child: FamilyMemberDto;
+  @ApiPropertyOptional({ format: 'uuid' }) partnerRequestId?: string;
 }
 
 class FamilyChildRequestDto {
@@ -175,6 +187,7 @@ export class FamilyBranchDto {
   partner: FamilyMemberDto | null;
   @ApiPropertyOptional({ type: PendingFamilyPartnerDto })
   pendingPartner?: PendingFamilyPartnerDto;
+  @ApiPropertyOptional({ format: 'uuid' }) confirmedPartnerRequestId?: string;
   @ApiPropertyOptional({ example: true })
   partnershipEnded?: true;
   @ApiProperty({ type: [FamilyMemberDto] }) children: FamilyMemberDto[];
@@ -240,6 +253,7 @@ export class FamilyPartnerRequestsController {
       animalId,
       familyBranchId,
       candidateAnimalId: body.candidateAnimalId,
+      inviteChildrenSeparately: body.inviteChildrenSeparately,
     });
     response.status(result.created ? 201 : 200);
     return result.request;

@@ -37,6 +37,7 @@ export type FamilyBranch = {
   root: FamilyMember;
   partner: FamilyMember | null;
   pendingPartner?: PendingFamilyPartner;
+  confirmedPartnerRequestId?: string;
   partnershipEnded?: true;
   children: FamilyMember[];
   revision: number;

@@ -8,6 +8,19 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-05. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Sustitución con invitaciones por cría, 2026-12-05.** Base verificada
+  `60b03c9` en `feature/animal-genealogy`. Tras retirar una pareja manual,
+  la solicitud al tutor del animal registrado admite
+  `inviteChildrenSeparately: true`. Aceptar la pareja conserva la rama y
+  crea las solicitudes por cría con avisos y outbox en la misma
+  transacción. Cada aprobación agrega solo su vínculo, conserva los
+  documentos y las fotos manuales y respeta las versiones de propiedad.
+  Pasaron 189 pruebas locales con dobles, compilación y lint.
+  **Siguiente.** Validar el flujo con Flutter en el ambiente desplegado,
+  incluidos la campanita, el push y el histórico de transferencia.
+  Pendiente definir el consentimiento de un tercer tutor.
+  [Contrato HTTP](./animal-genealogy-strategy.md#sustituir-una-pareja-manual-por-un-animal-registrado).
+
 - **Desvinculación de animales registrados, 2026-12-05.** Base verificada
   `16f2b92` en `feature/animal-genealogy`. El tutor de cualquiera de los
   dos animales puede retirar su relación vigente. Se conservan los otros

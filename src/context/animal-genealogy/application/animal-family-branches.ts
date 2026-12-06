@@ -200,6 +200,10 @@ export class AnimalFamilyBranches {
             ...(member && action !== 'COMPLETE_PARTNER' ? [member] : []),
           ],
           revision: (previous?.revision ?? 0) + 1,
+          ...(action === 'ADD_CHILD' &&
+            previous?.confirmedPartnerRequestId && {
+              confirmedPartnerRequestId: previous.confirmedPartnerRequestId,
+            }),
         };
         const parents = [branch.root, branch.partner].filter(
           (node) => node?.type === 'REGISTERED',
