@@ -11,11 +11,13 @@ import {
   genealogyNoticeType,
   NotificationRecord,
   VACCINATION_REMINDER_NOTICE,
+  CALENDAR_REMINDER_NOTICE,
 } from '../../../../notification/domain/notification';
 import {
   PUSH_PROTOCOL,
   GENEALOGY_PUSH_PROTOCOL,
   VACCINATION_PUSH_PROTOCOL,
+  CALENDAR_PUSH_PROTOCOL,
   PushOutbox,
 } from '../../../../notification/domain/notification-push';
 export const TRANSFER_REQUEST_MODEL = 'AnimalTransferRequest';
@@ -146,7 +148,8 @@ export const TransferNoticeSchema = new Schema<TransferNotice>(
       required: function (this: TransferNotice) {
         return (
           !genealogyNoticeType(this.type) &&
-          this.type !== VACCINATION_REMINDER_NOTICE
+          this.type !== VACCINATION_REMINDER_NOTICE &&
+          this.type !== CALENDAR_REMINDER_NOTICE
         );
       },
     },
@@ -166,6 +169,7 @@ export const TransferNoticeSchema = new Schema<TransferNotice>(
       },
     },
     vaccinationReminder: { type: Schema.Types.Mixed },
+    calendarEventId: String,
     type: {
       type: String,
       enum: NOTIFICATION_TYPES,
@@ -191,7 +195,8 @@ export const TransferOutboxSchema = new Schema<TransferOutbox>(
       required: function (this: TransferOutbox) {
         return (
           this.pushProtocol !== GENEALOGY_PUSH_PROTOCOL &&
-          this.pushProtocol !== VACCINATION_PUSH_PROTOCOL
+          this.pushProtocol !== VACCINATION_PUSH_PROTOCOL &&
+          this.pushProtocol !== CALENDAR_PUSH_PROTOCOL
         );
       },
     },
@@ -215,6 +220,7 @@ export const TransferOutboxSchema = new Schema<TransferOutbox>(
         PUSH_PROTOCOL,
         GENEALOGY_PUSH_PROTOCOL,
         VACCINATION_PUSH_PROTOCOL,
+        CALENDAR_PUSH_PROTOCOL,
       ],
     },
     cursor: String,

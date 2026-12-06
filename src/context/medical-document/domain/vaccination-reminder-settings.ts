@@ -1,4 +1,6 @@
 import { InvalidArgumentError } from '../../shared/domain/errors/InvalidArgumentError';
+import { isCivilDate } from '../../shared/domain/civil-date';
+export { isCivilDate } from '../../shared/domain/civil-date';
 import type {
   ExtractedVaccination,
   MedicalDocumentAssignment,
@@ -14,15 +16,6 @@ export type VaccinationReminderSelection = {
 export type VaccinationReminderSettings = VaccinationReminderSelection & {
   nextDoseDate: string;
 };
-
-export function isCivilDate(value: string | undefined): value is string {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const parsed = new Date(value + 'T00:00:00.000Z');
-  return (
-    Number.isFinite(parsed.getTime()) &&
-    parsed.toISOString().slice(0, 10) === value
-  );
-}
 
 const dayMs = 86_400_000;
 const colombiaOffsetMs = 5 * 3_600_000;

@@ -68,6 +68,7 @@ export class NotificationResponseDto {
   @ApiPropertyOptional({ format: 'uuid' }) transferId?: string;
   @ApiPropertyOptional({ format: 'uuid' }) genealogyRequestId?: string;
   @ApiPropertyOptional({ format: 'uuid' }) animalId?: string;
+  @ApiPropertyOptional({ format: 'uuid' }) calendarEventId?: string;
   @ApiPropertyOptional({ type: VaccinationReminderReferenceDto })
   vaccinationReminder?: VaccinationReminderReference;
   @ApiProperty({ enum: NOTIFICATION_TYPES })

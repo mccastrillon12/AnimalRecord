@@ -12,6 +12,7 @@ import { DiaryModule } from './app/diary/diary.module';
 import { MedicalDocumentModule } from './app/medical-document/medical-document.module';
 import { AnimalTransferModule } from './app/animal-transfer/animal-transfer.module';
 import { AnimalGenealogyModule } from './app/animal-genealogy/animal-genealogy.module';
+import { CalendarModule } from './app/calendar/calendar.module';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ const applicationImports = [
   AuthModule,
   AnimalModule,
   AnimalGenealogyModule,
+  CalendarModule,
   LocationModule,
   MobileModule,
   CatalogsModule,

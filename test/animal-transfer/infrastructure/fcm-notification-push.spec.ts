@@ -71,6 +71,35 @@ function fixture(clock = () => Date.parse(at)) {
 }
 
 describe('transfer push runtime and FCM HTTP v1 payload, no network', () => {
+  it('opens the calendar with an event reference and keeps appointment details out of FCM', async () => {
+    const f = fixture();
+    const provider = await f.fcm.authorize();
+    await expect(
+      provider.send({
+        ...input,
+        animalCount: 0,
+        data: {
+          notificationId: id(2),
+          recipientId: id(4),
+          calendarEventId: id(7),
+        },
+      }),
+    ).resolves.toBe('ACCEPTED');
+    const payload = JSON.parse(f.post.mock.calls[0][2]) as { message: unknown };
+    expect(payload.message).toMatchObject({
+      data: {
+        schemaVersion: '1',
+        type: 'CALENDAR_EVENT_REMINDER',
+        notificationId: id(2),
+        calendarEventId: id(7),
+      },
+      android: { notification: { channel_id: 'animal_calendar' } },
+      notification: {
+        title: 'Recordatorio de agenda',
+        body: 'Abre tu agenda para consultar el evento.',
+      },
+    });
+  });
   it('keeps push opt-in and rejects incomplete environment configuration', () => {
     expect(configuredNotificationPush({})).toBeUndefined();
     expect(

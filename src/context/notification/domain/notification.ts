@@ -1,5 +1,5 @@
 import { validate as isUuid } from 'uuid';
-import { isCivilDate } from '../../medical-document/domain/vaccination-reminder-settings';
+import { isCivilDate } from '../../shared/domain/civil-date';
 
 export const GENEALOGY_NOTICE_TYPES = [
   'ANIMAL_GENEALOGY_REQUEST_RECEIVED',
@@ -12,6 +12,7 @@ export const GENEALOGY_NOTICE_TYPES = [
 export type GenealogyNoticeType = (typeof GENEALOGY_NOTICE_TYPES)[number];
 export const VACCINATION_REMINDER_NOTICE =
   'ANIMAL_VACCINATION_REMINDER' as const;
+export const CALENDAR_REMINDER_NOTICE = 'CALENDAR_EVENT_REMINDER' as const;
 export type VaccinationReminderReference = {
   documentId: string;
   vaccinationId: string;
@@ -48,6 +49,7 @@ export const NOTIFICATION_TYPES = [
   'ANIMAL_TRANSFER_EXPIRED',
   ...GENEALOGY_NOTICE_TYPES,
   VACCINATION_REMINDER_NOTICE,
+  CALENDAR_REMINDER_NOTICE,
 ] as const;
 export const genealogyNoticeType = (
   type: string,
@@ -61,6 +63,7 @@ export type NotificationRecord = {
   genealogyRequestId?: string;
   animalId?: string;
   vaccinationReminder?: VaccinationReminderReference;
+  calendarEventId?: string;
   type: (typeof NOTIFICATION_TYPES)[number];
   itemIds: string[];
   title: string;

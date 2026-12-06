@@ -40,6 +40,7 @@ describe('Notification Mongo query contracts, no Mongo connection', () => {
     ).toEqual([
       '_id',
       'animalId',
+      'calendarEventId',
       'createdAt',
       'genealogyRequestId',
       'itemIds',

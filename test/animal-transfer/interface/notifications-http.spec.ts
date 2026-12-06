@@ -59,6 +59,35 @@ describe('Notification inbox HTTP with real service/adapter and simulated storag
   afterEach(async () => {
     await app.close();
   });
+  it('returns a calendar reminder without exposing the event to another recipient', async () => {
+    const id = f.id(221);
+    const calendarEventId = f.id(222);
+    f.rows.push({
+      _id: id,
+      userId: otpActor,
+      type: 'CALENDAR_EVENT_REMINDER',
+      calendarEventId,
+      itemIds: [],
+      title: 'Recordatorio de agenda',
+      text: 'Consulta',
+      createdAt: '2026-10-30T14:00:00.000Z',
+    });
+    const client = request(app.getHttpServer());
+    const detail = await client
+      .get('/notifications/' + id)
+      .set('Authorization', 'Bearer actor')
+      .expect(200);
+    expect(detail.body).toMatchObject({
+      id,
+      calendarEventId,
+      type: 'CALENDAR_EVENT_REMINDER',
+      itemIds: [],
+    });
+    await client
+      .get('/notifications/' + id)
+      .set('Authorization', 'Bearer other')
+      .expect(404);
+  });
   it('returns the vaccination card route in the inbox and scopes the detail to its recipient', async () => {
     const id = f.id(210);
     const animalId = f.id(211);

@@ -14,13 +14,58 @@ import {
   GENEALOGY_PUSH_PROTOCOL,
   GENEALOGY_RECEIVED_NOTICE,
   VACCINATION_PUSH_PROTOCOL,
+  CALENDAR_PUSH_PROTOCOL,
 } from '../../../src/context/notification/domain/notification-push';
-import { VACCINATION_REMINDER_NOTICE } from '../../../src/context/notification/domain/notification';
+import {
+  CALENDAR_REMINDER_NOTICE,
+  VACCINATION_REMINDER_NOTICE,
+} from '../../../src/context/notification/domain/notification';
+import type { MongoCalendarEvents } from '../../../src/context/calendar/infrastructure/mongo-calendar-events';
 import type { MongoVaccinationReminders } from '../../../src/context/medical-document/infrastructure/persistence/mongo/mongo-vaccination-reminders';
 import type { MongoGenealogyRequests } from '../../../src/context/animal-genealogy/infrastructure/mongo-genealogy-requests';
 
 describe('push Mongo adapter contract (no database connection)', () => {
   const activation = '2026-10-29T12:00:00.000Z';
+
+  it.each([true, false])(
+    'revalidates the calendar event before granting push (%s)',
+    async (live) => {
+      const fencePush = jest.fn().mockResolvedValue(live);
+      const f = pushFixture(activation, undefined, undefined, undefined, {
+        fencePush,
+      } as unknown as MongoCalendarEvents);
+      const outbox = f.tables.notification_outbox.get(id(1))!;
+      delete outbox.transferId;
+      outbox.pushProtocol = CALENDAR_PUSH_PROTOCOL;
+      const notice = f.tables.notifications.get(id(2))!;
+      delete notice.transferId;
+      Object.assign(notice, {
+        calendarEventId: id(7),
+        itemIds: [],
+        type: CALENDAR_REMINDER_NOTICE,
+      });
+      await expect(f.processor.work()).resolves.toEqual([
+        live ? 'ACCEPTED' : 'NOT_GRANTED',
+      ]);
+      expect(fencePush).toHaveBeenCalledWith(
+        notice,
+        activation,
+        f.session,
+        f.connection,
+      );
+      expect(f.send).toHaveBeenCalledTimes(live ? 1 : 0);
+      if (live)
+        expect(f.send).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: {
+              notificationId: id(2),
+              recipientId: otpActor,
+              calendarEventId: id(7),
+            },
+          }),
+        );
+    },
+  );
 
   it.each([true, false])(
     'sends a vaccination push only if the current reminder is eligible (%s)',

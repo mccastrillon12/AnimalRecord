@@ -31,6 +31,7 @@ export function pushFixture(
   genealogyFrom?: string,
   genealogy?: PushModels[9],
   vaccination?: PushModels[10],
+  calendar?: PushModels[11],
 ) {
   const tables = Object.fromEntries(
     pushNames.map((n) => [n, new Map<string, Row>()]),
@@ -267,6 +268,7 @@ export function pushFixture(
     genealogyFrom,
     genealogy,
     vaccination,
+    calendar,
   );
   const send = jest
     .fn<Promise<PushOutcome>, [unknown]>()

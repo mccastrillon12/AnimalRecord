@@ -10,6 +10,7 @@ import {
   NOTIFICATION_TYPES,
   genealogyNoticeType,
   validVaccinationReminder,
+  CALENDAR_REMINDER_NOTICE,
   VACCINATION_REMINDER_NOTICE,
   NotificationAfter,
   NotificationRecord,
@@ -76,25 +77,34 @@ function response(
     throw corrupt();
   const genealogy = genealogyNoticeType(row.type);
   const vaccination = row.type === VACCINATION_REMINDER_NOTICE;
+  const calendar = row.type === CALENDAR_REMINDER_NOTICE;
   if (
     vaccination !== validVaccinationReminder(row.vaccinationReminder) ||
     (!vaccination && row.vaccinationReminder !== undefined) ||
+    (calendar
+      ? !isUuid(row.calendarEventId ?? '')
+      : row.calendarEventId !== undefined) ||
     genealogy !== isUuid(row.genealogyRequestId ?? '') ||
     (!genealogy && row.genealogyRequestId !== undefined) ||
     (genealogy || vaccination
       ? !isUuid(row.animalId ?? '') ||
         row.transferId !== undefined ||
         row.itemIds.length !== 0
-      : !isUuid(row.transferId ?? '') || row.animalId !== undefined)
+      : calendar
+        ? row.transferId !== undefined ||
+          row.animalId !== undefined ||
+          row.itemIds.length !== 0
+        : !isUuid(row.transferId ?? '') || row.animalId !== undefined)
   )
     throw corrupt();
   return {
     id: row._id,
     ...(genealogy && { genealogyRequestId: row.genealogyRequestId }),
     ...(vaccination && { vaccinationReminder: row.vaccinationReminder }),
+    ...(calendar && { calendarEventId: row.calendarEventId }),
     ...(genealogy || vaccination
       ? { animalId: row.animalId }
-      : { transferId: row.transferId }),
+      : !calendar && { transferId: row.transferId }),
     type: row.type,
     itemIds: [...row.itemIds],
     title: row.title,

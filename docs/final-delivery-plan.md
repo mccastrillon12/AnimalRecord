@@ -5,8 +5,25 @@ Una tarea propuesta no representa funcionalidad implementada.
 
 ## Punto de reanudación actual
 
-Actualizado 2026-12-05. Consultar el detalle técnico enlazado para decisiones o
+Actualizado 2026-12-06. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
+
+- **Agenda personal, 2026-12-06.** Rama local `feature/calendar` desde
+  `55ffd1c` de `origin/main`. Implementado el CRUD de eventos manuales, la
+  lectura por rango con fechas civiles, las notas y la asociación de cero o
+  varios animales propios. En un traspaso, el evento permanece con su creador
+  y la asociación del período anterior deja de aparecer. Se reutilizan el
+  ejecutor, la campanita y el transporte de vacunación con antelaciones de
+  7, 1 y 0 días. Agenda usa un tipo de aviso y una referencia al evento
+  propios. `calendar_events` y sus índices se preparan al arrancar. Compartir
+  y los eventos automáticos de próximas dosis quedan fuera de esta entrega.
+  Pasaron compilación y lint. Se validaron 4.180 pruebas de Agenda,
+  transferencias, genealogía y documentos médicos en 175 suites locales,
+  con una repetición enfocada tras actualizar la aserción de la proyección
+  de campanita. Los flujos nuevos usaron dobles de Mongo y FCM.
+  **Siguiente.** Validar con Flutter en el ambiente de integración, incluida
+  la entrega de push en dispositivos. Cambios preparados para integración.
+  [Instrucciones para la IA de frontend](./calendar-integration.md).
 
 - **Vistas de genealogía y aprobación de crías, 2026-12-05.** Rama
   `feature/genealogy-previews` desde `690a157` de `origin/main`. La búsqueda
