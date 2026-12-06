@@ -10,7 +10,7 @@ Implementa el círculo azul y el «+» central sobre la misma rama persistida. R
 4. Recupera los pendientes con `GET /animal-genealogy/requests?familyBranchId={id}&status=PENDING&direction=OUTGOING` y con `direction=INCOMING`. Pagina cada consulta mientras haya `nextCursor`, incluso si una página viene vacía. Une los resultados por `request.id`. Muestra las propuestas `familyChild` como pendientes, separadas de `children`, y la reserva `familyPartner` en el lugar de pareja.
 5. Si la pantalla combina ramas con vínculos sueltos, reutiliza el nodo del animal por su UUID (`relativeAnimalId` en el listado de vínculos) y el del registro manual por su `id`. Conserva las relaciones y la agrupación por rama. Una vista histórica usa `GET /animal-ownership-history/{periodId}/genealogy/family-branches` y queda en modo lectura.
 
-El miembro de una rama trae `{ id, type, name, code?, birthDate?, treeAnimalId?, parentIds? }`. Cuando un registro manual trae `treeAnimalId`, usa ese animal para operar sobre el registro o su foto. Ver una rama desde la ficha de una cría o un antiguo progenitor no habilita su edición. Para completar el lugar o asociar una filiación previa se actúa desde la raíz propia. La pareja registrada vigente puede proponer nuevas crías desde su propio animal con el mismo `familyBranchId`.
+El miembro de una rama trae `{ id, type, name, code?, birthDate?, treeAnimalId?, parentIds? }`. Para editar un registro manual desde su árbol propio, usa `treeAnimalId` cuando esté disponible. Ver una rama desde la ficha de una cría o un antiguo progenitor no habilita su edición. Para completar el lugar o asociar una filiación previa se actúa desde la raíz propia. La pareja registrada vigente puede proponer nuevas crías desde su propio animal con el mismo `familyBranchId`.
 
 ## Elegir la ruta al guardar
 
@@ -57,6 +57,33 @@ El alta directa devuelve una **rama** y su ID está en `response.id`. El POST de
 | Registrada de otra cuenta | Solicitud al tutor de la pareja | Una solicitud para los tutores externos correspondientes |
 
 Aplica la matriz desde el animal propio que inicia el alta. Si se inicia desde la pareja registrada en lugar de la raíz, la otra ficha de la pareja es `root`. Envía una sola solicitud por cría. Si los dos animales externos tienen el mismo tutor, el backend requiere una sola aprobación. Mientras está pendiente, la propuesta mantiene las filiaciones que fueron presentadas. Si se abrió con el lugar vacío y después se completa la pareja, aceptar esa propuesta agrega la filiación aprobada con la raíz.
+
+## Fecha y ficha de parientes manuales
+
+Envía `birthDate` en `details` para las altas en una rama. En
+`POST /manual-relatives` va directamente en el cuerpo. Usa `YYYY-MM-DD`.
+Muestra `birthDate` debajo del nombre si llega en el nodo manual de
+`family-branches` o en la lectura conectada. Los registros existentes
+obtienen el dato del árbol de origen.
+
+| Desde dónde se abre la ficha | Ruta relativa a `/animals/{animalId}/genealogy` |
+| --- | --- |
+| Pariente del árbol propio | `GET /manual-relatives/{manualId}` |
+| Miembro de una rama vista desde un animal propio | `GET /manual-relatives/{manualId}?familyBranchId={id}` |
+| Miembro de una rama abierta por un camino confirmado | `GET /connected/{relativeAnimalId}/manual-relatives/{manualId}?familyBranchId={id}`. Conserva el mismo `via` de la rama, si se usó. |
+
+Usa el `id` manual del nodo y el `id` de la rama para el parámetro
+`familyBranchId`. Conserva el animal propio en `animalId` al consultar una
+rama compartida. La ficha devuelve `name`, `birthDate`, `sex`, `isAlive`,
+`deathDate` cuando fue registrada, y `photoUrl` y `photoExpiresIn` si
+hay foto. Renueva el enlace consultando la ficha otra vez cuando venza.
+Oculta **Guardar cambios** y **Editar foto** si `readOnly` es `true`.
+Para operar desde un árbol propio usa `treeAnimalId` de la ficha.
+Trata las fechas como días civiles sin conversión horaria.
+
+Para comprobarlo, crea una cría con fecha, sexo y foto desde la cuenta A.
+Después de confirmar la rama compartida, ábrela con la cuenta B y comprueba
+que el árbol y la ficha de solo lectura muestran la misma fecha y la foto.
 
 ## Bandeja y decisiones
 

@@ -150,6 +150,24 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     return row ? view(row) : null;
   }
 
+  async findReadable(animalId: string, branchId: string) {
+    const row = await this.rows().findOne({ _id: branchId }, majority);
+    if (!row) return null;
+    const branch = view(row);
+    if (branch.root.id === animalId) return branch;
+    if (row.partner?.id === animalId && row.partner.type === 'MANUAL')
+      return null;
+    if (branch.partner?.id === animalId && branch.partner.type === 'REGISTERED')
+      return branch;
+    return branch.children.some(
+      (child) =>
+        (child.type === 'REGISTERED' && child.id === animalId) ||
+        child.parentIds?.includes(animalId),
+    )
+      ? branch
+      : null;
+  }
+
   async removeManualRelative(animalId: string, relativeId: string) {
     try {
       await this.connection.transaction(async (session) => {
@@ -326,7 +344,7 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
   ): Promise<FamilyBranch[]> {
     const rows = await this.listRows(animalId, count, after);
     const at = new Date().toISOString();
-    return this.withRegisteredDetails(
+    return this.withMemberDetails(
       rows.map((row) => {
         const branch = view(row);
         if (branch.pendingPartner && branch.pendingPartner.expiresAt <= at)
@@ -336,11 +354,12 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     );
   }
 
-  private async withRegisteredDetails(
+  private async withMemberDetails(
     items: FamilyBranch[],
     session?: ClientSession,
   ) {
     const ids = new Set<string>();
+    const manualIds = new Set<string>();
     for (const { root, partner, children, pendingPartner } of items) {
       for (const member of [
         root,
@@ -349,26 +368,46 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
         pendingPartner?.candidate,
       ]) {
         if (member?.type === 'REGISTERED') ids.add(member.id);
+        if (member?.type === 'MANUAL') manualIds.add(member.id);
       }
     }
     if (!ids.size) return items;
-    const animals = await this.db()
-      .collection<
-        { id: string; birthDate?: string } & Parameters<
-          typeof animalLifeStatus
-        >[0]
-      >('animals')
-      .find(
-        { id: { $in: [...ids] } },
-        {
-          ...(session ? { ...readOptions, session } : majority),
-          projection: { _id: 0, id: 1, birthDate: 1, ...animalLifeProjection },
-        },
-      )
-      .toArray();
+    const [animals, relatives] = await Promise.all([
+      this.db()
+        .collection<
+          { id: string; birthDate?: string } & Parameters<
+            typeof animalLifeStatus
+          >[0]
+        >('animals')
+        .find(
+          { id: { $in: [...ids] } },
+          {
+            ...(session ? { ...readOptions, session } : majority),
+            projection: {
+              _id: 0,
+              id: 1,
+              birthDate: 1,
+              ...animalLifeProjection,
+            },
+          },
+        )
+        .toArray(),
+      manualIds.size ? this.manual.findBirthDates([...manualIds], session) : [],
+    ]);
     const byId = new Map(animals.map((animal) => [animal.id, animal]));
-    function withDetails(member: FamilyMember): FamilyMember {
-      if (member.type !== 'REGISTERED') return member;
+    const manuals = new Map(
+      relatives.map((relative) => [relative._id, relative]),
+    );
+    function withDetails(member: FamilyMember, rootId: string): FamilyMember {
+      if (member.type === 'MANUAL') {
+        const relative = manuals.get(member.id);
+        if (relative?.animalId !== (member.treeAnimalId ?? rootId))
+          return member;
+        const result = { ...member };
+        if (relative.birthDate) result.birthDate = relative.birthDate;
+        else delete result.birthDate;
+        return result;
+      }
       const animal = byId.get(member.id);
       if (!animal) return member;
       const result = { ...member, ...animalLifeStatus(animal) };
@@ -379,13 +418,13 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     return items.map(
       ({ root, partner, children, pendingPartner, ...branch }) => ({
         ...branch,
-        root: withDetails(root),
-        partner: partner && withDetails(partner),
-        children: children.map(withDetails),
+        root: withDetails(root, root.id),
+        partner: partner && withDetails(partner, root.id),
+        children: children.map((child) => withDetails(child, root.id)),
         ...(pendingPartner && {
           pendingPartner: {
             ...pendingPartner,
-            candidate: withDetails(pendingPartner.candidate),
+            candidate: withDetails(pendingPartner.candidate, root.id),
           },
         }),
       }),
@@ -559,7 +598,7 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     for (;;) {
       const page = await this.listRows(archive.animalId, 50, after, session);
       if (!page.length) return;
-      const snapshots = await this.withRegisteredDetails(
+      const snapshots = await this.withMemberDetails(
         page.map((row) => view(row, false)),
         session,
       );

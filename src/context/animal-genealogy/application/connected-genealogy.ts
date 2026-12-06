@@ -16,6 +16,7 @@ import {
   REGISTERED_GENEALOGY,
   type RegisteredGenealogyStore,
 } from '../domain/registered-genealogy';
+import { ManualRelativeDetails } from './manual-relative-details';
 
 export const CONNECTED_GENEALOGY_SECTIONS = [
   'registered-links',
@@ -33,6 +34,7 @@ export class ConnectedGenealogy {
     @Inject(FAMILY_BRANCH_STORE) private readonly branches: FamilyBranchStore,
     @Inject(MANUAL_RELATIVE_STORE)
     private readonly manual: ManualRelativeStore,
+    private readonly details: ManualRelativeDetails,
   ) {}
 
   async list(
@@ -46,17 +48,7 @@ export class ConnectedGenealogy {
       via?: string;
     },
   ) {
-    const via = query.via?.toLowerCase().split(',') ?? [];
-    const path = [rootId.toLowerCase(), ...via, relativeId.toLowerCase()];
-    if (
-      via.length > 3 ||
-      via.some((id) => !isUuid(id)) ||
-      new Set(path).size !== path.length
-    )
-      throw new InvalidArgumentError(
-        'Use up to three distinct intermediate animal IDs in via, without repeating the root or target',
-      );
-
+    const path = this.path(rootId, relativeId, query.via);
     const targetId = path[path.length - 1];
     await this.access.findOwnedAnimal(path[0], actor);
     await this.assertConnected(path, actor);
@@ -80,6 +72,42 @@ export class ConnectedGenealogy {
         nextCursor: items[items.length - 1].id,
       }),
     };
+  }
+
+  manualDetail(
+    actor: string,
+    rootId: string,
+    targetId: string,
+    manualId: string,
+    familyBranchId: string,
+    via?: string,
+  ) {
+    const path = this.path(rootId, targetId, via);
+    return this.details.read(
+      actor,
+      path[path.length - 1],
+      manualId,
+      familyBranchId,
+      async () => {
+        await this.access.findOwnedAnimal(path[0], actor);
+        await this.assertConnected(path, actor);
+        await this.access.findOwnedAnimal(path[0], actor);
+      },
+    );
+  }
+
+  private path(rootId: string, relativeId: string, intermediate?: string) {
+    const via = intermediate?.toLowerCase().split(',') ?? [];
+    const path = [rootId.toLowerCase(), ...via, relativeId.toLowerCase()];
+    if (
+      via.length > 3 ||
+      via.some((id) => !isUuid(id)) ||
+      new Set(path).size !== path.length
+    )
+      throw new InvalidArgumentError(
+        'Use up to three distinct intermediate animal IDs in via, without repeating the root or target',
+      );
+    return path;
   }
 
   private async assertConnected(path: readonly string[], actor: string) {
@@ -128,11 +156,19 @@ export class ConnectedGenealogy {
       case 'manual-relatives': {
         const relatives = await this.manual.list(animalId, count, cursor);
         return relatives.map(
-          ({ _id, anchorId, familyPartnerId, name, relationship }) => ({
+          ({
+            _id,
+            anchorId,
+            familyPartnerId,
+            name,
+            relationship,
+            birthDate,
+          }) => ({
             id: _id,
             anchorId,
             name,
             relationship,
+            ...(birthDate && { birthDate }),
             ...(familyPartnerId && { familyPartnerId }),
           }),
         );

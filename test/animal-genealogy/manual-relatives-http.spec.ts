@@ -14,6 +14,7 @@ import { HttpExceptionFilter } from '../../src/app/shared/filters/http-exception
 import { AnimalAccessPolicy } from '../../src/context/animal/application/animal-access-policy';
 import { AnimalGenealogy } from '../../src/context/animal-genealogy/application/animal-genealogy';
 import { ManualRelativePhotos } from '../../src/context/animal-genealogy/application/manual-relative-photos';
+import { ManualRelativeDetails } from '../../src/context/animal-genealogy/application/manual-relative-details';
 import {
   MANUAL_PHOTO_STORAGE,
   MANUAL_PHOTO_MAX_BYTES,
@@ -105,6 +106,7 @@ describe('Manual genealogy HTTP and ownership', () => {
       providers: [
         AnimalGenealogy,
         ManualRelativePhotos,
+        ManualRelativeDetails,
         { provide: MANUAL_RELATIVE_STORE, useValue: store },
         {
           provide: FAMILY_BRANCH_STORE,

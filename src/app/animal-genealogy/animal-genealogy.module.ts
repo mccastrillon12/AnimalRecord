@@ -5,6 +5,7 @@ import { ConnectedGenealogy } from '../../context/animal-genealogy/application/c
 import { GenealogyRequests } from '../../context/animal-genealogy/application/genealogy-requests';
 import { ManualGenealogyHistoryReader } from '../../context/animal-genealogy/application/manual-genealogy-history';
 import { ManualRelativePhotos } from '../../context/animal-genealogy/application/manual-relative-photos';
+import { ManualRelativeDetails } from '../../context/animal-genealogy/application/manual-relative-details';
 import { RegisteredGenealogy } from '../../context/animal-genealogy/application/registered-genealogy';
 import { AnimalModule } from '../animal/animal.module';
 import { AuthModule } from '../auth/auth.module';
@@ -45,6 +46,7 @@ import { RegisteredGenealogyController } from './registered-genealogy.controller
     GenealogyRequests,
     GenealogyRequestExpirationRunner,
     ManualRelativePhotos,
+    ManualRelativeDetails,
     ManualGenealogyHistoryReader,
     RegisteredGenealogy,
   ],

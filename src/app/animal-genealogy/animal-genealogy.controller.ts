@@ -23,12 +23,15 @@ import {
 } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { AnimalGenealogy } from '../../context/animal-genealogy/application/animal-genealogy';
+import { ManualRelativeDetails } from '../../context/animal-genealogy/application/manual-relative-details';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import type { AuthenticatedRequest } from '../shared/authenticated-request';
 import {
   AnimalGenealogyPageDto,
   AnimalGenealogyResponseDto,
   CreateManualRelativeDto,
+  ManualRelativeDetailDto,
+  ManualRelativeDetailQuery,
   ManualRelativeResponseDto,
 } from './animal-genealogy.dto';
 
@@ -37,7 +40,10 @@ import {
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth('access-token')
 export class AnimalGenealogyController {
-  constructor(private readonly genealogy: AnimalGenealogy) {}
+  constructor(
+    private readonly genealogy: AnimalGenealogy,
+    private readonly details: ManualRelativeDetails,
+  ) {}
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
@@ -53,6 +59,27 @@ export class AnimalGenealogyController {
       animalId,
       query.limit,
       query.cursor,
+    );
+  }
+
+  @Get('manual-relatives/:relativeId')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary:
+      'Read a manual relative in an owned or confirmed shared family branch',
+  })
+  @ApiResponse({ status: 200, type: ManualRelativeDetailDto })
+  detail(
+    @Request() req: AuthenticatedRequest,
+    @Param('animalId', ParseUUIDPipe) animalId: string,
+    @Param('relativeId', ParseUUIDPipe) relativeId: string,
+    @Query() query: ManualRelativeDetailQuery,
+  ) {
+    return this.details.read(
+      req.user.id,
+      animalId,
+      relativeId,
+      query.familyBranchId,
     );
   }
 

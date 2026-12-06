@@ -27,6 +27,7 @@ import { MANUAL_RELATIVE_STORE } from '../../src/context/animal-genealogy/domain
 import { AnimalAccessPolicy } from '../../src/context/animal/application/animal-access-policy';
 import { AnimalWriteCoordinator } from '../../src/context/animal-transfer/application/animal-write-coordinator';
 import { ForbiddenError } from '../../src/context/shared/domain/errors/ForbiddenError';
+import { ManualRelativeDetails } from '../../src/context/animal-genealogy/application/manual-relative-details';
 import { ConflictError } from '../../src/context/shared/domain/errors/ConflictError';
 import { JwtAuthGuard } from '../../src/app/auth/jwt-auth.guard';
 import { HttpExceptionFilter } from '../../src/app/shared/filters/http-exception.filter';
@@ -342,6 +343,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       ],
       providers: [
         ConnectedGenealogy,
+        { provide: ManualRelativeDetails, useValue: {} },
         RegisteredGenealogy,
         { provide: ManualGenealogyHistoryReader, useValue: {} },
         { provide: REGISTERED_GENEALOGY, useValue: f.store },
@@ -1169,6 +1171,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
         anchorId: foreign,
         name: 'Una cría',
         relationship: 'CHILD',
+        birthDate: '2026-11-26',
       },
     ]);
   });

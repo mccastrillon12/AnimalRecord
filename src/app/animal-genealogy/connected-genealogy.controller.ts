@@ -20,7 +20,7 @@ import {
   PickType,
   getSchemaPath,
 } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import {
   CONNECTED_GENEALOGY_SECTIONS,
   ConnectedGenealogy,
@@ -35,6 +35,7 @@ import type { AuthenticatedRequest } from '../shared/authenticated-request';
 import { FamilyBranchDto } from './animal-family-branches.controller';
 import {
   AnimalGenealogyPageDto,
+  ManualRelativeDetailDto,
   ManualRelativeResponseDto,
 } from './animal-genealogy.dto';
 
@@ -54,6 +55,14 @@ class ConnectedGenealogyQuery extends AnimalGenealogyPageDto {
   @IsString()
   @MaxLength(110)
   via?: string;
+}
+
+class ConnectedManualDetailQuery extends PickType(ConnectedGenealogyQuery, [
+  'via',
+] as const) {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  familyBranchId: string;
 }
 
 class ConnectedAnimalDto implements GenealogyAnimalSummary {
@@ -82,6 +91,7 @@ class ConnectedManualRelativeDto extends PickType(ManualRelativeResponseDto, [
   'familyPartnerId',
   'name',
   'relationship',
+  'birthDate',
 ] as const) {}
 
 class ConnectedFamilyBranchDto extends OmitType(FamilyBranchDto, [
@@ -136,5 +146,28 @@ export class ConnectedGenealogyController {
     @Query() query: ConnectedGenealogyQuery,
   ) {
     return this.genealogy.list(req.user.id, animalId, relativeAnimalId, query);
+  }
+
+  @Get('manual-relatives/:manualRelativeId')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary: 'Read a manual relative in a confirmed connected family branch',
+  })
+  @ApiOkResponse({ type: ManualRelativeDetailDto })
+  manualDetail(
+    @Request() req: AuthenticatedRequest,
+    @Param('animalId', ParseUUIDPipe) animalId: string,
+    @Param('relativeAnimalId', ParseUUIDPipe) relativeAnimalId: string,
+    @Param('manualRelativeId', ParseUUIDPipe) manualRelativeId: string,
+    @Query() query: ConnectedManualDetailQuery,
+  ) {
+    return this.genealogy.manualDetail(
+      req.user.id,
+      animalId,
+      relativeAnimalId,
+      manualRelativeId,
+      query.familyBranchId,
+      query.via,
+    );
   }
 }
