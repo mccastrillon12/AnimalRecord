@@ -30,6 +30,7 @@ import { ConflictError } from '../../src/context/shared/domain/errors/ConflictEr
 import { ExternalServiceError } from '../../src/context/shared/domain/errors/ExternalServiceError';
 import { ForbiddenError } from '../../src/context/shared/domain/errors/ForbiddenError';
 import { REGISTERED_GENEALOGY } from '../../src/context/animal-genealogy/domain/registered-genealogy';
+import { FAMILY_BRANCH_STORE } from '../../src/context/animal-genealogy/domain/family-branch';
 
 const animal = '740b6db8-bcb1-4534-8fdb-89f924ed16bd';
 const otherAnimal = '5cf7bd4a-7a15-40ff-8e0e-4b5379ce0863';
@@ -105,6 +106,16 @@ describe('Manual genealogy HTTP and ownership', () => {
         AnimalGenealogy,
         ManualRelativePhotos,
         { provide: MANUAL_RELATIVE_STORE, useValue: store },
+        {
+          provide: FAMILY_BRANCH_STORE,
+          useValue: {
+            removeManualRelative: (animalId: string, relativeId: string) => {
+              if (rows.get(relativeId)?.animalId === animalId)
+                rows.delete(relativeId);
+              return Promise.resolve();
+            },
+          },
+        },
         {
           provide: REGISTERED_GENEALOGY,
           useValue: { hasConfirmedPartnerPair },
@@ -237,6 +248,72 @@ describe('Manual genealogy HTTP and ownership', () => {
     await get('owner', otherAnimal).expect(200, {
       animalId: otherAnimal,
       items: [],
+    });
+  });
+
+  it('rejects a UI branch ID and links a manual child using the saved partner ID', async () => {
+    const familyBranchId = key(99);
+    const partner = {
+      name: 'Alba',
+      sex: 'FEMALE',
+      birthDate: '2020-05-18',
+      isAlive: true,
+      relationship: 'PARTNER',
+    };
+    await post(1)
+      .send({ ...partner, familyBranchId })
+      .expect(400);
+    expect(rows.size).toBe(0);
+    const created = await post(1).send(partner).expect(201);
+    const child = {
+      name: 'Pino',
+      sex: 'MALE',
+      birthDate: '2026-10-15',
+      isAlive: true,
+      relationship: 'CHILD',
+    };
+    await post(2)
+      .send({ ...child, familyBranchId })
+      .expect(400);
+    expect(rows.size).toBe(1);
+    await post(2)
+      .send({ ...child, familyPartnerId: familyBranchId })
+      .expect(409);
+    const partnerId = (created.body as ManualRelative).id;
+    await post(2)
+      .send({ ...child, familyPartnerId: partnerId })
+      .expect(201)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          anchorId: animal,
+          familyPartnerId: partnerId,
+          relationship: 'CHILD',
+        });
+      });
+  });
+
+  it('adds a manual mother under an existing manual child', async () => {
+    const result = await post(1)
+      .send({ name: 'Pino', relationship: 'CHILD' })
+      .expect(201);
+    const childId = (result.body as ManualRelative).id;
+    await post(2)
+      .send({
+        name: 'Alba',
+        sex: 'FEMALE',
+        relationship: 'MOTHER',
+        anchorId: childId,
+      })
+      .expect(201)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          anchorId: childId,
+          relationship: 'MOTHER',
+        });
+      });
+    expect(rows.get(childId)).toMatchObject({
+      anchorId: animal,
+      relationship: 'CHILD',
     });
   });
 
@@ -373,6 +450,31 @@ describe('Manual genealogy HTTP and ownership', () => {
     await post(1).send({ name: 'Madera', relationship: 'MOTHER' }).expect(403);
     const current = await get('newOwner').expect(200);
     expect(current.body).toMatchObject({ items: [{ name: 'Madera' }] });
+  });
+
+  it('allows the current owner to remove a relative and retry while keeping other trees private', async () => {
+    const created = await post(1)
+      .send({ relationship: 'CHILD', name: 'Lilo' })
+      .expect(201);
+    const id = (created.body as ManualRelative).id;
+    const remove = (animalId: string, token: string) =>
+      request(app.getHttpServer())
+        .delete(`${url(animalId)}/manual-relatives/${id}`)
+        .set('Authorization', `Bearer ${token}`);
+
+    await remove(animal, 'newOwner').expect(403);
+    await remove(otherAnimal, 'owner').expect(204);
+    expect(rows.has(id)).toBe(true);
+    transferReserved = true;
+    await remove(animal, 'owner').expect(409);
+    transferReserved = false;
+    await remove(animal, 'owner').expect(204);
+    await remove(animal, 'owner').expect(204);
+    expect(rows.has(id)).toBe(false);
+    await request(app.getHttpServer())
+      .get(`${photoUrl(id)}/download-url`)
+      .set('Authorization', 'Bearer owner')
+      .expect(404);
   });
 
   it('writes and reads a versioned photo, preserving the source reference on replacement', async () => {

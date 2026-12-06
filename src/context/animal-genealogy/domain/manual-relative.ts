@@ -45,6 +45,7 @@ export type ManualRelativeRecord = Omit<
   animalId: string;
   fingerprint: string;
   photo?: ManualRelativePhoto;
+  removedAt?: string;
 };
 
 export const MANUAL_RELATIVE_STORE = Symbol('ManualRelativeStore');
@@ -58,6 +59,8 @@ export interface ManualRelativeStore {
   ): Promise<ManualRelativeRecord[]>;
   save(
     relative: ManualRelativeRecord,
+    manualDependencies?: readonly string[],
+    registeredPartnerId?: string,
   ): Promise<{ record: ManualRelativeRecord; created: boolean }>;
   replacePhoto(
     animalId: string,

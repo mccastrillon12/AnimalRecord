@@ -51,9 +51,9 @@ export class RegisteredGenealogy {
 
   async search(actor: string, animalId: string, prefixInput: string) {
     const prefix = prefixInput.trim().toUpperCase();
-    if (!/^AR-[A-Z][0-9]{2,20}$/.test(prefix))
+    if (!/^AR-[A-Z][0-9]{0,20}$/.test(prefix))
       throw new InvalidArgumentError(
-        'Enter an AnimalRecord code prefix with at least two digits',
+        'Enter an AnimalRecord code prefix starting with AR- and a species letter',
       );
     await this.access.findOwnedAnimal(animalId, actor);
     const matches = await this.store.findAnimalsByCodePrefix(
@@ -148,6 +148,20 @@ export class RegisteredGenealogy {
         };
       },
       { kind: 'GENEALOGY_REGISTERED_LINK' },
+    );
+  }
+
+  remove(
+    actor: string,
+    animalId: string,
+    relativeId: string,
+    relationship: RegisteredRelationship,
+  ) {
+    return this.writes.run(
+      [animalId],
+      actor,
+      () => this.store.removeLink(animalId, relativeId, relationship),
+      { kind: 'GENEALOGY_REGISTERED_UNLINK' },
     );
   }
 

@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
+import { AnimalFamilyBranches } from '../../context/animal-genealogy/application/animal-family-branches';
 import { AnimalGenealogy } from '../../context/animal-genealogy/application/animal-genealogy';
+import { ConnectedGenealogy } from '../../context/animal-genealogy/application/connected-genealogy';
 import { GenealogyRequests } from '../../context/animal-genealogy/application/genealogy-requests';
 import { ManualGenealogyHistoryReader } from '../../context/animal-genealogy/application/manual-genealogy-history';
 import { ManualRelativePhotos } from '../../context/animal-genealogy/application/manual-relative-photos';
@@ -8,6 +10,13 @@ import { AnimalModule } from '../animal/animal.module';
 import { AuthModule } from '../auth/auth.module';
 import { UserModule } from '../user/user.module';
 import { AnimalGenealogyController } from './animal-genealogy.controller';
+import {
+  AnimalFamilyBranchesController,
+  AnimalFamilyBranchHistoryController,
+  FamilyChildRequestsController,
+  FamilyPartnerRequestsController,
+} from './animal-family-branches.controller';
+import { ConnectedGenealogyController } from './connected-genealogy.controller';
 import { GenealogyRequestsController } from './genealogy-requests.controller';
 import { GenealogyRequestExpirationRunner } from './genealogy-request-expiration.runner';
 import { ManualGenealogyHistoryController } from './manual-genealogy-history.controller';
@@ -19,6 +28,11 @@ import { RegisteredGenealogyController } from './registered-genealogy.controller
   imports: [AnimalModule, AuthModule, UserModule, ManualGenealogyStorageModule],
   controllers: [
     AnimalGenealogyController,
+    AnimalFamilyBranchesController,
+    AnimalFamilyBranchHistoryController,
+    ConnectedGenealogyController,
+    FamilyChildRequestsController,
+    FamilyPartnerRequestsController,
     GenealogyRequestsController,
     ManualRelativePhotoController,
     ManualGenealogyHistoryController,
@@ -26,6 +40,8 @@ import { RegisteredGenealogyController } from './registered-genealogy.controller
   ],
   providers: [
     AnimalGenealogy,
+    AnimalFamilyBranches,
+    ConnectedGenealogy,
     GenealogyRequests,
     GenealogyRequestExpirationRunner,
     ManualRelativePhotos,

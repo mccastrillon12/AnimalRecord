@@ -5,11 +5,15 @@ import { InvalidArgumentError } from '../../shared/domain/errors/InvalidArgument
 import {
   GENEALOGY_REQUESTS,
   genealogyOutcome,
+  replacementChildRequestId,
   type GenealogyAction,
   type GenealogyDirection,
   type GenealogyParticipant,
   type GenealogyRequest,
   type GenealogyRequestInput,
+  type FamilyChildRequestInput,
+  type FamilyPartnerRequestInput,
+  type GenealogyRequestCommand,
   type GenealogyRequestStore,
 } from '../domain/genealogy-request';
 
@@ -68,7 +72,30 @@ function view(actorId: string, row: GenealogyRequest) {
     expiresAt: row.expiresAt,
     ...(row.resolvedAt && { resolvedAt: row.resolvedAt }),
     ...(row.closureReason && { closureReason: row.closureReason }),
-    ...(row.status === 'ACCEPTED' && { linkId: row.link._id }),
+    ...(row.status === 'ACCEPTED' && row.link && { linkId: row.link._id }),
+    ...(row.familyChild && {
+      familyChild: {
+        familyBranchId: row.familyChild.branchId,
+        child: row.familyChild.member,
+        ...(row.familyChild.partnerRequestId && {
+          partnerRequestId: row.familyChild.partnerRequestId,
+        }),
+      },
+    }),
+    ...(row.familyPartner && {
+      familyPartner: {
+        familyBranchId: row.familyPartner.branchId,
+        children: row.familyPartner.children,
+        ...(row.familyPartner.inviteChildrenSeparately && {
+          inviteChildrenSeparately: true,
+          ...(row.status === 'ACCEPTED' && {
+            childRequestIds: row.familyPartner.children.map(({ id }) =>
+              replacementChildRequestId(row._id, id),
+            ),
+          }),
+        }),
+      },
+    }),
   };
 }
 
@@ -79,10 +106,42 @@ export class GenealogyRequests {
   ) {}
 
   async create(actorId: string, key: string, input: GenealogyRequestInput) {
-    if (!isUuid(key))
-      throw new InvalidArgumentError('Idempotency-Key must be a UUID');
     if (input.animalId === input.relativeAnimalId)
       throw new InvalidArgumentError('An animal cannot be its own relative');
+    return this.send(actorId, key, input);
+  }
+
+  createFamilyChild(
+    actorId: string,
+    key: string,
+    input: FamilyChildRequestInput,
+  ) {
+    if (Boolean(input.familyBranchId) === Boolean(input.partnerAnimalId))
+      throw new InvalidArgumentError(
+        'Provide either familyBranchId or partnerAnimalId',
+      );
+    if (input.partnerAnimalId === input.animalId)
+      throw new InvalidArgumentError('An animal cannot be its own partner');
+    return this.send(actorId, key, input);
+  }
+
+  createFamilyPartner(
+    actorId: string,
+    key: string,
+    input: FamilyPartnerRequestInput,
+  ) {
+    if (input.animalId === input.candidateAnimalId)
+      throw new InvalidArgumentError('An animal cannot be its own partner');
+    return this.send(actorId, key, input);
+  }
+
+  private async send(
+    actorId: string,
+    key: string,
+    input: GenealogyRequestCommand,
+  ) {
+    if (!isUuid(key))
+      throw new InvalidArgumentError('Idempotency-Key must be a UUID');
     const requestId = uuidFromKey(
       `https://animalrecord.app/genealogy/requests/${actorId}/${key.toLowerCase()}`,
       uuidFromKey.URL,

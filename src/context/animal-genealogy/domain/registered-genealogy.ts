@@ -17,6 +17,11 @@ export type GenealogyAnimal = {
   profilePictureUrl?: string;
 };
 
+export type GenealogyAnimalSummary = Pick<
+  GenealogyAnimal,
+  'id' | 'name' | 'code'
+>;
+
 export type RegisteredGenealogyLink = {
   _id: string;
   leftId: string;
@@ -31,11 +36,19 @@ export type RegisteredGenealogyLinkView = {
   relativeAnimalId: string;
   relationship: RegisteredRelationship;
   createdAt: string;
-  animal?: Pick<GenealogyAnimal, 'id' | 'name' | 'code'>;
+  animal?: GenealogyAnimalSummary;
 };
 
 export interface RegisteredGenealogyStore {
   findAnimalByCode(code: string): Promise<GenealogyAnimal | null>;
+  findConnectedAnimalSummaries(
+    ids: readonly string[],
+    actor: string,
+  ): Promise<GenealogyAnimalSummary[]>;
+  hasConfirmedConnection(
+    animalId: string,
+    relativeId: string,
+  ): Promise<boolean>;
   hasConfirmedPartnerPair(
     animalId: string,
     partnerId: string,
@@ -52,6 +65,11 @@ export interface RegisteredGenealogyStore {
       secondParentLink: RegisteredGenealogyLink;
     },
   ): Promise<{ link: RegisteredGenealogyLink; created: boolean }>;
+  removeLink(
+    animalId: string,
+    relativeId: string,
+    relationship: RegisteredRelationship,
+  ): Promise<void>;
   listLinks(
     animalId: string,
     limit: number,
@@ -81,39 +99,56 @@ export function registeredLink(
   relationship: RegisteredRelationship,
   createdAt: string,
 ): RegisteredGenealogyLink {
-  if (animal.id === relative.id)
-    throw new InvalidArgumentError('An animal cannot be its own relative');
+  const { leftId, rightId, kind } = registeredLinkIdentity(
+    animal.id,
+    relative.id,
+    relationship,
+  );
 
-  if (relationship === 'PARTNER' || relationship === 'SIBLING') {
-    const [leftId, rightId] = [animal.id, relative.id].sort();
+  if (kind !== 'PARENT') {
     return {
-      _id: registeredLinkId(leftId, rightId, relationship),
+      _id: registeredLinkId(leftId, rightId, kind),
       leftId,
       rightId,
-      kind: relationship,
+      kind,
       createdAt,
     };
   }
 
   const parent = relationship === 'CHILD' ? animal : relative;
-  const child = relationship === 'CHILD' ? relative : animal;
   const knownRole = parentSex(parent.sex);
   const parentRole =
-    relationship === 'CHILD' || relationship === 'PARENT'
-      ? knownRole
-      : relationship;
+    relationship === 'FATHER' || relationship === 'MOTHER'
+      ? relationship
+      : knownRole;
   if (knownRole && knownRole !== parentRole)
     throw new InvalidArgumentError(
       'The parental relationship conflicts with the registered sex',
     );
   return {
-    _id: registeredLinkId(parent.id, child.id, 'PARENT'),
-    leftId: parent.id,
-    rightId: child.id,
-    kind: 'PARENT',
+    _id: registeredLinkId(leftId, rightId, kind),
+    leftId,
+    rightId,
+    kind,
     ...(parentRole && { parentRole }),
     createdAt,
   };
+}
+
+export function registeredLinkIdentity(
+  animalId: string,
+  relativeId: string,
+  relationship: RegisteredRelationship,
+): Pick<RegisteredGenealogyLink, 'leftId' | 'rightId' | 'kind'> {
+  if (animalId === relativeId)
+    throw new InvalidArgumentError('An animal cannot be its own relative');
+  if (relationship === 'PARTNER' || relationship === 'SIBLING') {
+    const [leftId, rightId] = [animalId, relativeId].sort();
+    return { leftId, rightId, kind: relationship };
+  }
+  return relationship === 'CHILD'
+    ? { leftId: animalId, rightId: relativeId, kind: 'PARENT' }
+    : { leftId: relativeId, rightId: animalId, kind: 'PARENT' };
 }
 
 export function registeredLinkId(
@@ -130,7 +165,7 @@ export function registeredLinkId(
 export function registeredLinkView(
   animalId: string,
   link: RegisteredGenealogyLink,
-  relative?: Pick<GenealogyAnimal, 'id' | 'name' | 'code'>,
+  relative?: GenealogyAnimalSummary,
 ): RegisteredGenealogyLinkView {
   const fromLeft = link.leftId === animalId;
   return {

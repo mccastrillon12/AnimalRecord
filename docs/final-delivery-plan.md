@@ -5,8 +5,128 @@ Una tarea propuesta no representa funcionalidad implementada.
 
 ## Punto de reanudación actual
 
-Actualizado 2026-11-29. Consultar el detalle técnico enlazado para decisiones o
+Actualizado 2026-12-05. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
+
+- **Sustitución con invitaciones por cría, 2026-12-05.** Base verificada
+  `60b03c9` en `feature/animal-genealogy`. Tras retirar una pareja manual,
+  la solicitud al tutor del animal registrado admite
+  `inviteChildrenSeparately: true`. Aceptar la pareja conserva la rama y
+  crea las solicitudes por cría con avisos y outbox en la misma
+  transacción. Cada aprobación agrega solo su vínculo, conserva los
+  documentos y las fotos manuales y respeta las versiones de propiedad.
+  Pasaron 189 pruebas locales con dobles, compilación y lint.
+  **Siguiente.** Validar el flujo con Flutter en el ambiente desplegado,
+  incluidos la campanita, el push y el histórico de transferencia.
+  Pendiente definir el consentimiento de un tercer tutor.
+  [Contrato HTTP](./animal-genealogy-strategy.md#sustituir-una-pareja-manual-por-un-animal-registrado).
+
+- **Desvinculación de animales registrados, 2026-12-05.** Base verificada
+  `16f2b92` en `feature/animal-genealogy`. El tutor de cualquiera de los
+  dos animales puede retirar su relación vigente. Se conservan los otros
+  vínculos parentales y el histórico. Las ramas con crías muestran
+  `partnershipEnded` al terminar la pareja y `parentIds` cuando se retira
+  un progenitor de una cría. El backend comprueba las reservas de ambos
+  animales y vuelve a comprobar la pareja antes de aprobar crías.
+  Pasaron 185 pruebas de regresión, 19 enfocadas tras añadir la reserva del
+  segundo animal, compilación y lint. Integración con Flutter y Lightsail
+  pendiente. **Siguiente.** Reenvío de las invitaciones correspondientes
+  al sustituir un pariente manual por un animal registrado.
+  [Contrato HTTP](./animal-genealogy-strategy.md#desvincular-animales-registrados).
+
+- **Retiro de parientes manuales, 2026-12-05.** Base verificada `24ba143`
+  en `feature/animal-genealogy`. El tutor del árbol puede retirar un nodo
+  manual con un DELETE idempotente. Si retira la pareja manual de una
+  rama, se conserva el mismo lugar, el resto de la familia y la opción
+  de completarlo con un animal registrado. Se preservan los cortes
+  históricos y se rechazan los retiros que dejarían vínculos huérfanos.
+  Pasaron 180 pruebas locales de genealogía, traspaso de fotos, coordinación
+  y push, además de compilación y lint. Integración con Flutter y validación
+  en el entorno desplegado pendientes. **Siguiente.** Retiro de vínculos
+  entre registrados y reenvío de las invitaciones de sustitución.
+  [Contrato HTTP](./animal-genealogy-strategy.md#retirar-un-pariente-manual).
+
+- **Lectura ampliada de genealogía, 2026-12-05.** Base verificada
+  `0285b83` en `feature/animal-genealogy`. Desde un animal propio se pueden
+  explorar vínculos registrados, ramas y parientes manuales en páginas de
+  solo lectura. Cada salto exige un vínculo confirmado. Los períodos
+  cerrados impiden ampliar el árbol activo de un animal que el usuario
+  transfirió y que pertenece a otro tutor. Los cortes históricos se
+  consultan por las rutas existentes. Pasaron 124 pruebas de genealogía,
+  histórico, transferencia de fotos y push con dobles locales, además de
+  compilación y lint de los archivos modificados. Integración con Flutter
+  y entorno desplegado pendiente. **Siguiente.** Retirar parientes y
+  vínculos, preservando las ramas ajenas a la operación, y resolver el
+  tratamiento de crías dependientes antes de sustituir un nodo manual.
+  [Contrato HTTP](./animal-genealogy-strategy.md#explorar-ramas-conectadas).
+
+- **Aprobación del segundo progenitor en una rama abierta, 2026-12-05.**
+  Base `2113ee5` en `feature/animal-genealogy`. Se reserva únicamente la
+  rama elegida y se avisa al tutor del candidato. La aceptación confirma el
+  lugar y los vínculos con sus crías en una transacción. Rechazo,
+  cancelación, vencimiento y traspaso liberan el lugar. El corte histórico
+  conserva solo la rama y los vínculos confirmados. Validación de las rutas,
+  aviso, reintento, histórico y regresiones de push y transferencia. Pasaron
+  20 pruebas enfocadas, compilación y lint. **Siguiente.** Ampliar la lectura
+  de relaciones conectadas con autorización y definir el retiro y
+  sustitución de nodos. Vacunación queda después de genealogía.
+  [Contrato HTTP](./animal-genealogy-strategy.md#completar-el-segundo-progenitor-entre-tutores).
+
+- **Aprobación de crías en parejas de distintos tutores, 2026-12-05.**
+  Base verificada `5b65800` en `feature/animal-genealogy` con ramas
+  persistentes locales. El tutor propone una cría manual o una registrada
+  propia desde una pareja confirmada. La API avisa al otro tutor y deja la
+  cría en la solicitud hasta la aceptación. Al aceptar, guarda la cría y
+  sus vínculos en la rama de forma atómica. Reintentos conservan ID y avisos;
+  rechazo, cancelación, vencimiento o cambio de dueño preservan la rama.
+  Pasaron 182 pruebas locales de genealogía, push y transferencias,
+  compilación y lint. **Siguiente.** Integrar la aprobación del segundo
+  progenitor cuando el espacio de la rama esté vacío, revisar lectura
+  extendida y reglas de retiro. Vacunación queda después de genealogía.
+  [Contrato HTTP](./animal-genealogy-strategy.md#aprobar-una-cría-en-una-pareja-de-distintos-tutores).
+
+- **Ramas familiares persistentes, 2026-11-29.** Base `5b65800` en
+  `feature/animal-genealogy`. El backend crea un ID por círculo azul,
+  agrega crías manuales o registradas a la rama elegida y permite completar
+  el progenitor con formulario o con un animal del mismo tutor. Las altas,
+  vínculos e idempotencia comparten una transacción. La API conserva el árbol
+  activo e histórico y Mongo prepara ambas colecciones al arrancar.
+  Verificamos dos ramas, un reintento, un conflicto, el histórico y los
+  flujos previos de transferencia en 153 pruebas con Mongo y S3 simulados.
+  Compilación y lint correctos. **Siguiente.** Reservar la rama en la solicitud
+  entre tutores y vincular la aceptación, el rechazo y la cancelación al
+  mismo lugar. [Contrato HTTP](./animal-genealogy-strategy.md#ramas-con-segundo-progenitor-por-completar).
+
+- **Rama abierta reportada por Flutter y búsqueda temprana, 2026-11-29.**
+  Base `5b65800` en `feature/animal-genealogy`. La búsqueda por `q` acepta
+  `AR-F` y `AR-F0`, con autorización, vista previa y máximo de 10 resultados.
+  La búsqueda exacta sigue por `code`. Pasaron 12 pruebas HTTP con Mongo y
+  S3 simulados, compilación y lint. La revisión del informe identifica que
+  la identidad de una rama con un progenitor pendiente aún no se guarda.
+  El [flujo de ramas](./animal-genealogy-strategy.md#ramas-con-segundo-progenitor-por-completar)
+  cubre altas, confirmación, concurrencia e histórico. **Siguiente.** Definir
+  quién consiente en una rama entre tutores y qué ocurre con los nodos que
+  dependen de una cría al eliminarla. Después validar dos ramas abiertas del
+  mismo animal y completar solo la elegida.
+
+- **400 de pareja y cría manuales, 2026-11-29.** Base `3f33d81` en
+  `feature/animal-genealogy`. Se reprodujo el rechazo de `familyBranchId`
+  en `manual-relatives` para `PARTNER` y `CHILD`. El alta de pareja devuelve
+  su `id`, que el alta de una cría de esa pareja envía en `familyPartnerId`.
+  Para una madre manual de una cría manual existente se usa `MOTHER` con el
+  `id` de la cría en `anchorId`. Pasaron 17 pruebas de HTTP con persistencia
+  y S3 simulados, además del lint. **Siguiente.** Flutter envía solo los campos
+  del contrato y verifica las altas en la rama y su recarga.
+
+- **Agregar la madre de una cría ya vinculada, 2026-11-29.** Base `0769369`
+  en `feature/animal-genealogy`. La captura aclaró que se parte de una cría
+  existente. El DTO rechaza `familyBranchId` durante la validación, antes de
+  guardar la solicitud o los avisos. Las rutas actuales ya admiten `MOTHER`
+  desde la cría, con vínculo directo si comparten tutor y solicitud si la
+  madre tiene otro tutor. Si el emisor posee a la madre, puede iniciar la
+  solicitud inversa con `CHILD`. Pasaron 21 pruebas de HTTP con Mongo simulado
+  y lint. **Siguiente.** Flutter corrige el origen, parentesco y ruta de la
+  acción. Verificar ambos flujos y refrescar la rama al confirmar.
 
 - **Varias parejas y crías por pareja, 2026-11-29.** Base `8e27f81` en
   `feature/animal-genealogy`. Con `CHILD`, `familyPartnerId` identifica la

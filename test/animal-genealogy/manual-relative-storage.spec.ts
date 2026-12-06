@@ -1,6 +1,7 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 import type { Connection } from 'mongoose';
 import { MongoManualRelatives } from '../../src/context/animal-genealogy/infrastructure/mongo-manual-relatives';
+import { MongoRegisteredGenealogy } from '../../src/context/animal-genealogy/infrastructure/mongo-registered-genealogy';
 
 describe('Manual genealogy startup preparation', () => {
   function fixture(existing: boolean) {
@@ -42,7 +43,11 @@ describe('Manual genealogy startup preparation', () => {
       findOne,
     }));
     const db = { listCollections, createCollection, collection };
-    const adapter = new MongoManualRelatives({ db } as unknown as Connection);
+    const connection = { db } as unknown as Connection;
+    const adapter = new MongoManualRelatives(
+      connection,
+      new MongoRegisteredGenealogy(connection),
+    );
     return {
       adapter,
       name,
@@ -71,7 +76,7 @@ describe('Manual genealogy startup preparation', () => {
     );
     await f.adapter.find('animal', 'relative');
     expect(f.findOne).toHaveBeenCalledWith(
-      { animalId: 'animal', _id: 'relative' },
+      { animalId: 'animal', _id: 'relative', removedAt: { $exists: false } },
       expect.objectContaining({ readConcern: { level: 'majority' } }),
     );
   });

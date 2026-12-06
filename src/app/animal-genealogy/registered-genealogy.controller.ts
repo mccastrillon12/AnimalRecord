@@ -1,8 +1,10 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Header,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Post,
@@ -14,11 +16,13 @@ import {
 import {
   ApiBearerAuth,
   ApiExtraModels,
+  ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
   ApiProperty,
   ApiPropertyOptional,
   ApiTags,
+  PickType,
   getSchemaPath,
 } from '@nestjs/swagger';
 import {
@@ -51,8 +55,9 @@ class AnimalCodeQuery {
   code?: string;
 
   @ApiPropertyOptional({
-    example: 'AR-F01',
-    description: 'Code prefix with at least two digits. Use either q or code.',
+    example: 'AR-F',
+    description:
+      'Code prefix with a species letter and optional digits. Use either q or code.',
   })
   @IsOptional()
   @IsString()
@@ -102,6 +107,10 @@ class RegisteredLinkBody {
   @IsUUID()
   familyPartnerId?: string;
 }
+
+class RemoveRegisteredLinkQuery extends PickType(RegisteredLinkBody, [
+  'relationship',
+] as const) {}
 
 @ApiTags('animal-genealogy')
 @Controller('animals/:animalId/genealogy')
@@ -173,5 +182,24 @@ export class RegisteredGenealogyController {
     );
     response.status(result.created ? 201 : 200);
     return result.link;
+  }
+
+  @Delete('registered-links/:relativeAnimalId')
+  @HttpCode(204)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Remove a relationship involving an owned animal' })
+  @ApiNoContentResponse({ description: 'The selected relationship is absent' })
+  remove(
+    @Request() req: AuthenticatedRequest,
+    @Param('animalId', ParseUUIDPipe) animalId: string,
+    @Param('relativeAnimalId', ParseUUIDPipe) relativeAnimalId: string,
+    @Query() query: RemoveRegisteredLinkQuery,
+  ) {
+    return this.genealogy.remove(
+      req.user.id,
+      animalId,
+      relativeAnimalId,
+      query.relationship,
+    );
   }
 }

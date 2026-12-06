@@ -9,10 +9,21 @@ import type { ClientSession, Connection } from 'mongoose';
 import type { Server } from 'node:http';
 import * as request from 'supertest';
 import { RegisteredGenealogy } from '../../src/context/animal-genealogy/application/registered-genealogy';
+import { ConnectedGenealogy } from '../../src/context/animal-genealogy/application/connected-genealogy';
 import { ManualGenealogyHistoryReader } from '../../src/context/animal-genealogy/application/manual-genealogy-history';
 import { MongoRegisteredGenealogy } from '../../src/context/animal-genealogy/infrastructure/mongo-registered-genealogy';
-import { REGISTERED_GENEALOGY } from '../../src/context/animal-genealogy/domain/registered-genealogy';
+import {
+  REGISTERED_GENEALOGY,
+  registeredLink,
+  type RegisteredGenealogyLinkView,
+} from '../../src/context/animal-genealogy/domain/registered-genealogy';
+import {
+  FAMILY_BRANCH_COLLECTION,
+  FAMILY_BRANCH_STORE,
+  type FamilyBranch,
+} from '../../src/context/animal-genealogy/domain/family-branch';
 import { MANUAL_GENEALOGY_HISTORY } from '../../src/context/animal-genealogy/domain/manual-genealogy-history';
+import { MANUAL_RELATIVE_STORE } from '../../src/context/animal-genealogy/domain/manual-relative';
 import { AnimalAccessPolicy } from '../../src/context/animal/application/animal-access-policy';
 import { AnimalWriteCoordinator } from '../../src/context/animal-transfer/application/animal-write-coordinator';
 import { ForbiddenError } from '../../src/context/shared/domain/errors/ForbiddenError';
@@ -20,6 +31,7 @@ import { ConflictError } from '../../src/context/shared/domain/errors/ConflictEr
 import { JwtAuthGuard } from '../../src/app/auth/jwt-auth.guard';
 import { HttpExceptionFilter } from '../../src/app/shared/filters/http-exception.filter';
 import { RegisteredGenealogyController } from '../../src/app/animal-genealogy/registered-genealogy.controller';
+import { ConnectedGenealogyController } from '../../src/app/animal-genealogy/connected-genealogy.controller';
 import { ManualGenealogyHistoryController } from '../../src/app/animal-genealogy/manual-genealogy-history.controller';
 
 const uuid = (n: number) =>
@@ -39,30 +51,49 @@ const storedForeignPhoto = `https://bucket.example/${foreignPhotoKey}`;
 const signedPhoto = 'https://bucket.example/preview?signature=synthetic';
 
 type Row = Record<string, unknown>;
+type ConnectedPage = Awaited<ReturnType<ConnectedGenealogy['list']>>;
+
+function values(row: unknown, parts: string[]): unknown[] {
+  if (!parts.length) return [row];
+  if (!row || typeof row !== 'object') return [undefined];
+  const [key, ...rest] = parts;
+  if (Array.isArray(row) && key !== '0')
+    return (row as unknown[]).flatMap((item) => values(item, parts));
+  return values((row as Row)[key], rest);
+}
+
 function matches(row: Row, filter: Row): boolean {
   return Object.entries(filter).every(([field, value]) => {
     if (field === '$or')
       return (value as Row[]).some((clause) => matches(row, clause));
-    if (value && typeof value === 'object') {
-      const predicate = value as {
-        $in?: unknown[];
-        $gt?: string;
-        $ne?: string;
-        $gte?: string;
-        $lt?: string;
-      };
-      if (predicate.$in) return predicate.$in.includes(row[field]);
-      if (predicate.$gt)
-        return typeof row[field] === 'string' && row[field] > predicate.$gt;
-      if (predicate.$ne) return row[field] !== predicate.$ne;
-      if (predicate.$gte && predicate.$lt)
-        return (
-          typeof row[field] === 'string' &&
-          row[field] >= predicate.$gte &&
-          row[field] < predicate.$lt
-        );
-    }
-    return row[field] === value;
+    return values(row, field.split('.')).some((actual) => {
+      if (value && typeof value === 'object') {
+        const predicate = value as {
+          $in?: unknown[];
+          $gt?: string;
+          $ne?: unknown;
+          $gte?: string;
+          $lt?: string;
+          $exists?: boolean;
+          $lte?: string;
+        };
+        if (predicate.$exists !== undefined)
+          return (actual !== undefined) === predicate.$exists;
+        if (predicate.$in) return predicate.$in.includes(actual);
+        if (predicate.$gt)
+          return typeof actual === 'string' && actual > predicate.$gt;
+        if (predicate.$lte)
+          return typeof actual === 'string' && actual <= predicate.$lte;
+        if (predicate.$ne !== undefined) return actual !== predicate.$ne;
+        if (predicate.$gte && predicate.$lt)
+          return (
+            typeof actual === 'string' &&
+            actual >= predicate.$gte &&
+            actual < predicate.$lt
+          );
+      }
+      return actual === value;
+    });
   });
 }
 
@@ -97,6 +128,11 @@ function collection(rows: Row[]) {
     ),
     insertOne: (row: Row) => Promise.resolve(rows.push(row)),
     insertMany: (page: Row[]) => Promise.resolve(rows.push(...page)),
+    deleteOne: (filter: Row) => {
+      const index = rows.findIndex((row) => matches(row, filter));
+      if (index !== -1) rows.splice(index, 1);
+      return Promise.resolve({ deletedCount: Number(index !== -1) });
+    },
   };
 }
 
@@ -136,18 +172,53 @@ function fixture() {
   const reserved = new Set<string>();
   const linkRows: Row[] = [];
   const pastRows: Row[] = [];
+  const ownershipPeriods: Row[] = [];
   const links = collection(linkRows);
   const history = collection(pastRows);
   const animalRows = collection(animals);
+  const familyBranches: Array<
+    Pick<FamilyBranch, 'root' | 'partner'> &
+      Omit<Partial<FamilyBranch>, 'root' | 'partner'> & { _id?: string }
+  > = [];
+  const familyRows = collection(familyBranches);
+  const updateBranches = (
+    filter: Row,
+    update: {
+      $set?: Partial<FamilyBranch>;
+      $unset?: Record<string, string>;
+      $inc: { revision: number };
+      $addToSet?: { 'children.$.parentIds': string };
+    },
+  ) => {
+    const matching = familyBranches.filter((branch) => matches(branch, filter));
+    for (const branch of matching) {
+      Object.assign(branch, update.$set);
+      if (update.$unset?.children !== undefined) delete branch.children;
+      if (update.$unset?.partnershipEnded !== undefined)
+        delete branch.partnershipEnded;
+      if (update.$addToSet) {
+        const child = branch.children!.find(
+          ({ id }) => id === filter['children.id'],
+        )!;
+        child.parentIds!.push(update.$addToSet['children.$.parentIds']);
+      }
+      branch.revision = (branch.revision ?? 0) + update.$inc.revision;
+    }
+    return Promise.resolve({ modifiedCount: matching.length });
+  };
+  const branchList = jest.fn().mockResolvedValue([]);
+  const manualList = jest.fn().mockResolvedValue([]);
   const session = { inTransaction: () => true } as ClientSession;
   const orderWrite = jest.fn().mockResolvedValue({ modifiedCount: 1 });
   const connection = {
     transaction: async (work: (session: ClientSession) => Promise<unknown>) => {
-      const linksBefore = [...linkRows];
+      const linksBefore = structuredClone(linkRows);
+      const branchesBefore = structuredClone(familyBranches);
       try {
         return await work(session);
       } catch (error) {
         linkRows.splice(0, linkRows.length, ...linksBefore);
+        familyBranches.splice(0, familyBranches.length, ...branchesBefore);
         throw error;
       }
     },
@@ -161,6 +232,23 @@ function fixture() {
       collection: (name: string) => {
         if (name === 'animals') return animalRows;
         if (name === 'animal_genealogy_history') return history;
+        if (name === 'animal_ownership_periods')
+          return collection(ownershipPeriods);
+        if (name === 'animal_ownership_controls')
+          return {
+            updateOne: ({ animalId }: { animalId: string }) =>
+              Promise.resolve({
+                matchedCount: Number(!reserved.has(animalId)),
+              }),
+            findOne: ({ animalId }: { animalId: string }) =>
+              Promise.resolve(reserved.has(animalId) ? { animalId } : null),
+          };
+        if (name === FAMILY_BRANCH_COLLECTION)
+          return {
+            ...familyRows,
+            updateOne: updateBranches,
+            updateMany: updateBranches,
+          };
         return {
           ...links,
           listIndexes: () => ({
@@ -222,6 +310,10 @@ function fixture() {
     lookup: animalRows.findOne,
     photoStorage,
     linkRows,
+    familyBranches,
+    ownershipPeriods,
+    branchList,
+    manualList,
     owned,
   };
 }
@@ -233,13 +325,17 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
     f = fixture();
     const module = await Test.createTestingModule({
       controllers: [
+        ConnectedGenealogyController,
         RegisteredGenealogyController,
         ManualGenealogyHistoryController,
       ],
       providers: [
+        ConnectedGenealogy,
         RegisteredGenealogy,
         { provide: ManualGenealogyHistoryReader, useValue: {} },
         { provide: REGISTERED_GENEALOGY, useValue: f.store },
+        { provide: FAMILY_BRANCH_STORE, useValue: { list: f.branchList } },
+        { provide: MANUAL_RELATIVE_STORE, useValue: { list: f.manualList } },
         { provide: MANUAL_GENEALOGY_HISTORY, useValue: f.historyStore },
         { provide: 'IStorageService', useValue: f.photoStorage },
         { provide: AnimalWriteCoordinator, useValue: f.writes },
@@ -286,6 +382,18 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
     request(app.getHttpServer())
       .get(path)
       .set('Authorization', `Bearer ${actor}`);
+  const connected = (root: string, relative: string) =>
+    endpoint(root, `connected/${relative}`);
+  const unlink = (
+    animal: string,
+    relative: string,
+    relationship: string,
+    actor = 'owner',
+  ) =>
+    request(app.getHttpServer())
+      .delete(endpoint(animal) + '/' + relative)
+      .set('Authorization', `Bearer ${actor}`)
+      .query({ relationship });
   const link = (
     animal: string,
     relativeAnimalId: string,
@@ -343,7 +451,28 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
         ownerId: 'other',
       });
     await get(path, 'other').query({ q: 'AR-F00' }).expect(403);
-    await get(path).query({ q: 'AR-F0' }).expect(400);
+    await get(path).query({ q: 'AR-' }).expect(400);
+    await get(path).query({ q: 'AR-FX' }).expect(400);
+    for (const q of [' ar-f ', 'AR-F0']) {
+      await get(path)
+        .query({ q })
+        .expect(200)
+        .expect(({ body }) => {
+          const { items } = body as { items: Array<{ code: string }> };
+          expect(items.map(({ code }) => code)).toEqual([
+            'AR-F001',
+            'AR-F003',
+            'AR-F004',
+            'AR-F0100',
+            'AR-F0101',
+            'AR-F0102',
+            'AR-F0103',
+            'AR-F0104',
+            'AR-F0105',
+            'AR-F0106',
+          ]);
+        });
+    }
     await get(path).query({ q: 'AR-F00', code: 'AR-F004' }).expect(400);
     await get(path).expect(400);
     await get(path).query({ q: 'AR-E00' }).expect(200, { items: [] });
@@ -439,6 +568,28 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
     f.reserved.add(grandchild);
     await link(mother, grandchild, 'SIBLING').expect(409);
     expect(f.linkRows).toHaveLength(2);
+  });
+
+  it('links a mother to an existing child and preserves the confirmed father', async () => {
+    await link(child, grandchild, 'CHILD').expect(201);
+    await link(grandchild, mother, 'MOTHER').expect(201);
+    await link(grandchild, mother, 'MOTHER').expect(200);
+    const { items } = (await get(endpoint(grandchild)).expect(200)).body as {
+      items: Array<{ relativeAnimalId: string; relationship: string }>;
+    };
+    expect(items).toHaveLength(2);
+    expect(items).toContainEqual(
+      expect.objectContaining({
+        relativeAnimalId: child,
+        relationship: 'FATHER',
+      }),
+    );
+    expect(items).toContainEqual(
+      expect.objectContaining({
+        relativeAnimalId: mother,
+        relationship: 'MOTHER',
+      }),
+    );
   });
 
   it('adds a registered child to both parents of a confirmed pair and replays without duplicates', async () => {
@@ -546,6 +697,164 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
     expect(f.linkRows).toEqual(before);
   });
 
+  it('prevents a legacy write from attaching a parent outside a persistent branch', async () => {
+    f.familyBranches.push({
+      root: { type: 'REGISTERED', id: child, name: 'Pino' },
+      partner: null,
+      children: [{ type: 'REGISTERED', id: grandchild, name: 'Nogal' }],
+    });
+    await link(child, grandchild, 'CHILD').expect(201);
+    await link(mother, grandchild, 'CHILD').expect(409);
+    expect(f.linkRows).toHaveLength(1);
+  });
+
+  it('allows either owner to remove only the selected registered link and keeps the historical snapshot', async () => {
+    await f.store.saveLink(
+      registeredLink(
+        { id: child, sex: 'Macho' },
+        { id: foreign, sex: 'Macho' },
+        'SIBLING',
+        at,
+      ),
+    );
+    await link(child, mother, 'MOTHER').expect(201);
+    await f.store.captureForPeriod(
+      {
+        id: uuid(20),
+        animalId: child,
+        ownerId: 'owner',
+        recipientId: 'other',
+        periodId,
+        transferId: uuid(30),
+        ownershipVersion: 1,
+      },
+      f.session,
+      f.connection,
+    );
+    await unlink(foreign, child, 'SIBLING').expect(403);
+    f.reserved.add(foreign);
+    await unlink(child, foreign, 'SIBLING').expect(409);
+    await unlink(foreign, child, 'SIBLING', 'other').expect(409);
+    f.reserved.delete(foreign);
+    await unlink(foreign, child, 'SIBLING', 'other').expect(204);
+    await unlink(child, foreign, 'SIBLING').expect(204);
+    await get(connected(child, foreign)).expect(404);
+    await get(endpoint(foreign), 'other').expect(200, {
+      animalId: foreign,
+      items: [],
+    });
+    expect((await get(endpoint(child)).expect(200)).body).toMatchObject({
+      items: [{ relativeAnimalId: mother, relationship: 'MOTHER' }],
+    });
+    const snapshot = await get(
+      `/animal-ownership-history/${periodId}/genealogy/registered-links`,
+    ).expect(200);
+    const archived = snapshot.body as { items: RegisteredGenealogyLinkView[] };
+    expect(archived.items).toContainEqual(
+      expect.objectContaining({
+        relativeAnimalId: foreign,
+        relationship: 'SIBLING',
+      }),
+    );
+  });
+
+  it('ends a branch-only partnership while preserving both parents of shared children', async () => {
+    const firstParent = {
+      id: mother,
+      name: 'Madera',
+      type: 'REGISTERED',
+    } as const;
+    const secondParent = {
+      id: foreign,
+      name: 'Cedro',
+      type: 'REGISTERED',
+    } as const;
+    const member = { id: child, name: 'Pino', type: 'REGISTERED' } as const;
+    f.familyBranches.push(
+      {
+        _id: uuid(91),
+        root: firstParent,
+        partner: secondParent,
+        children: [member],
+        revision: 1,
+      },
+      { _id: uuid(92), root: firstParent, partner: secondParent, revision: 1 },
+      { _id: uuid(93), root: firstParent, partner: null, revision: 1 },
+    );
+    await link(mother, child, 'CHILD').expect(201);
+    await f.store.saveLink(
+      registeredLink(
+        { id: foreign, sex: 'Macho' },
+        { id: child, sex: 'Macho' },
+        'CHILD',
+        at,
+      ),
+    );
+    await get(connected(mother, foreign)).expect(200);
+    await unlink(foreign, mother, 'PARTNER', 'other').expect(204);
+    await unlink(mother, foreign, 'PARTNER').expect(204);
+    await get(connected(mother, foreign)).expect(404);
+    await get(connected(mother, foreign)).query({ via: child }).expect(200);
+    expect(f.familyBranches[0]).toMatchObject({
+      root: firstParent,
+      partner: secondParent,
+      children: [member],
+      partnershipEnded: true,
+      revision: 2,
+    });
+    expect(f.familyBranches[1]).toMatchObject({ partner: null, revision: 2 });
+    expect(f.familyBranches[2]).toMatchObject({ partner: null, revision: 1 });
+    const response = await get(endpoint(child)).expect(200);
+    const links = response.body as { items: RegisteredGenealogyLinkView[] };
+    expect(
+      links.items.map(({ relativeAnimalId }) => relativeAnimalId).sort(),
+    ).toEqual([mother, foreign].sort());
+    await unlink(mother, child, 'CHILD').expect(204);
+    await unlink(foreign, child, 'CHILD', 'other').expect(204);
+    expect(f.familyBranches[0]).toMatchObject({ partner: null, revision: 4 });
+    expect(f.familyBranches[0].children).toBeUndefined();
+    expect(f.familyBranches[0].partnershipEnded).toBeUndefined();
+  });
+
+  it('removes one branch parent and retains the other until a deliberate relink', async () => {
+    const firstParent = {
+      id: mother,
+      name: 'Madera',
+      type: 'REGISTERED',
+    } as const;
+    const secondParent = {
+      id: grandchild,
+      name: 'Nogal',
+      type: 'REGISTERED',
+    } as const;
+    const member = { id: child, name: 'Pino', type: 'REGISTERED' } as const;
+    f.familyBranches.push({
+      _id: uuid(95),
+      root: firstParent,
+      partner: secondParent,
+      children: [member],
+      revision: 1,
+    });
+    await link(mother, child, 'CHILD').expect(201);
+    await link(grandchild, child, 'CHILD').expect(201);
+    await unlink(child, mother, 'FATHER').expect(204);
+    expect(f.familyBranches[0].revision).toBe(1);
+    await unlink(child, mother, 'MOTHER').expect(204);
+    await unlink(child, mother, 'MOTHER').expect(204);
+    expect(f.familyBranches[0]).toMatchObject({
+      children: [{ ...member, parentIds: [grandchild] }],
+      revision: 2,
+    });
+    expect((await get(endpoint(child)).expect(200)).body).toMatchObject({
+      items: [{ relativeAnimalId: grandchild, relationship: 'FATHER' }],
+    });
+    await link(mother, child, 'CHILD').expect(201);
+    expect(f.familyBranches[0]).toMatchObject({
+      children: [{ ...member, parentIds: [grandchild, mother] }],
+      revision: 3,
+    });
+  });
+
   it('keeps the historical relationship and old name after a later change', async () => {
     await link(child, mother, 'MOTHER').expect(201);
     await f.store.captureForPeriod(
@@ -563,20 +872,208 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
     );
     f.animals[0].name = 'Madera actualizada';
     f.animals[1].ownerId = 'other';
+    f.ownershipPeriods.push({
+      animalId: child,
+      ownerId: 'owner',
+      status: 'CLOSED',
+    });
+    await f.store.saveLink(
+      registeredLink(
+        { id: child, sex: 'Macho' },
+        { id: foreign, sex: 'Macho' },
+        'SIBLING',
+        at,
+      ),
+    );
     const historic = `/animal-ownership-history/${periodId}/genealogy/registered-links`;
     await get(historic, 'other').expect(404);
     await get(endpoint(child)).expect(403);
+    await get(connected(child, mother)).expect(403);
+    await get(connected(mother, child)).expect(404);
+    await get(connected(mother, foreign)).query({ via: child }).expect(404);
+    await get(connected(child, mother), 'other').expect(200);
     expect((await get(historic).expect(200)).body).toMatchObject({
       readOnly: true,
       capturedAt: at,
       items: [{ relationship: 'MOTHER', animal: { name: 'Madera' } }],
     });
+    const current = await get(endpoint(child), 'other').expect(200);
+    const live = current.body as { items: RegisteredGenealogyLinkView[] };
     expect(
-      (await get(endpoint(child), 'other').expect(200)).body,
-    ).toMatchObject({
-      items: [
-        { relationship: 'MOTHER', animal: { name: 'Madera actualizada' } },
-      ],
+      live.items.map(({ relationship, animal }) => [
+        relationship,
+        animal?.name,
+      ]),
+    ).toEqual(
+      expect.arrayContaining([
+        ['MOTHER', 'Madera actualizada'],
+        ['SIBLING', 'Cedro'],
+      ]),
+    );
+    f.animals[1].ownerId = 'owner';
+    await get(connected(mother, child)).expect(200);
+  });
+
+  it('expands confirmed connections by path and paginates the linked animals without profile or owner data', async () => {
+    f.animals[1].ownerId = 'other';
+    f.animals[2].ownerId = 'other';
+    await f.store.saveLink(
+      registeredLink(
+        { id: mother, sex: 'Hembra' },
+        { id: child, sex: 'Macho' },
+        'CHILD',
+        at,
+      ),
+    );
+    await f.store.saveLink(
+      registeredLink(
+        { id: child, sex: 'Macho' },
+        { id: grandchild, sex: 'Macho' },
+        'CHILD',
+        at,
+      ),
+    );
+
+    await get(connected(mother, grandchild)).expect(404);
+    await get(connected(mother, grandchild), 'other')
+      .query({ via: child })
+      .expect(403);
+    await get(connected(mother, grandchild))
+      .query({ via: foreign })
+      .expect(404);
+    await get(connected(mother, grandchild)).query({ via: mother }).expect(400);
+    await get(connected(mother, grandchild))
+      .query({ via: 'invalid' })
+      .expect(400);
+    await get(connected(mother, grandchild))
+      .query({ via: child })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          animal: { id: grandchild, name: 'Nogal', code: 'AR-F003' },
+          items: [{ relativeAnimalId: child, relationship: 'FATHER' }],
+        });
+      });
+
+    const firstResponse = await get(connected(mother, child))
+      .query({ limit: 1 })
+      .expect('Cache-Control', 'private, no-store')
+      .expect(200);
+    const first = firstResponse.body as ConnectedPage;
+    expect(first).toMatchObject({
+      rootAnimalId: mother,
+      animal: { id: child, name: 'Pino', code: 'AR-F002' },
+      readOnly: true,
+      section: 'registered-links',
+      items: [expect.any(Object)],
+      nextCursor: first.items[0].id,
     });
+    expect(first.animal).toEqual({
+      id: child,
+      name: 'Pino',
+      code: 'AR-F002',
+    });
+    const secondResponse = await get(connected(mother, child))
+      .query({ limit: 1, cursor: first.nextCursor })
+      .expect(200);
+    const second = secondResponse.body as ConnectedPage;
+    expect(second.items).toHaveLength(1);
+    expect(second.items[0].id).not.toEqual(first.items[0].id);
+    expect(second).not.toHaveProperty('nextCursor');
+    await get(endpoint(child)).expect(403);
+    await link(child, foreign, 'PARTNER').expect(403);
+  });
+
+  it('opens completed branches and keeps pending candidates and manual storage private', async () => {
+    const root = { type: 'REGISTERED', id: mother, name: 'Madera' } as const;
+    const partner = { type: 'REGISTERED', id: foreign, name: 'Cedro' } as const;
+    const pendingPartner = {
+      requestId: uuid(100),
+      candidate: partner,
+      expiresAt: at,
+    };
+    f.familyBranches.push({
+      root,
+      partner: null,
+      pendingPartner,
+      children: [],
+    });
+    await get(connected(mother, foreign))
+      .query({ section: 'family-branches' })
+      .expect(404);
+    expect(f.branchList).not.toHaveBeenCalled();
+    f.familyBranches[0].partner = partner;
+    f.familyBranches[0].pendingPartner = undefined;
+    f.branchList.mockResolvedValueOnce([
+      { id: uuid(101), root, partner, children: [], revision: 1 },
+      {
+        id: uuid(102),
+        root: partner,
+        partner: null,
+        children: [],
+        revision: 3,
+        pendingPartner: { ...pendingPartner, candidate: root },
+      },
+    ]);
+    const familyResponse = await get(connected(mother, foreign))
+      .query({ section: 'family-branches' })
+      .expect(200);
+    const family = familyResponse.body as ConnectedPage;
+    expect(family.items).toEqual([
+      { id: uuid(101), root, partner, children: [], revision: 1 },
+      {
+        id: uuid(102),
+        root: partner,
+        partner: null,
+        children: [],
+        revision: 3,
+      },
+    ]);
+    expect(family.animal).toEqual({
+      id: foreign,
+      name: 'Cedro',
+      code: 'AR-F004',
+    });
+    f.manualList.mockResolvedValueOnce([
+      {
+        _id: uuid(103),
+        anchorId: foreign,
+        name: 'Una cría',
+        relationship: 'CHILD',
+        birthDate: '2026-11-26',
+        photo: { revision: uuid(104), key: 'private' },
+      },
+    ]);
+    const manualResponse = await get(connected(mother, foreign))
+      .query({ section: 'manual-relatives' })
+      .expect(200);
+    expect((manualResponse.body as ConnectedPage).items).toEqual([
+      {
+        id: uuid(103),
+        anchorId: foreign,
+        name: 'Una cría',
+        relationship: 'CHILD',
+      },
+    ]);
+  });
+
+  it('does not return the live page if a path edge or the root ownership is lost during the read', async () => {
+    await link(mother, child, 'PARTNER').expect(201);
+    f.manualList.mockImplementationOnce(() => {
+      f.linkRows.splice(0);
+      return Promise.resolve([]);
+    });
+    await get(connected(mother, child))
+      .query({ section: 'manual-relatives' })
+      .expect(404);
+
+    await link(mother, child, 'PARTNER').expect(201);
+    f.manualList.mockImplementationOnce(() => {
+      f.animals[0].ownerId = 'other';
+      return Promise.resolve([]);
+    });
+    await get(connected(mother, child))
+      .query({ section: 'manual-relatives' })
+      .expect(403);
   });
 });

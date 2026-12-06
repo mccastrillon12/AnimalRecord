@@ -1,0 +1,512 @@
+import {
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+  type OnModuleInit,
+} from '@nestjs/common';
+import { InjectConnection } from '@nestjs/mongoose';
+import { mongo, type ClientSession, type Connection } from 'mongoose';
+import type { ArchiveDefinition } from '../../animal-transfer/domain/ownership-archive';
+import type { ManualRelativeRecord } from '../domain/manual-relative';
+import type { RegisteredGenealogyLink } from '../domain/registered-genealogy';
+import type { FlowCollection } from '../../animal-transfer/domain/transfer-flow-mongo-requirements';
+import { prepareTransferFlowStorage } from '../../animal-transfer/infrastructure/persistence/mongo/prepare-transfer-flow-storage';
+import { DomainError } from '../../shared/domain/DomainError';
+import { ConflictError } from '../../shared/domain/errors/ConflictError';
+import {
+  FAMILY_BRANCH_COLLECTION,
+  type FamilyBranch,
+  type FamilyBranchChange,
+  type FamilyBranchStore,
+  type FamilyMember,
+  type PendingFamilyPartner,
+} from '../domain/family-branch';
+import { MongoManualRelatives } from './mongo-manual-relatives';
+import { MongoRegisteredGenealogy } from './mongo-registered-genealogy';
+
+const branches: FlowCollection = {
+  name: FAMILY_BRANCH_COLLECTION,
+  management: 'OWNED',
+  indexes: [
+    { id: 'GENEALOGY_BRANCH_ROOT', key: { 'root.id': 1, _id: 1 } },
+    { id: 'GENEALOGY_BRANCH_PARTNER', key: { 'partner.id': 1, _id: 1 } },
+    {
+      id: 'GENEALOGY_BRANCH_CHILD',
+      key: { 'children.id': 1 },
+      unique: true,
+      sparse: true,
+    },
+  ],
+};
+const operations: FlowCollection = {
+  name: 'animal_genealogy_family_operations',
+  management: 'OWNED',
+  indexes: [],
+};
+const historyName = 'animal_genealogy_history';
+const readOptions = {
+  collation: { locale: 'simple' },
+  maxTimeMS: 5000,
+} as const;
+const majority = {
+  ...readOptions,
+  readPreference: 'primary',
+  readConcern: { level: 'majority' },
+} as const;
+const transactionOptions = {
+  readPreference: 'primary',
+  readConcern: { level: 'snapshot' },
+  writeConcern: { w: 'majority' },
+} as const;
+const archiveRowId = (periodId: string, branchId: string) =>
+  [periodId, 'family', branchId].join(':');
+type BranchRow = { _id: string; children?: FamilyBranch['children'] } & Omit<
+  FamilyBranch,
+  'children'
+>;
+type Receipt = {
+  _id: string;
+  rootId: string;
+  fingerprint: string;
+  branch: FamilyBranch;
+};
+type ArchivedFamily = {
+  _id: string;
+  periodId: string;
+  kind: 'FAMILY_BRANCH';
+  branch: FamilyBranch;
+};
+
+function view(row: BranchRow, includePending = true): FamilyBranch {
+  const {
+    id,
+    root,
+    partner,
+    children = [],
+    revision,
+    pendingPartner,
+    confirmedPartnerRequestId,
+    partnershipEnded,
+  } = row;
+  return {
+    id,
+    root,
+    partner,
+    children,
+    revision,
+    ...(partnershipEnded && { partnershipEnded }),
+    ...(includePending && pendingPartner && { pendingPartner }),
+    ...(includePending &&
+      confirmedPartnerRequestId && { confirmedPartnerRequestId }),
+  };
+}
+
+@Injectable()
+export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
+  private readonly logger = new Logger(MongoFamilyBranches.name);
+  private prepared = false;
+
+  constructor(
+    @InjectConnection() private readonly connection: Connection,
+    private readonly registered: MongoRegisteredGenealogy,
+    private readonly manual: MongoManualRelatives,
+  ) {}
+
+  async onModuleInit() {
+    const collectionNames = [branches.name, operations.name];
+    this.prepared = await prepareTransferFlowStorage(
+      this.connection.db,
+      collectionNames,
+      this.logger,
+      'genealogy-family',
+      [branches, operations],
+    );
+  }
+
+  async find(rootId: string, branchId: string): Promise<FamilyBranch | null> {
+    const row = await this.rows().findOne(
+      { _id: branchId, 'root.id': rootId },
+      majority,
+    );
+    return row ? view(row) : null;
+  }
+
+  async removeManualRelative(animalId: string, relativeId: string) {
+    try {
+      await this.connection.transaction(async (session) => {
+        await this.manual.lockTree(animalId, session);
+        const relative = await this.manual.find(animalId, relativeId, session);
+        if (!relative) return;
+
+        const row = await this.rows().findOne(
+          {
+            $or: [{ 'partner.id': relativeId }, { 'children.id': relativeId }],
+          },
+          { ...readOptions, session },
+        );
+        if (row) {
+          const branch = view(row);
+          const isPartner = branch.partner?.id === relativeId;
+          const member = isPartner
+            ? branch.partner
+            : branch.children.find(({ id }) => id === relativeId);
+          if (
+            member?.type !== 'MANUAL' ||
+            (member.treeAnimalId ?? branch.root.id) !== animalId
+          )
+            throw new ConflictError(
+              'The manual relative does not belong to this branch tree',
+            );
+          if (branch.pendingPartner)
+            throw new ConflictError(
+              'The family branch is awaiting the proposed parent’s decision',
+            );
+
+          const children = isPartner
+            ? branch.children.flatMap(({ parentIds, ...child }) =>
+                !parentIds || parentIds.includes(branch.root.id) ? [child] : [],
+              )
+            : branch.children.filter(({ id }) => id !== relativeId);
+          const { partnershipEnded, ...otherFields } = branch;
+          const reopen = partnershipEnded && !children.length;
+          await this.writeBranch(
+            branch,
+            {
+              ...otherFields,
+              ...(partnershipEnded && !reopen && { partnershipEnded }),
+              partner: isPartner || reopen ? null : branch.partner,
+              children,
+              revision: branch.revision + 1,
+            },
+            session,
+          );
+        }
+        await this.manual.retire(relative, session);
+      }, transactionOptions);
+    } catch (error) {
+      if (
+        error instanceof DomainError ||
+        error instanceof ServiceUnavailableException
+      )
+        throw error;
+      throw new ServiceUnavailableException(
+        'The manual relative removal could not be confirmed; retry the same request',
+      );
+    }
+  }
+
+  async findInTransaction(
+    branchId: string,
+    session: ClientSession,
+  ): Promise<FamilyBranch | null> {
+    const row = await this.rows().findOne(
+      { _id: branchId },
+      { ...readOptions, session },
+    );
+    return row ? view(row) : null;
+  }
+
+  async appendApprovedChild(
+    previous: FamilyBranch | null,
+    branch: FamilyBranch,
+    manual: ManualRelativeRecord | undefined,
+    links: RegisteredGenealogyLink[],
+    session: ClientSession,
+  ): Promise<void> {
+    await this.writeBranch(previous, branch, session);
+    if (manual) await this.manual.addFamilyRelative(manual, session);
+    await this.writeRegisteredLinks(branch, links, session);
+  }
+
+  async reservePartner(
+    branch: FamilyBranch,
+    pending: PendingFamilyPartner,
+    session: ClientSession,
+  ) {
+    if (branch.partner || branch.pendingPartner)
+      throw new ConflictError('The partner slot is already filled or pending');
+    await this.writeBranch(
+      branch,
+      {
+        ...branch,
+        pendingPartner: pending,
+        revision: branch.revision + 1,
+      },
+      session,
+    );
+  }
+
+  async releasePartner(
+    branchId: string,
+    requestId: string,
+    session: ClientSession,
+  ) {
+    await this.rows().updateOne(
+      { _id: branchId, 'pendingPartner.requestId': requestId },
+      { $unset: { pendingPartner: '' }, $inc: { revision: 1 } },
+      { session },
+    );
+  }
+
+  async confirmPartner(
+    previous: FamilyBranch,
+    branch: FamilyBranch,
+    links: RegisteredGenealogyLink[],
+    session: ClientSession,
+  ) {
+    await this.writeBranch(previous, branch, session);
+    await this.linkManualChildren(branch, session);
+    await this.writeRegisteredLinks(branch, links, session);
+  }
+
+  async confirmReplacementChild(
+    previous: FamilyBranch,
+    branch: FamilyBranch,
+    child: FamilyMember,
+    links: RegisteredGenealogyLink[],
+    session: ClientSession,
+  ) {
+    await this.writeBranch(previous, branch, session);
+    if (child.type === 'MANUAL') {
+      await this.manual.linkFamilyChildren(
+        child.treeAnimalId ?? branch.root.id,
+        [child.id],
+        branch.partner!.id,
+        session,
+      );
+    }
+    await this.writeRegisteredLinks(branch, links, session);
+  }
+
+  async list(
+    animalId: string,
+    count: number,
+    after?: string,
+  ): Promise<FamilyBranch[]> {
+    const rows = await this.listRows(animalId, count, after);
+    const at = new Date().toISOString();
+    return rows.map((row) =>
+      view(row, !row.pendingPartner || row.pendingPartner.expiresAt > at),
+    );
+  }
+
+  async listArchived(
+    periodId: string,
+    count: number,
+    after?: string,
+  ): Promise<FamilyBranch[]> {
+    const rows = await this.history()
+      .find(
+        {
+          periodId,
+          kind: 'FAMILY_BRANCH',
+          ...(after && { _id: { $gt: archiveRowId(periodId, after) } }),
+        },
+        majority,
+      )
+      .sort({ _id: 1 })
+      .limit(count)
+      .toArray();
+    return rows.map(({ branch }) => branch);
+  }
+
+  async replay(
+    rootId: string,
+    operationId: string,
+    fingerprint: string,
+    session?: ClientSession,
+  ): Promise<FamilyBranch | null> {
+    const receipt = await this.receipts().findOne(
+      { _id: operationId, rootId },
+      session ? { ...readOptions, session } : majority,
+    );
+    if (!receipt) return null;
+    if (receipt.fingerprint !== fingerprint)
+      throw new ConflictError(
+        'Idempotency-Key is already used for another family operation',
+      );
+    return receipt.branch;
+  }
+
+  async apply(
+    change: FamilyBranchChange,
+  ): Promise<{ branch: FamilyBranch; created: boolean }> {
+    const {
+      branch,
+      previous,
+      operationId,
+      fingerprint,
+      manual,
+      registeredLinks,
+    } = change;
+    const rootId = branch.root.id;
+    try {
+      return await this.connection.transaction(async (session) => {
+        const replayed = await this.replay(
+          rootId,
+          operationId,
+          fingerprint,
+          session,
+        );
+        if (replayed) return { branch: replayed, created: false };
+        await this.writeBranch(previous, branch, session);
+        if (manual) await this.manual.addFamilyRelative(manual, session);
+        await this.linkManualChildren(branch, session);
+        await this.writeRegisteredLinks(branch, registeredLinks, session);
+        await this.receipts().insertOne(
+          { _id: operationId, rootId, fingerprint, branch },
+          { session },
+        );
+        return { branch, created: true };
+      }, transactionOptions);
+    } catch (error) {
+      if (error instanceof mongo.MongoServerError && error.code === 11000) {
+        const replayed = await this.replay(rootId, operationId, fingerprint);
+        if (replayed) return { branch: replayed, created: false };
+        throw new ConflictError(
+          'The child is already assigned to a family branch',
+        );
+      }
+      if (
+        error instanceof DomainError ||
+        error instanceof ServiceUnavailableException
+      )
+        throw error;
+      throw new ServiceUnavailableException(
+        'The family branch outcome could not be confirmed; retry with the same Idempotency-Key',
+      );
+    }
+  }
+
+  private async linkManualChildren(
+    branch: FamilyBranch,
+    session: ClientSession,
+  ) {
+    const partnerId = branch.partner?.id;
+    if (!partnerId) return;
+    const rootId = branch.root.id;
+    await this.manual.linkFamilyChildren(
+      rootId,
+      branch.children
+        .filter(
+          (child) =>
+            child.type === 'MANUAL' &&
+            (!child.treeAnimalId || child.treeAnimalId === rootId) &&
+            (!child.parentIds || child.parentIds.includes(partnerId)),
+        )
+        .map((child) => child.id),
+      partnerId,
+      session,
+    );
+  }
+
+  private async writeBranch(
+    previous: FamilyBranch | null,
+    branch: FamilyBranch,
+    session: ClientSession,
+  ) {
+    // Empty branches have no entry in the sparse index for children.
+    const { children, ...fields } = branch;
+    const row = { ...fields, ...(children.length > 0 && { children }) };
+    if (!previous) {
+      await this.rows().insertOne({ _id: branch.id, ...row }, { session });
+      return;
+    }
+    const result = await this.rows().replaceOne(
+      {
+        _id: branch.id,
+        'root.id': branch.root.id,
+        revision: previous.revision,
+      },
+      row,
+      { session },
+    );
+    if (result.modifiedCount !== 1)
+      throw new ConflictError(
+        'The family branch has changed; reload it before continuing',
+      );
+  }
+
+  private async writeRegisteredLinks(
+    branch: FamilyBranch,
+    links: RegisteredGenealogyLink[],
+    session: ClientSession,
+  ) {
+    if (!links.length && branch.partner?.type !== 'REGISTERED') return;
+    const parents = [branch.root.id];
+    if (branch.partner?.type === 'REGISTERED') parents.push(branch.partner.id);
+    await this.registered.saveFamilyLinksInTransaction(
+      links,
+      parents,
+      session,
+      this.connection,
+    );
+  }
+
+  async captureForPeriod(
+    archive: ArchiveDefinition,
+    session: ClientSession,
+    connection: Connection,
+  ) {
+    if (connection !== this.connection || !session.inTransaction())
+      throw new ConflictError(
+        'Family branches require the transfer ownership transaction',
+      );
+    let after: string | undefined;
+    for (;;) {
+      const page = await this.listRows(archive.animalId, 50, after, session);
+      if (!page.length) return;
+      await this.history().insertMany(
+        page.map((row) => ({
+          _id: archiveRowId(archive.periodId, row.id),
+          periodId: archive.periodId,
+          kind: 'FAMILY_BRANCH' as const,
+          branch: view(row, false),
+        })),
+        { session },
+      );
+      after = page[page.length - 1].id;
+    }
+  }
+
+  private listRows(
+    animalId: string,
+    count: number,
+    after?: string,
+    session?: ClientSession,
+  ): Promise<BranchRow[]> {
+    return this.rows()
+      .find(
+        {
+          $or: [
+            { 'root.id': animalId },
+            { 'partner.id': animalId },
+            { 'children.id': animalId },
+          ],
+          ...(after && { _id: { $gt: after } }),
+        },
+        session ? { ...readOptions, session } : majority,
+      )
+      .sort({ _id: 1 })
+      .limit(count)
+      .toArray();
+  }
+
+  private rows() {
+    return this.db().collection<BranchRow>(branches.name);
+  }
+  private receipts() {
+    return this.db().collection<Receipt>(operations.name);
+  }
+  private history() {
+    return this.db().collection<ArchivedFamily>(historyName);
+  }
+
+  private db() {
+    if (!this.prepared || !this.connection.db)
+      throw new ServiceUnavailableException(
+        'Family branch storage is unavailable',
+      );
+    return this.connection.db;
+  }
+}

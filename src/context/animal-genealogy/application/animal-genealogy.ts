@@ -7,6 +7,10 @@ import { ConflictError } from '../../shared/domain/errors/ConflictError';
 import { InvalidArgumentError } from '../../shared/domain/errors/InvalidArgumentError';
 import { ResourceNotFoundError } from '../../shared/domain/errors/ResourceNotFoundError';
 import {
+  FAMILY_BRANCH_STORE,
+  type FamilyBranchStore,
+} from '../domain/family-branch';
+import {
   type AddManualRelative,
   MANUAL_RELATIVE_STORE,
   type ManualRelative,
@@ -28,6 +32,43 @@ function assertCalendarDate(date?: string): void {
   ) {
     throw new InvalidArgumentError('Dates must be valid YYYY-MM-DD values');
   }
+}
+
+export function manualRelativeFields(
+  animalId: string,
+  input: AddManualRelative,
+) {
+  const name = input.name.trim();
+  if (!name)
+    throw new InvalidArgumentError('A manual relative must have a name');
+  const { relationship, sex, birthDate, deathDate, familyPartnerId } = input;
+  const anchorId = input.anchorId ?? animalId;
+  if (
+    familyPartnerId !== undefined &&
+    (relationship !== 'CHILD' || familyPartnerId === anchorId)
+  )
+    throw new InvalidArgumentError(
+      'A shared child requires two distinct parents',
+    );
+  const isAlive = input.isAlive ?? true;
+  assertCalendarDate(birthDate);
+  assertCalendarDate(deathDate);
+  if (isAlive && deathDate)
+    throw new InvalidArgumentError(
+      'A living relative cannot have a death date',
+    );
+  if (birthDate && deathDate && deathDate < birthDate)
+    throw new InvalidArgumentError('Death date cannot precede birth date');
+  return {
+    anchorId,
+    relationship,
+    name,
+    sex,
+    birthDate,
+    isAlive,
+    deathDate,
+    ...(familyPartnerId && { familyPartnerId }),
+  };
 }
 
 export function manualRelativeView(
@@ -68,6 +109,8 @@ export class AnimalGenealogy {
     private readonly writes: AnimalWriteCoordinator,
     @Inject(MANUAL_RELATIVE_STORE)
     private readonly relatives: ManualRelativeStore,
+    @Inject(FAMILY_BRANCH_STORE)
+    private readonly branches: Pick<FamilyBranchStore, 'removeManualRelative'>,
     @Inject(REGISTERED_GENEALOGY)
     private readonly registered: Pick<
       RegisteredGenealogyStore,
@@ -93,6 +136,15 @@ export class AnimalGenealogy {
     };
   }
 
+  removeManual(actorId: string, animalId: string, relativeId: string) {
+    return this.writes.run(
+      [animalId],
+      actorId,
+      () => this.branches.removeManualRelative(animalId, relativeId),
+      { kind: 'GENEALOGY_MANUAL_REMOVE' },
+    );
+  }
+
   async addManual(
     actorId: string,
     animalId: string,
@@ -101,38 +153,8 @@ export class AnimalGenealogy {
   ) {
     if (!isUuid(key))
       throw new InvalidArgumentError('Idempotency-Key must be a UUID');
-    const name = input.name.trim();
-    if (!name)
-      throw new InvalidArgumentError('A manual relative must have a name');
-    const { relationship, sex, birthDate, deathDate, familyPartnerId } = input;
-    const anchorId = input.anchorId ?? animalId;
-    if (
-      familyPartnerId !== undefined &&
-      (relationship !== 'CHILD' || familyPartnerId === anchorId)
-    )
-      throw new InvalidArgumentError(
-        'A shared child requires two distinct parents',
-      );
-    const isAlive = input.isAlive ?? true;
-    assertCalendarDate(birthDate);
-    assertCalendarDate(deathDate);
-    if (isAlive && deathDate)
-      throw new InvalidArgumentError(
-        'A living relative cannot have a death date',
-      );
-    if (birthDate && deathDate && deathDate < birthDate)
-      throw new InvalidArgumentError('Death date cannot precede birth date');
-
-    const fields = {
-      anchorId,
-      relationship,
-      name,
-      sex,
-      birthDate,
-      isAlive,
-      deathDate,
-      ...(familyPartnerId && { familyPartnerId }),
-    };
+    const fields = manualRelativeFields(animalId, input);
+    const { anchorId, familyPartnerId } = fields;
     const fingerprint = createHash('sha256')
       .update(JSON.stringify(fields))
       .digest('hex');
@@ -157,35 +179,44 @@ export class AnimalGenealogy {
             'Genealogy anchor was not found in this tree',
           );
 
+        const manualDependencies = anchor ? [anchor._id] : [];
+        let registeredPartnerId: string | undefined;
         if (familyPartnerId) {
           const partner = await this.relatives.find(animalId, familyPartnerId);
+          if (partner) manualDependencies.push(partner._id);
           const manualPair =
             (partner?.relationship === 'PARTNER' &&
               partner.anchorId === anchorId) ||
             (anchor?.relationship === 'PARTNER' &&
               anchor.anchorId === familyPartnerId &&
               (partner || familyPartnerId === animalId));
-          if (
-            !manualPair &&
-            (anchor ||
+          if (!manualPair) {
+            if (
+              anchor ||
               partner ||
               !(await this.registered.hasConfirmedPartnerPair(
                 animalId,
                 familyPartnerId,
-              )))
-          )
-            throw new ConflictError(
-              'The parents must be a confirmed genealogy pair',
-            );
+              ))
+            )
+              throw new ConflictError(
+                'The parents must be a confirmed genealogy pair',
+              );
+            registeredPartnerId = familyPartnerId;
+          }
         }
 
-        const { record, created } = await this.relatives.save({
-          ...fields,
-          _id: id,
-          animalId,
-          fingerprint,
-          createdAt: new Date().toISOString(),
-        });
+        const { record, created } = await this.relatives.save(
+          {
+            ...fields,
+            _id: id,
+            animalId,
+            fingerprint,
+            createdAt: new Date().toISOString(),
+          },
+          manualDependencies,
+          registeredPartnerId,
+        );
         return this.result(record, fingerprint, created);
       },
       { kind: 'GENEALOGY_MANUAL_CREATE' },

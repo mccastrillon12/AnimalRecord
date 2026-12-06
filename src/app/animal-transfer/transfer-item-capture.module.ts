@@ -8,6 +8,7 @@ import type { Connection } from 'mongoose';
 import { ManualGenealogyTransfer } from '../../context/animal-genealogy/application/manual-genealogy-transfer';
 import { MongoGenealogyRequests } from '../../context/animal-genealogy/infrastructure/mongo-genealogy-requests';
 import { MongoManualRelatives } from '../../context/animal-genealogy/infrastructure/mongo-manual-relatives';
+import { MongoFamilyBranches } from '../../context/animal-genealogy/infrastructure/mongo-family-branches';
 import { MongoRegisteredGenealogy } from '../../context/animal-genealogy/infrastructure/mongo-registered-genealogy';
 import { ManualGenealogyStorageModule } from '../animal-genealogy/manual-genealogy-storage.module';
 import { archiveDefinitionOnly } from '../../context/animal-transfer/domain/ownership-archive-reservation';
@@ -732,6 +733,7 @@ export class TransferItemCaptureModule {
           getModelToken(TRANSFER_NOTICE_MODEL),
           ManualGenealogyTransfer,
           MongoManualRelatives,
+          MongoFamilyBranches,
           MongoRegisteredGenealogy,
           MongoGenealogyRequests,
         ],
@@ -745,6 +747,7 @@ export class TransferItemCaptureModule {
           notices: OwnershipCommitModels['notices'],
           genealogy: ManualGenealogyTransfer,
           genealogyStore: MongoManualRelatives,
+          familyBranches: MongoFamilyBranches,
           registeredGenealogy: MongoRegisteredGenealogy,
           genealogyRequests: MongoGenealogyRequests,
         ) =>
@@ -772,6 +775,11 @@ export class TransferItemCaptureModule {
                       connection,
                     );
                     await registeredGenealogy.captureForPeriod(
+                      definition,
+                      session,
+                      connection,
+                    );
+                    await familyBranches.captureForPeriod(
                       definition,
                       session,
                       connection,
