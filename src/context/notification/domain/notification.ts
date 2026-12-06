@@ -1,3 +1,6 @@
+import { validate as isUuid } from 'uuid';
+import { isCivilDate } from '../../medical-document/domain/vaccination-reminder-settings';
+
 export const GENEALOGY_NOTICE_TYPES = [
   'ANIMAL_GENEALOGY_REQUEST_RECEIVED',
   'ANIMAL_GENEALOGY_ACCEPTED',
@@ -7,6 +10,28 @@ export const GENEALOGY_NOTICE_TYPES = [
   'ANIMAL_GENEALOGY_EXPIRED',
 ] as const;
 export type GenealogyNoticeType = (typeof GENEALOGY_NOTICE_TYPES)[number];
+export const VACCINATION_REMINDER_NOTICE =
+  'ANIMAL_VACCINATION_REMINDER' as const;
+export type VaccinationReminderReference = {
+  documentId: string;
+  vaccinationId: string;
+  nextDoseDate: string;
+  daysBefore: number;
+};
+export function validVaccinationReminder(
+  reference?: VaccinationReminderReference,
+): reference is VaccinationReminderReference {
+  return (
+    !!reference &&
+    isUuid(reference.documentId) &&
+    typeof reference.vaccinationId === 'string' &&
+    reference.vaccinationId.length > 0 &&
+    typeof reference.nextDoseDate === 'string' &&
+    isCivilDate(reference.nextDoseDate) &&
+    Number.isSafeInteger(reference.daysBefore) &&
+    reference.daysBefore >= 0
+  );
+}
 
 export const NOTIFICATION_TYPES = [
   'TRANSFER_REQUEST_SENT',
@@ -22,6 +47,7 @@ export const NOTIFICATION_TYPES = [
   'ANIMAL_TRANSFER_MIXED_RESULT',
   'ANIMAL_TRANSFER_EXPIRED',
   ...GENEALOGY_NOTICE_TYPES,
+  VACCINATION_REMINDER_NOTICE,
 ] as const;
 export const genealogyNoticeType = (
   type: string,
@@ -34,6 +60,7 @@ export type NotificationRecord = {
   transferId?: string;
   genealogyRequestId?: string;
   animalId?: string;
+  vaccinationReminder?: VaccinationReminderReference;
   type: (typeof NOTIFICATION_TYPES)[number];
   itemIds: string[];
   title: string;

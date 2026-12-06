@@ -34,6 +34,42 @@ BDA/S3 closure; copying, retention, the stable cut and ownership commit remain p
 
 ## Runtime flow
 
+Configuración de vacunación. La revisión inicial valida los recordatorios
+por vacuna y por animal antes de copiar el archivo. Cada copia aceptada
+persiste sus ajustes junto con la extracción, con fecha civil confirmada
+y antelaciones explícitas. El PATCH de activación usa la versión del
+documento y el coordinador de escritura por animal. El backend consulta por
+minuto las fechas civiles indexadas en `medical_documents`, desde las 09:00
+de Colombia. Prepara sus índices al arrancar y completa las fechas derivadas
+de configuraciones existentes. La publicación comprueba la asignación
+confirmada, la versión del carné y el control de propiedad y guarda la
+campanita y el outbox en una transacción con ID estable por intervalo.
+El permiso de entrega de FCM comprueba de nuevo el día, la configuración y
+el tutor. El análisis de BDA y el almacenamiento S3 siguen sus flujos existentes.
+[Contrato para Flutter](./frontend-medical-document-integration.md#configurar-recordatorios-de-vacunación-durante-la-revisión).
+
+### Verificar recordatorios después del despliegue
+
+La campanita se prepara en el arranque junto con sus índices. El push usa
+la configuración FCM existente y el corte `TRANSFER_PUSH_FROM`. Desde
+Lightsail, comprobar la revisión de la imagen y los eventos del arranque
+actual con esta consulta de solo lectura:
+
+```bash
+image_id=$(sudo docker inspect --format '{{.Image}}' ubuntu_app_1)
+inicio=$(sudo docker inspect --format '{{.State.StartedAt}}' ubuntu_app_1)
+sudo docker image inspect --format 'Revision={{index .Config.Labels "org.opencontainers.image.revision"}}' "$image_id"
+sudo docker logs --since "$inicio" ubuntu_app_1 2>&1 |
+  grep -E 'vaccination-reminders-storage-(prepared|preparation-failed)|transfer-push-(mounted|disabled|configuration-invalid)'
+```
+
+Buscar `vaccination-reminders-storage-prepared` y `transfer-push-mounted`.
+Estos eventos verifican el arranque y la configuración cargada. La recepción
+en cada dispositivo se comprueba con el
+[flujo de integración](./frontend-medical-document-integration.md#probar-recordatorios-en-el-ambiente-de-integración).
+
+### Procedencia de documentos
+
 Block 338 stores `uploadedBy: { id, name?, uploadedAt }` at authenticated
 upload. Accepted per-animal copies and animal transfers preserve it; accepted
 file replacements take the candidate uploader. The name is read through a

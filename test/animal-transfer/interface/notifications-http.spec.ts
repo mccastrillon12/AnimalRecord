@@ -59,6 +59,50 @@ describe('Notification inbox HTTP with real service/adapter and simulated storag
   afterEach(async () => {
     await app.close();
   });
+  it('returns the vaccination card route in the inbox and scopes the detail to its recipient', async () => {
+    const id = f.id(210);
+    const animalId = f.id(211);
+    const vaccinationReminder = {
+      documentId: f.id(212),
+      vaccinationId: 'rabies',
+      nextDoseDate: '2026-10-30',
+      daysBefore: 0,
+    };
+    f.rows.push({
+      _id: id,
+      userId: otpActor,
+      type: 'ANIMAL_VACCINATION_REMINDER',
+      animalId,
+      vaccinationReminder,
+      itemIds: [],
+      title: 'Recordatorio de vacunación',
+      text: 'Consulta la próxima dosis de tu animal.',
+      createdAt: '2026-10-30T14:00:00.000Z',
+    });
+    const client = request(app.getHttpServer());
+    const inbox = await client
+      .get('/notifications')
+      .set('Authorization', 'Bearer actor')
+      .expect(200);
+    const { items } = inbox.body as { items: Record<string, unknown>[] };
+    expect(items[0]).toMatchObject({
+      id,
+      type: 'ANIMAL_VACCINATION_REMINDER',
+      animalId,
+      vaccinationReminder,
+      itemIds: [],
+    });
+    expect(items[0]).not.toHaveProperty('transferId');
+    expect(items[0]).not.toHaveProperty('genealogyRequestId');
+    await client
+      .get(`/notifications/${id}`)
+      .set('Authorization', 'Bearer actor')
+      .expect(200, items[0]);
+    await client
+      .get(`/notifications/${id}`)
+      .set('Authorization', 'Bearer other')
+      .expect(404);
+  });
   it('shares the inbox and unread count with genealogy while keeping its public references separate', async () => {
     const id = f.id(200);
     f.rows.push({

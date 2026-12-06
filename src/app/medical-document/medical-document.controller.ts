@@ -7,6 +7,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
   Put,
   Query,
@@ -72,6 +73,7 @@ import {
   MedicalDocumentFieldCatalogQueryDto,
   MedicalDocumentFieldCatalogResponseDto,
 } from './medical-document-field-catalog.dto';
+import { ToggleVaccinationReminderDto } from './vaccination-reminder.dto';
 
 type UploadedDocumentFile = {
   originalname: string;
@@ -634,6 +636,7 @@ export class MedicalDocumentController {
               dto.finalCategory!,
               dto.validatedExtraction!,
               dto.assignments!,
+              dto.vaccinationReminders,
             )
           : await this.reviewer.reject(
               documentId,
@@ -647,6 +650,36 @@ export class MedicalDocumentController {
         : 'MEDICAL_REVIEW_REJECT',
     );
 
+    return toMedicalDocumentResponse(document);
+  }
+
+  @Patch(':documentId/vaccination-reminders/:vaccinationId')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary: 'Enable or disable a configured vaccination reminder',
+  })
+  @ApiResponse({ status: 200, type: MedicalDocumentResponseDto })
+  @ApiResponse({ status: 404, type: HttpErrorDto })
+  @ApiResponse({ status: 409, type: HttpErrorDto })
+  async toggleVaccinationReminder(
+    @Param('documentId') documentId: string,
+    @Param('vaccinationId') vaccinationId: string,
+    @Body() dto: ToggleVaccinationReminderDto,
+    @Request() request: { user: { id: string } },
+  ): Promise<MedicalDocumentResponseDto> {
+    const document = await this.documentWrites.forDocuments(
+      [documentId],
+      request.user.id,
+      () =>
+        this.reviewer.setVaccinationReminderEnabled(
+          documentId,
+          request.user.id,
+          dto.documentVersion,
+          vaccinationId,
+          dto.enabled,
+        ),
+      'MEDICAL_VACCINATION_REMINDER_TOGGLE',
+    );
     return toMedicalDocumentResponse(document);
   }
 

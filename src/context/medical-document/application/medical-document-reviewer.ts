@@ -15,6 +15,11 @@ import { MedicalDocumentAnimalAccess } from './medical-document-animal-access';
 import { ResourceNotFoundError } from '../../shared/domain/errors/ResourceNotFoundError';
 import { ForbiddenError } from '../../shared/domain/errors/ForbiddenError';
 import { ConflictError } from '../../shared/domain/errors/ConflictError';
+import { InvalidArgumentError } from '../../shared/domain/errors/InvalidArgumentError';
+import {
+  prepareVaccinationReminders,
+  type VaccinationReminderSelection,
+} from '../domain/vaccination-reminder-settings';
 import {
   buildMedicalDocumentAnalysisInputStorageKey,
   buildLegacyMedicalDocumentStorageKeys,
@@ -44,6 +49,7 @@ export class MedicalDocumentReviewer {
     finalCategory: MedicalDocumentType,
     extraction: MedicalDocumentExtraction,
     assignments: MedicalDocumentAssignment[],
+    vaccinationReminders: VaccinationReminderSelection[] = [],
   ): Promise<MedicalDocument> {
     const document = await this.findOwnedDocument(documentId, ownerId);
     await this.animalAccess.findWritableAnimals(document.animalIds, ownerId);
@@ -61,6 +67,18 @@ export class MedicalDocumentReviewer {
     }
 
     document.validateAcceptance(expectedVersion, extraction, assignments);
+    if (
+      vaccinationReminders.length &&
+      finalCategory !== MedicalDocumentType.VaccinationCard
+    )
+      throw new InvalidArgumentError(
+        'Vaccination reminders require a vaccination card',
+      );
+    const remindersByAnimal = prepareVaccinationReminders(
+      vaccinationReminders,
+      extraction.vaccinations,
+      assignments,
+    );
 
     const sourceKey = document.temporaryStorageKey || document.storageKey;
     const cleanupKeys = this.sourceStorageKeys(document);
@@ -124,6 +142,7 @@ export class MedicalDocumentReviewer {
             location,
             documentCode,
           );
+          copy.vaccinationReminders = remindersByAnimal.get(animalId);
           documentsByAnimal.set(animalId, copy);
         }
       }
@@ -138,6 +157,7 @@ export class MedicalDocumentReviewer {
         [primary.location],
         primary.documentCode,
       );
+      document.vaccinationReminders = remindersByAnimal.get(primary.animalId);
       documentsByAnimal.set(primary.animalId, document);
 
       for (const [animalId, acceptedDocument] of documentsByAnimal) {
@@ -164,6 +184,25 @@ export class MedicalDocumentReviewer {
     for (const acceptedDocument of acceptedDocuments) {
       await this.applyAcceptedDiagnoses(acceptedDocument, ownerId);
     }
+    return document;
+  }
+
+  async setVaccinationReminderEnabled(
+    documentId: string,
+    ownerId: string,
+    expectedVersion: number,
+    vaccinationId: string,
+    enabled: boolean,
+  ): Promise<MedicalDocument> {
+    const document = await this.findOwnedDocument(documentId, ownerId);
+    await this.animalAccess.findWritableAnimals(document.animalIds, ownerId);
+    const changed = document.setVaccinationReminderEnabled(
+      expectedVersion,
+      vaccinationId,
+      enabled,
+    );
+    if (changed && !(await this.repository.update(document, expectedVersion)))
+      throw new ConflictError('The document was modified by another request');
     return document;
   }
 
@@ -246,7 +285,7 @@ export class MedicalDocumentReviewer {
       if (document.temporaryStorageKey || document.analysisOutputUri) {
         document.clearTemporaryStorage();
         document.clearAnalysisJob();
-        await this.repository.update(document);
+        await this.repository.update(document, document.version);
       }
     } catch {
       // The persisted source key allows cleanup to be retried safely.

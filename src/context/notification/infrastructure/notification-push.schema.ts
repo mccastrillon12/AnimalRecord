@@ -2,6 +2,7 @@ import { Schema } from 'mongoose';
 import {
   PUSH_PROTOCOL,
   GENEALOGY_PUSH_PROTOCOL,
+  VACCINATION_PUSH_PROTOCOL,
   PushAttempt,
   PushDelivery,
 } from '../domain/notification-push';
@@ -26,7 +27,7 @@ export const PushDeliverySchema = new Schema<PushDelivery>(
     _id: id,
     pushProtocol: {
       type: String,
-      enum: [PUSH_PROTOCOL, GENEALOGY_PUSH_PROTOCOL],
+      enum: [PUSH_PROTOCOL, GENEALOGY_PUSH_PROTOCOL, VACCINATION_PUSH_PROTOCOL],
     },
     sourceCreatedAt: String,
     outboxId: id,
@@ -34,7 +35,10 @@ export const PushDeliverySchema = new Schema<PushDelivery>(
     transferId: {
       type: String,
       required: function (this: PushDelivery) {
-        return this.pushProtocol !== GENEALOGY_PUSH_PROTOCOL;
+        return (
+          this.pushProtocol !== GENEALOGY_PUSH_PROTOCOL &&
+          this.pushProtocol !== VACCINATION_PUSH_PROTOCOL
+        );
       },
     },
     genealogyRequestId: {

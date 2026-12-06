@@ -47,6 +47,7 @@ describe('Medical HTTP write coordination', () => {
   const refresh = jest.fn();
   const accept = jest.fn();
   const reject = jest.fn();
+  const setVaccinationReminderEnabled = jest.fn();
   const replacement = {
     start: jest.fn(),
     accept: jest.fn(),
@@ -88,7 +89,10 @@ describe('Medical HTTP write coordination', () => {
         { provide: MedicalDocumentFinder, useValue: { findById } },
         { provide: MedicalDocumentAnalysisRunner, useValue: { run: analyze } },
         { provide: MedicalDocumentAnalysisRefresher, useValue: { refresh } },
-        { provide: MedicalDocumentReviewer, useValue: { accept, reject } },
+        {
+          provide: MedicalDocumentReviewer,
+          useValue: { accept, reject, setVaccinationReminderEnabled },
+        },
         { provide: MedicalDocumentReplacementService, useValue: replacement },
         {
           provide: MedicalDocumentAssociationRemover,
@@ -145,6 +149,7 @@ describe('Medical HTTP write coordination', () => {
     analyze.mockResolvedValue(document);
     refresh.mockResolvedValue(document);
     reject.mockResolvedValue(document);
+    setVaccinationReminderEnabled.mockResolvedValue(document);
     replacement.start.mockResolvedValue(document);
     replacement.reject.mockResolvedValue([document]);
     replacement.relatedDocuments.mockResolvedValue([document]);
@@ -159,6 +164,79 @@ describe('Medical HTTP write coordination', () => {
         filename: 'source.pdf',
         contentType: 'application/pdf',
       });
+
+  it('accepts only the reminder switch and expected version under the animal write claims', async () => {
+    const path =
+      '/medical-documents/' + documentId + '/vaccination-reminders/rabies';
+    await request(app.getHttpServer())
+      .patch(path)
+      .send({ enabled: true, documentVersion: 2, nextDoseDate: '2027-03-10' })
+      .expect(400);
+    expect(beginWrite).not.toHaveBeenCalled();
+    await request(app.getHttpServer())
+      .patch(path)
+      .send({ enabled: false, documentVersion: 2 })
+      .expect(200);
+    expect(setVaccinationReminderEnabled).toHaveBeenCalledWith(
+      documentId,
+      ownerId,
+      2,
+      'rabies',
+      false,
+    );
+    expect([...journalFixture.entries.values()][0]).toMatchObject({
+      kind: 'MEDICAL_VACCINATION_REMINDER_TOGGLE',
+      callback: 'RETURNED',
+    });
+  });
+
+  it('passes reminder selections and the confirmed date through the initial review route', async () => {
+    accept.mockResolvedValue(document);
+    const validatedExtraction = {
+      documentType: 'VACCINATION_CARD',
+      patientHints: [],
+      diagnoses: [],
+      medications: [],
+      vaccinations: [
+        { id: 'rabies', name: 'Rabia', nextDoseDate: '2027-03-10' },
+      ],
+      medicalOrders: [],
+      additionalFields: {},
+      warnings: [],
+    };
+    const assignments = [
+      { animalId, extractedItemIds: ['rabies'] },
+      { animalId: secondAnimalId, extractedItemIds: [] },
+    ];
+    const vaccinationReminders = [
+      {
+        animalId,
+        vaccinationId: 'rabies',
+        daysBefore: [7, 1, 0],
+        enabled: true,
+      },
+    ];
+    await request(app.getHttpServer())
+      .put('/medical-documents/' + documentId + '/review')
+      .send({
+        decision: 'ACCEPT',
+        documentVersion: 1,
+        finalCategory: 'VACCINATION_CARD',
+        assignments,
+        validatedExtraction,
+        vaccinationReminders,
+      })
+      .expect(200);
+    expect(accept).toHaveBeenCalledWith(
+      documentId,
+      ownerId,
+      1,
+      'VACCINATION_CARD',
+      expect.objectContaining(validatedExtraction),
+      assignments,
+      vaccinationReminders,
+    );
+  });
 
   it('keeps multipart/status/DTO success intact and claims all animals through analysis', async () => {
     const response = await analysisRequest('/medical-documents/analyze').expect(

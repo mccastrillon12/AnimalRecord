@@ -8,6 +8,25 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-05. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Recordatorios de vacunación, 2026-12-05.** Rama
+  `feature/vaccination-reminders` publicada en `34a6d2a`, dos commits por delante
+  de `main` al verificar GitHub. La revisión
+  guarda intervalos por vacuna confirmada y animal. El detalle expone el
+  interruptor con versión. El ejecutor prepara sus índices al arrancar y
+  publica campanita y outbox por cada intervalo desde las 09:00 de Colombia,
+  con recuperación durante el mismo día civil. Evita duplicados y revalida
+  el documento y tutor antes del push. Reutiliza la configuración desplegada
+  de FCM. Pasaron la compilación, lint y 4.165 pruebas locales de documentos
+  médicos, transferencias y genealogía, incluidos reinicio, cambio de dueño
+  y reversión de escritura simulada. El cierre de integración pasó 75 pruebas
+  enfocadas y lint, incluida la ruta HTTP al carné y el acceso limitado al
+  destinatario del aviso.
+  **Siguiente.** Integrar a `main` y desplegar a cargo del equipo. Confirmar el
+  arranque y probar campanita, apertura del carné y entrega FCM en Android e iOS.
+  Sin cambios en producción, AWS ni Flutter durante este bloque.
+  [Verificación en Lightsail](./medical-document-ai.md#verificar-recordatorios-después-del-despliegue)
+  · [Prueba de Flutter](./frontend-medical-document-integration.md#probar-recordatorios-en-el-ambiente-de-integración).
+
 - **Sustitución con invitaciones por cría, 2026-12-05.** Base verificada
   `60b03c9` en `feature/animal-genealogy`. Tras retirar una pareja manual,
   la solicitud al tutor del animal registrado admite
@@ -327,7 +346,7 @@ evidencia que no figuren aquí.
   Pendientes hora/zona/antelación y reglas de reemplazo, fechas tardías, duplicados
   entre documentos, cancelación y traspaso tras aviso. No se ejecutaron pruebas
   nuevas ni infraestructura, ni se cambiaron runtime o contratos de Flutter.
-  [Propuesta y decisiones abiertas](./medical-document-strategy.md#recordatorios-de-próximas-dosis--propuesta-del-2026-11-25).
+  [Estrategia y decisiones abiertas](./medical-document-strategy.md#recordatorios-de-próximas-dosis).
 - **Revisión push, 2026-11-21; sin activación.** Referencia histórica, con alcance
   de avisos y canales actualizado el 2026-11-26. Árbol limpio al iniciar. Se
   comparó la guía de Flutter con bandeja/dispositivos/outbox/procesador actuales.

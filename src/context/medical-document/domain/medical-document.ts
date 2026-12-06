@@ -1,6 +1,11 @@
 import { v4 as uuidv4 } from 'uuid';
 import { ConflictError } from '../../shared/domain/errors/ConflictError';
 import { InvalidArgumentError } from '../../shared/domain/errors/InvalidArgumentError';
+import { ResourceNotFoundError } from '../../shared/domain/errors/ResourceNotFoundError';
+import {
+  type VaccinationReminderSettings,
+  vaccinationReminderDueDays,
+} from './vaccination-reminder-settings';
 
 export enum MedicalDocumentType {
   Prescription = 'PRESCRIPTION',
@@ -336,6 +341,8 @@ export type MedicalDocumentPrimitiveType = {
   extraction?: MedicalDocumentExtraction;
   validatedExtraction?: MedicalDocumentExtraction;
   assignments: MedicalDocumentAssignment[];
+  vaccinationReminders?: VaccinationReminderSettings[];
+  vaccinationReminderDueDays?: string[];
   providerMetadata?: MedicalDocumentProviderMetadata;
   pdfRasterRescue?: MedicalDocumentPdfRasterRescueState;
   analysisInvocationArn?: string;
@@ -393,6 +400,7 @@ export class MedicalDocument {
     public readonly replacementOfDocumentId?: string,
     public readonly documentGroupId: string = id,
     public uploadedBy?: MedicalDocumentUploader,
+    public vaccinationReminders?: VaccinationReminderSettings[],
   ) {}
 
   static create(
@@ -704,6 +712,9 @@ export class MedicalDocument {
       undefined,
       this.documentGroupId,
       this.uploadedBy ? { ...this.uploadedBy } : undefined,
+      this.vaccinationReminders?.filter(
+        (reminder) => reminder.animalId === animalId,
+      ),
     );
   }
 
@@ -716,6 +727,9 @@ export class MedicalDocument {
       );
     }
     this.animalIds.splice(0, this.animalIds.length, animalId);
+    this.vaccinationReminders = this.vaccinationReminders?.filter(
+      (reminder) => reminder.animalId === animalId,
+    );
     this.assignments = this.assignments.filter(
       (assignment) => assignment.animalId === animalId,
     );
@@ -790,6 +804,29 @@ export class MedicalDocument {
     this.validateDocumentLocations([documentLocation]);
     this.validateDocumentCode(finalCategory, documentCode);
 
+    this.vaccinationReminders = this.vaccinationReminders?.filter(
+      (reminder) => {
+        if (
+          finalCategory !== MedicalDocumentType.VaccinationCard ||
+          reminder.animalId !== animalId ||
+          !assignment.extractedItemIds.includes(reminder.vaccinationId)
+        )
+          return false;
+        const before = this.validatedExtraction?.vaccinations.find(
+          ({ id }) => id === reminder.vaccinationId,
+        );
+        const after = extraction.vaccinations.find(
+          ({ id }) => id === reminder.vaccinationId,
+        );
+        return (
+          !!before &&
+          !!after &&
+          before.name === after.name &&
+          before.applicationDate === after.applicationDate &&
+          after.nextDoseDate === reminder.nextDoseDate
+        );
+      },
+    );
     this.originalFileName = candidate.originalFileName;
     this.uploadedBy = candidate.uploadedBy
       ? { ...candidate.uploadedBy }
@@ -837,6 +874,9 @@ export class MedicalDocument {
       );
     }
     this.animalIds.splice(animalIndex, 1);
+    this.vaccinationReminders = this.vaccinationReminders?.filter(
+      (reminder) => reminder.animalId !== animalId,
+    );
     this.assignments = this.assignments.filter(
       (assignment) => assignment.animalId !== animalId,
     );
@@ -856,6 +896,32 @@ export class MedicalDocument {
     this.ensureStatus(MedicalDocumentStatus.ReviewPending);
     this.validateExtractionShape(extraction);
     this.validateAssignments(assignments, extraction);
+  }
+
+  setVaccinationReminderEnabled(
+    expectedVersion: number,
+    vaccinationId: string,
+    enabled: boolean,
+  ): boolean {
+    this.ensureStatus(MedicalDocumentStatus.Accepted);
+    this.ensureVersion(expectedVersion);
+    const reminder =
+      this.animalIds.length === 1 &&
+      this.finalCategory === MedicalDocumentType.VaccinationCard &&
+      this.vaccinationReminders?.find(
+        (entry) =>
+          entry.animalId === this.animalIds[0] &&
+          entry.vaccinationId === vaccinationId,
+      );
+    if (!reminder)
+      throw new ResourceNotFoundError(
+        'The vaccination reminder is not configured',
+      );
+    if (reminder.enabled === enabled) return false;
+    reminder.enabled = enabled;
+    this.version += 1;
+    this.touch();
+    return true;
   }
 
   clearTemporaryStorage(): void {
@@ -1003,6 +1069,12 @@ export class MedicalDocument {
       documentCountryCode: this.documentCountryCode,
       validatedExtraction: this.validatedExtraction,
       assignments: this.assignments,
+      ...(this.vaccinationReminders && {
+        vaccinationReminders: this.vaccinationReminders,
+        vaccinationReminderDueDays: vaccinationReminderDueDays(
+          this.vaccinationReminders,
+        ),
+      }),
       providerMetadata: this.providerMetadata,
       pdfRasterRescue: this.pdfRasterRescue,
       analysisInvocationArn: this.analysisInvocationArn,
@@ -1095,6 +1167,7 @@ export class MedicalDocument {
       data.replacementOfDocumentId,
       data.documentGroupId ?? data.id,
       data.uploadedBy ? { ...data.uploadedBy } : undefined,
+      data.vaccinationReminders,
     );
   }
 

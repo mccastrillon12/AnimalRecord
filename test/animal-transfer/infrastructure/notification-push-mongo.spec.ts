@@ -13,11 +13,66 @@ import { otpActor } from '../fixtures/transfer-otp.fixture';
 import {
   GENEALOGY_PUSH_PROTOCOL,
   GENEALOGY_RECEIVED_NOTICE,
+  VACCINATION_PUSH_PROTOCOL,
 } from '../../../src/context/notification/domain/notification-push';
+import { VACCINATION_REMINDER_NOTICE } from '../../../src/context/notification/domain/notification';
+import type { MongoVaccinationReminders } from '../../../src/context/medical-document/infrastructure/persistence/mongo/mongo-vaccination-reminders';
 import type { MongoGenealogyRequests } from '../../../src/context/animal-genealogy/infrastructure/mongo-genealogy-requests';
 
 describe('push Mongo adapter contract (no database connection)', () => {
   const activation = '2026-10-29T12:00:00.000Z';
+
+  it.each([true, false])(
+    'sends a vaccination push only if the current reminder is eligible (%s)',
+    async (current) => {
+      const fencePush = jest.fn().mockResolvedValue(current);
+      const f = pushFixture(activation, undefined, undefined, {
+        fencePush,
+      } as unknown as MongoVaccinationReminders);
+      const outbox = f.tables.notification_outbox.get(id(1))!;
+      delete outbox.transferId;
+      outbox.pushProtocol = VACCINATION_PUSH_PROTOCOL;
+      const notice = f.tables.notifications.get(id(2))!;
+      delete notice.transferId;
+      Object.assign(notice, {
+        animalId: id(4),
+        itemIds: [],
+        type: VACCINATION_REMINDER_NOTICE,
+        vaccinationReminder: {
+          documentId: id(5),
+          vaccinationId: 'rabies',
+          nextDoseDate: '2026-10-30',
+          daysBefore: 1,
+        },
+      });
+      await expect(f.processor.work()).resolves.toEqual([
+        current ? 'ACCEPTED' : 'NOT_GRANTED',
+      ]);
+      expect(fencePush).toHaveBeenCalledWith(
+        notice,
+        activation,
+        f.session,
+        f.connection,
+      );
+      if (current) {
+        expect(f.send).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: {
+              notificationId: id(2),
+              recipientId: otpActor,
+              vaccinationReminder: {
+                animalId: id(4),
+                documentId: id(5),
+                vaccinationId: 'rabies',
+              },
+            },
+          }),
+        );
+        await expect(f.processor.work()).resolves.toEqual([]);
+        expect(f.send).toHaveBeenCalledTimes(1);
+      } else expect(f.send).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
     ['disabled', undefined, true, []],

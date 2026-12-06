@@ -6,6 +6,7 @@ import {
   MedicalDocumentStatus,
   MedicalDocumentType,
 } from '../../../domain/medical-document';
+import type { VaccinationReminderSettings } from '../../../domain/vaccination-reminder-settings';
 
 export type MedicalDocumentMongoDocument =
   HydratedDocument<MedicalDocumentEntity>;
@@ -88,6 +89,12 @@ export class MedicalDocumentEntity {
 
   @Prop({ type: [MongooseSchema.Types.Mixed], default: [] })
   assignments: Array<Record<string, unknown>>;
+
+  @Prop({ type: [MongooseSchema.Types.Mixed], default: undefined })
+  vaccinationReminders?: VaccinationReminderSettings[];
+
+  @Prop({ type: [String], default: undefined })
+  vaccinationReminderDueDays?: string[];
 
   @Prop({ type: MongooseSchema.Types.Mixed })
   providerMetadata?: Record<string, unknown>;

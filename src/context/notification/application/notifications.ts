@@ -9,6 +9,8 @@ import { ResourceNotFoundError } from '../../shared/domain/errors/ResourceNotFou
 import {
   NOTIFICATION_TYPES,
   genealogyNoticeType,
+  validVaccinationReminder,
+  VACCINATION_REMINDER_NOTICE,
   NotificationAfter,
   NotificationRecord,
   NotificationResponse,
@@ -73,21 +75,25 @@ function response(
   )
     throw corrupt();
   const genealogy = genealogyNoticeType(row.type);
+  const vaccination = row.type === VACCINATION_REMINDER_NOTICE;
   if (
-    genealogy
-      ? !isUuid(row.genealogyRequestId ?? '') ||
-        !isUuid(row.animalId ?? '') ||
+    vaccination !== validVaccinationReminder(row.vaccinationReminder) ||
+    (!vaccination && row.vaccinationReminder !== undefined) ||
+    genealogy !== isUuid(row.genealogyRequestId ?? '') ||
+    (!genealogy && row.genealogyRequestId !== undefined) ||
+    (genealogy || vaccination
+      ? !isUuid(row.animalId ?? '') ||
         row.transferId !== undefined ||
         row.itemIds.length !== 0
-      : !isUuid(row.transferId ?? '') ||
-        row.genealogyRequestId !== undefined ||
-        row.animalId !== undefined
+      : !isUuid(row.transferId ?? '') || row.animalId !== undefined)
   )
     throw corrupt();
   return {
     id: row._id,
-    ...(genealogy
-      ? { genealogyRequestId: row.genealogyRequestId, animalId: row.animalId }
+    ...(genealogy && { genealogyRequestId: row.genealogyRequestId }),
+    ...(vaccination && { vaccinationReminder: row.vaccinationReminder }),
+    ...(genealogy || vaccination
+      ? { animalId: row.animalId }
       : { transferId: row.transferId }),
     type: row.type,
     itemIds: [...row.itemIds],

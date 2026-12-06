@@ -18,7 +18,12 @@ import {
 } from '../../animal-transfer/infrastructure/persistence/mongo/transfer-request.schema';
 import type { TransferRequestRecord } from '../../animal-transfer/domain/transfer-request';
 import { MongoGenealogyRequests } from '../../animal-genealogy/infrastructure/mongo-genealogy-requests';
-import { NotificationRecord } from '../domain/notification';
+import { MongoVaccinationReminders } from '../../medical-document/infrastructure/persistence/mongo/mongo-vaccination-reminders';
+import {
+  NotificationRecord,
+  validVaccinationReminder,
+  VACCINATION_REMINDER_NOTICE,
+} from '../domain/notification';
 import { DeviceRecord } from '../domain/notification-device';
 import {
   NotificationPushStore,
@@ -28,6 +33,7 @@ import {
   PUSH_ACTIVATION_FROM,
   PUSH_PROTOCOL,
   TRANSFER_RECEIVED_NOTICE,
+  VACCINATION_PUSH_PROTOCOL,
   PushAttempt,
   PushDelivery,
   PushGrant,
@@ -93,23 +99,30 @@ export class MongoNotificationPush implements NotificationPushStore {
     private readonly genealogyFrom?: string,
     @Optional()
     private readonly genealogy?: MongoGenealogyRequests,
+    @Optional()
+    private readonly vaccination?: MongoVaccinationReminders,
   ) {}
   private eligibility(field: 'createdAt' | 'sourceCreatedAt') {
     const transfers = {
       pushProtocol: PUSH_PROTOCOL,
       ...(this.activeFrom ? { [field]: { $gte: this.activeFrom } } : {}),
     };
-    return this.genealogyFrom
-      ? {
-          $or: [
-            transfers,
-            {
-              pushProtocol: GENEALOGY_PUSH_PROTOCOL,
-              [field]: { $gte: this.genealogyFrom },
-            },
-          ],
-        }
-      : transfers;
+    const sources: Array<
+      { pushProtocol: PushProtocol } & Partial<
+        Record<typeof field, { $gte: string }>
+      >
+    > = [transfers];
+    if (this.genealogyFrom)
+      sources.push({
+        pushProtocol: GENEALOGY_PUSH_PROTOCOL,
+        [field]: { $gte: this.genealogyFrom },
+      });
+    if (this.vaccination && this.activeFrom)
+      sources.push({
+        pushProtocol: VACCINATION_PUSH_PROTOCOL,
+        [field]: { $gte: this.activeFrom },
+      });
+    return sources.length === 1 ? transfers : { $or: sources };
   }
   async pending(limit: number): Promise<string[]> {
     try {
@@ -247,6 +260,7 @@ export class MongoNotificationPush implements NotificationPushStore {
       pushProtocol: PushProtocol;
       animalCount: number;
       animalId?: string;
+      vaccinationNotice?: NotificationRecord;
     }
   > {
     const row = await this.outbox
@@ -256,17 +270,21 @@ export class MongoNotificationPush implements NotificationPushStore {
       .exec();
     const protocol = row?.pushProtocol;
     const genealogy = protocol === GENEALOGY_PUSH_PROTOCOL;
+    const vaccination = protocol === VACCINATION_PUSH_PROTOCOL;
     const cutoff = genealogy ? this.genealogyFrom : this.activeFrom;
     if (
       !row ||
-      (protocol !== PUSH_PROTOCOL &&
-        (!genealogy || !date(cutoff) || !this.genealogy)) ||
+      (protocol !== PUSH_PROTOCOL && !genealogy && !vaccination) ||
+      (genealogy && (!date(cutoff) || !this.genealogy)) ||
+      (vaccination && (!date(cutoff) || !this.vaccination)) ||
       !isUuid(row._id) ||
       !isUuid(row.notificationId) ||
       (genealogy
         ? !isUuid(row.genealogyRequestId ?? '') || row.transferId !== undefined
-        : !isUuid(row.transferId ?? '') ||
-          row.genealogyRequestId !== undefined) ||
+        : row.genealogyRequestId !== undefined ||
+          (vaccination
+            ? row.transferId !== undefined
+            : !isUuid(row.transferId ?? ''))) ||
       !isUuid(row.userId) ||
       !['PENDING', 'EXPANDING', 'EXPANDED'].includes(row.status) ||
       !integer(row.revision) ||
@@ -286,7 +304,9 @@ export class MongoNotificationPush implements NotificationPushStore {
               genealogyRequestId: row.genealogyRequestId,
               type: GENEALOGY_RECEIVED_NOTICE,
             }
-          : { transferId: row.transferId, type: TRANSFER_RECEIVED_NOTICE }),
+          : vaccination
+            ? { type: VACCINATION_REMINDER_NOTICE }
+            : { transferId: row.transferId, type: TRANSFER_RECEIVED_NOTICE }),
       })
       .session(session)
       .lean()
@@ -294,7 +314,10 @@ export class MongoNotificationPush implements NotificationPushStore {
     if (
       !notice ||
       !Array.isArray(notice.itemIds) ||
-      (genealogy
+      vaccination !== validVaccinationReminder(notice.vaccinationReminder) ||
+      (!vaccination && notice.vaccinationReminder !== undefined) ||
+      (vaccination && notice.genealogyRequestId !== undefined) ||
+      (genealogy || vaccination
         ? notice.itemIds.length !== 0 ||
           !isUuid(notice.animalId ?? '') ||
           notice.transferId !== undefined
@@ -308,6 +331,7 @@ export class MongoNotificationPush implements NotificationPushStore {
       pushProtocol: protocol,
       animalCount: notice.itemIds.length,
       animalId: notice.animalId,
+      ...(vaccination && { vaccinationNotice: notice }),
     };
   }
   async expand(outboxId: string, pageSize: number) {
@@ -355,9 +379,10 @@ export class MongoNotificationPush implements NotificationPushStore {
           sourceCreatedAt: row.createdAt,
           outboxId: row._id,
           notificationId: row.notificationId,
-          ...(row.pushProtocol === GENEALOGY_PUSH_PROTOCOL
-            ? { genealogyRequestId: row.genealogyRequestId }
-            : { transferId: row.transferId }),
+          ...(row.genealogyRequestId && {
+            genealogyRequestId: row.genealogyRequestId,
+          }),
+          ...(row.transferId && { transferId: row.transferId }),
           userId: row.userId,
           installationId: device._id,
           deviceRevision: device.revision,
@@ -404,11 +429,13 @@ export class MongoNotificationPush implements NotificationPushStore {
         .lean()
         .exec();
       const genealogy = d?.pushProtocol === GENEALOGY_PUSH_PROTOCOL;
+      const vaccination = d?.pushProtocol === VACCINATION_PUSH_PROTOCOL;
       const cutoff = genealogy ? this.genealogyFrom : this.activeFrom;
       if (
         !d ||
         d.state !== 'READY' ||
-        (d.pushProtocol !== PUSH_PROTOCOL && (!genealogy || !cutoff))
+        (d.pushProtocol !== PUSH_PROTOCOL && !genealogy && !vaccination) ||
+        ((genealogy || vaccination) && !cutoff)
       )
         return null;
       if (cutoff && (!date(d.sourceCreatedAt) || d.sourceCreatedAt < cutoff))
@@ -508,6 +535,18 @@ export class MongoNotificationPush implements NotificationPushStore {
           await this.skip(d, session);
           return null;
         }
+      } else if (vaccination) {
+        if (!source.vaccinationNotice || !this.vaccination) throw unavailable();
+        const live = await this.vaccination.fencePush(
+          source.vaccinationNotice,
+          at,
+          session,
+          this.outbox.db,
+        );
+        if (!live) {
+          await this.skip(d, session);
+          return null;
+        }
       } else if (this.activeFrom) {
         // Serialize permission with accept, reject and expire on the same header.
         const pending = await this.requests!.updateOne(
@@ -583,9 +622,19 @@ export class MongoNotificationPush implements NotificationPushStore {
         animalCount: source.animalCount,
         data: {
           notificationId: d.notificationId,
-          ...(genealogy
-            ? { genealogyRequestId: d.genealogyRequestId }
-            : { transferId: d.transferId }),
+          ...(d.genealogyRequestId && {
+            genealogyRequestId: d.genealogyRequestId,
+          }),
+          ...(d.transferId && { transferId: d.transferId }),
+          ...(source.vaccinationNotice?.vaccinationReminder && {
+            vaccinationReminder: {
+              animalId: source.animalId!,
+              documentId:
+                source.vaccinationNotice.vaccinationReminder.documentId,
+              vaccinationId:
+                source.vaccinationNotice.vaccinationReminder.vaccinationId,
+            },
+          }),
           recipientId: d.userId,
         },
       };

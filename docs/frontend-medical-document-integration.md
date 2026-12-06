@@ -997,6 +997,90 @@ Efectos backend de la aceptacion:
 - Los demas datos siguen disponibles dentro de `validatedExtraction` para las
   pantallas medicas.
 
+#### Configurar recordatorios de vacunación durante la revisión
+
+En un `ACCEPT` con `finalCategory: "VACCINATION_CARD"`, cada próxima dosis
+confirmada se envía en `validatedExtraction.vaccinations[].nextDoseDate`.
+Si el tutor eligió avisos para esa vacuna, enviar además la propiedad
+opcional `vaccinationReminders`. Usar los IDs de la asignación y de la
+vacuna confirmada.
+
+```json
+{
+  "vaccinationReminders": [
+    {
+      "animalId": "<UUID del animal>",
+      "vaccinationId": "<id de la vacuna confirmada>",
+      "daysBefore": [7, 1, 0],
+      "enabled": true
+    }
+  ]
+}
+```
+
+`daysBefore` recibe días enteros de antelación y `0` indica el día de la
+dosis. Omitir la entrada si no se configuraron intervalos. Para guardar
+intervalos se requiere una próxima dosis válida en formato `YYYY-MM-DD`.
+El documento puede aceptarse sin esta configuración, incluso si la fecha
+está ausente o sigue siendo ambigua. Cada animal recibe solo las opciones
+que le corresponden.
+
+El documento aceptado devuelve sus configuraciones en `vaccinationReminders`,
+cada una con `animalId`, `vaccinationId`, `nextDoseDate`, `daysBefore` y
+`enabled`. Mostrar la fecha arriba en el detalle. Si falta fecha, ocultar
+el recuadro. Mostrar los intervalos como etiquetas de solo lectura cuando
+exista configuración. En el detalle se puede cambiar el interruptor con
+`PATCH /medical-documents/{documentId}/vaccination-reminders/{vaccinationId}`
+enviando solo `{ "documentVersion": 2, "enabled": false }`. Usar la versión
+vigente que devuelve el documento, refrescar ante `409` y usar el
+documento devuelto para actualizar la vista. `404` indica que no existe
+esa configuración para el carné actual.
+
+#### Mostrar y abrir los avisos de vacunación
+
+El backend revisa los intervalos cada minuto a partir de las 09:00 de
+Colombia. Si se guarda un intervalo que corresponde al día de hoy después
+de esa hora, el aviso puede llegar ese mismo día. Las fechas anteriores
+se omiten. Una transferencia entrega los intervalos futuros al tutor
+vigente y conserva los avisos ya publicados en la bandeja de su destinatario.
+
+`GET /notifications` y `GET /notifications/{id}` incluyen el nuevo tipo
+`ANIMAL_VACCINATION_REMINDER`. Usar `title` y `text` para la campanita y
+seguir usando las rutas de leído existentes. Además de los campos comunes,
+el aviso incluye `animalId` y `vaccinationReminder` con `documentId`,
+`vaccinationId`, `nextDoseDate` y `daysBefore`. Al abrirlo, consultar
+`GET /medical-documents/{documentId}` con la cuenta en sesión. Si el documento
+ya no está disponible para esa cuenta, mostrar ese estado en la app.
+
+FCM usa el mismo tipo en `data.type`, con `schemaVersion: "1"`,
+`notificationId`, `animalId`, `documentId` y `vaccinationId`. En Android,
+crear el canal `animal_vaccination` al inicializar las notificaciones.
+Desde el push usar el mismo destino. El aviso de campanita se guarda aunque
+el dispositivo no esté registrado o Firebase no pueda entregar el push.
+
+#### Probar recordatorios en el ambiente de integración
+
+1. Usar un Android y un iPhone de prueba con notificaciones permitidas.
+   Iniciar sesión con la cuenta que tiene el animal y dejar las apps en
+   segundo plano tras aceptar el carné en uno de los dispositivos.
+2. Después de las 09:00 de Colombia, revisar y aceptar un carné con la
+   fecha civil de hoy, `daysBefore: [0]` y `enabled: true`. Comprobar que
+   la respuesta de revisión devuelve la misma fecha, vacuna e intervalo
+   en `vaccinationReminders`.
+3. Verificar un solo aviso en la campanita, la apertura del carné correcto
+   desde la campanita y el push en cada dispositivo registrado. Probar
+   también la apertura desde el push y marcar el aviso como leído.
+4. Aceptar un segundo carné con la fecha de hoy y `enabled: false`. Verificar
+   que permanezca sin aviso. Encender el interruptor con el PATCH del detalle
+   y comprobar que genere un solo aviso durante ese día. Volver a abrir la
+   bandeja para comprobar que se conserva una sola entrada por carné e intervalo.
+
+Si falla, compartir plataforma, versión de app, hora de Colombia,
+`documentId`, `notificationId` si existe y el paso, estado HTTP y mensaje
+literal del backend. Indicar por separado si el aviso apareció en
+`GET /notifications`, si llegó el push y si se abrió el carné correcto.
+Omitir credenciales, tokens, enlaces firmados y datos clínicos.
+
 ### Paso 6B: rechazar
 
 El rechazo se usa cuando el usuario decide no conservar el documento.

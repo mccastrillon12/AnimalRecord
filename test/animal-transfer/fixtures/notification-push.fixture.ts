@@ -30,6 +30,7 @@ export function pushFixture(
   activeFrom?: string,
   genealogyFrom?: string,
   genealogy?: PushModels[9],
+  vaccination?: PushModels[10],
 ) {
   const tables = Object.fromEntries(
     pushNames.map((n) => [n, new Map<string, Row>()]),
@@ -265,6 +266,7 @@ export function pushFixture(
     models[6] as unknown as Models[7],
     genealogyFrom,
     genealogy,
+    vaccination,
   );
   const send = jest
     .fn<Promise<PushOutcome>, [unknown]>()

@@ -49,6 +49,7 @@ describe('Notification Mongo query contracts, no Mongo connection', () => {
       'transferId',
       'type',
       'userId',
+      'vaccinationReminder',
     ]);
   });
   it('performs the scoped unread count with bounded primary/majority read rather than loading notifications', async () => {

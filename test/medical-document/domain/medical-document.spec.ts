@@ -811,4 +811,79 @@ describe('MedicalDocument', () => {
       { animalId: secondAnimal, storageKey: 'final/second/source.pdf' },
     ]);
   });
+
+  it('keeps an unchanged vaccination reminder and drops it when the next dose changes on replacement', () => {
+    const document = analyzedDocument();
+    const vaccination: MedicalDocumentExtraction = {
+      ...extraction,
+      documentType: MedicalDocumentType.VaccinationCard,
+      diagnoses: [],
+      medications: [],
+      vaccinations: [
+        {
+          id: 'rabies',
+          name: 'Rabia',
+          applicationDate: '2026-03-10',
+          nextDoseDate: '2027-03-10',
+        },
+      ],
+    };
+    const assignment = { animalId, extractedItemIds: ['rabies'] };
+    document.accept(
+      1,
+      MedicalDocumentType.VaccinationCard,
+      vaccination,
+      [assignment],
+      documentLocations,
+    );
+    const settings = {
+      animalId,
+      vaccinationId: 'rabies',
+      nextDoseDate: '2027-03-10',
+      daysBefore: [7, 1],
+      enabled: false,
+    };
+    document.vaccinationReminders = [settings];
+    const replace = (reviewed: MedicalDocumentExtraction) => {
+      const candidate = MedicalDocument.create(
+        document.ownerId,
+        [animalId],
+        'vaccination.pdf',
+        'application/pdf',
+        100,
+        'intake/replacement/source.pdf',
+        undefined,
+        MedicalDocumentType.VaccinationCard,
+        undefined,
+        document.id,
+        document.documentGroupId,
+      );
+      candidate.markAnalyzing();
+      candidate.completeAnalysis(
+        MedicalDocumentType.VaccinationCard,
+        [{ category: MedicalDocumentType.VaccinationCard }],
+        { [MedicalDocumentType.VaccinationCard]: reviewed },
+        { provider: 'TEST' },
+      );
+      document.replaceAcceptedContent(
+        document.version,
+        candidate,
+        MedicalDocumentType.VaccinationCard,
+        undefined,
+        reviewed,
+        assignment,
+        documentLocations[0],
+      );
+    };
+    replace(vaccination);
+    expect(document.vaccinationReminders).toEqual([settings]);
+    replace({
+      ...vaccination,
+      vaccinations: vaccination.vaccinations.map((vaccine) => ({
+        ...vaccine,
+        nextDoseDate: '2027-04-10',
+      })),
+    });
+    expect(document.toPrimitives().vaccinationReminders).toEqual([]);
+  });
 });
