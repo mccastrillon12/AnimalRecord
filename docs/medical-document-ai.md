@@ -38,9 +38,14 @@ Configuración de vacunación. La revisión inicial valida los recordatorios
 por vacuna y por animal antes de copiar el archivo. Cada copia aceptada
 persiste sus ajustes junto con la extracción, con fecha civil confirmada
 y antelaciones explícitas. El PATCH de activación usa la versión del
-documento y el coordinador de escritura por animal. El análisis de BDA
-y el almacenamiento S3 siguen sus flujos existentes. Sigue pendiente el
-ejecutor de avisos.
+documento y el coordinador de escritura por animal. El backend consulta por
+minuto las fechas civiles indexadas en `medical_documents`, desde las 09:00
+de Colombia. Prepara sus índices al arrancar y completa las fechas derivadas
+de configuraciones existentes. La publicación comprueba la asignación
+confirmada, la versión del carné y el control de propiedad y guarda la
+campanita y el outbox en una transacción con ID estable por intervalo.
+El permiso de entrega de FCM comprueba de nuevo el día, la configuración y
+el tutor. El análisis de BDA y el almacenamiento S3 siguen sus flujos existentes.
 [Contrato para Flutter](./frontend-medical-document-integration.md#configurar-recordatorios-de-vacunación-durante-la-revisión).
 
 Block 338 stores `uploadedBy: { id, name?, uploadedAt }` at authenticated

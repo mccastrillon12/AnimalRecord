@@ -948,8 +948,10 @@ de detalle no ofrece edición clínica posterior. El reemplazo de archivo en
    Una fecha ausente, imposible o ambigua permite archivar el documento sin
    un recordatorio activo. Para guardar intervalos, la revisión debe enviar
    `nextDoseDate` como fecha civil válida `YYYY-MM-DD`. La fecha de vencimiento
-   del lote conserva su propio campo. La hora, la zona y el cálculo UTC se
-   resuelven al desarrollar el envío programado.
+   del lote conserva su propio campo. Para el primer envío se usan las 09:00 de
+   Colombia (`America/Bogota`). Un aviso habilitado después de esa hora, o
+   pendiente por un reinicio, puede emitirse durante ese mismo día civil.
+   Los intervalos de días anteriores se omiten.
 3. **Configuración durable.** La aceptación guarda la configuración junto con
    la copia independiente de cada animal. Identifica la vacuna por su ID en
    la extracción confirmada y el animal por su asignación. Guarda el día civil,
@@ -964,7 +966,7 @@ de detalle no ofrece edición clínica posterior. El reemplazo de archivo en
    procesador de push existente. Bandeja durable sin token
    o push fallido; aceptación FCM no significa entrega, lectura ni dosis aplicada.
    No usar temporizadores individuales en memoria o la app abierta como agenda.
-5. **Arquitectura de envío pendiente.** Separar el ejecutor de la IA y del
+5. **Arquitectura de envío.** Separar el ejecutor de la IA y del
    transporte Firebase. Usar la bandeja común con una referencia al
    recordatorio, siguiendo los tipos por recurso de transferencias y genealogía.
    El ejecutor revalida su documento, estado y fecha antes de emitir un aviso.
@@ -973,22 +975,19 @@ de detalle no ofrece edición clínica posterior. El reemplazo de archivo en
 Descartar un reemplazo conserva la configuración vigente. Al confirmar un
 reemplazo, conservar solo las configuraciones cuya vacuna mantiene ID, nombre,
 fecha de aplicación registrada y próxima dosis y sigue asignada al mismo animal
-en un carné de vacunación. El ejecutor deberá resolver al tutor vigente y emitir
+en un carné de vacunación. El ejecutor resuelve al tutor vigente y emite
 avisos exclusivamente desde el documento activo. El historial conserva la
 información del documento a la fecha de corte.
 
-**Pendiente para el envío:** hora/zona, tratamiento de fecha pasada o
-guardado dentro del plazo de preaviso, cambio de dueño después de emitir un aviso,
-completar/reprogramar/cancelar desde la agenda y coincidencias entre documentos
-distintos. Propuesta para guardado tardío: avisar una vez si la dosis aún es futura;
-para dosis pasadas, no emitir retroactivamente sin una regla acordada. La clave
-documento/vacuna evita replays técnicos, pero no deduplica clínicamente dos carnés:
-no fusionar, sustituir ni dar por aplicada una dosis solo por coincidencia de nombre.
+El aviso corresponde al tutor vigente al emitirse. Si el animal cambia de dueño
+antes de autorizar el push, se descarta ese envío. Los avisos ya emitidos se
+conservan con su destinatario y el mismo intervalo es único por documento y
+vacuna. Completar, reprogramar o cancelar desde la agenda queda para esa
+entrega. Las coincidencias entre carnés distintos mantienen sus orígenes.
 
-Validación a implementar: aceptación repetida y multianimal, fechas ambiguas/ausentes,
-reemplazo/descartado/eliminación, reinicio y dos ejecutores, transferencias concurrentes,
-ausencia/rotación de token, fallo FCM y documentos repetidos. Primera fase con reloj,
-Mongo y FCM simulados; prueba operativa real requiere autorización específica.
+La validación local usa reloj controlado, Mongo simulado y transporte FCM
+simulado. Queda por comprobar la entrega de FCM y apertura desde Flutter
+en el ambiente de integración.
 
 ### Presentacion localizada de campos
 

@@ -2,7 +2,10 @@ import { v4 as uuidv4 } from 'uuid';
 import { ConflictError } from '../../shared/domain/errors/ConflictError';
 import { InvalidArgumentError } from '../../shared/domain/errors/InvalidArgumentError';
 import { ResourceNotFoundError } from '../../shared/domain/errors/ResourceNotFoundError';
-import type { VaccinationReminderSettings } from './vaccination-reminder-settings';
+import {
+  type VaccinationReminderSettings,
+  vaccinationReminderDueDays,
+} from './vaccination-reminder-settings';
 
 export enum MedicalDocumentType {
   Prescription = 'PRESCRIPTION',
@@ -339,6 +342,7 @@ export type MedicalDocumentPrimitiveType = {
   validatedExtraction?: MedicalDocumentExtraction;
   assignments: MedicalDocumentAssignment[];
   vaccinationReminders?: VaccinationReminderSettings[];
+  vaccinationReminderDueDays?: string[];
   providerMetadata?: MedicalDocumentProviderMetadata;
   pdfRasterRescue?: MedicalDocumentPdfRasterRescueState;
   analysisInvocationArn?: string;
@@ -1067,6 +1071,9 @@ export class MedicalDocument {
       assignments: this.assignments,
       ...(this.vaccinationReminders && {
         vaccinationReminders: this.vaccinationReminders,
+        vaccinationReminderDueDays: vaccinationReminderDueDays(
+          this.vaccinationReminders,
+        ),
       }),
       providerMetadata: this.providerMetadata,
       pdfRasterRescue: this.pdfRasterRescue,

@@ -15,13 +15,55 @@ export type VaccinationReminderSettings = VaccinationReminderSelection & {
   nextDoseDate: string;
 };
 
-function isCivilDate(value: string | undefined): value is string {
+export function isCivilDate(value: string | undefined): value is string {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = new Date(value + 'T00:00:00.000Z');
   return (
     Number.isFinite(parsed.getTime()) &&
     parsed.toISOString().slice(0, 10) === value
   );
+}
+
+const dayMs = 86_400_000;
+const colombiaOffsetMs = 5 * 3_600_000;
+
+export function vaccinationNoticeDay(at: Date): string | undefined {
+  const local = new Date(at.getTime() - colombiaOffsetMs);
+  return local.getUTCHours() >= 9
+    ? local.toISOString().slice(0, 10)
+    : undefined;
+}
+
+export function vaccinationIntervalDay(
+  nextDoseDate: string,
+  daysBefore: number,
+) {
+  if (
+    !isCivilDate(nextDoseDate) ||
+    !Number.isSafeInteger(daysBefore) ||
+    daysBefore < 0
+  )
+    return undefined;
+  const localDate = new Date(
+    Date.parse(nextDoseDate + 'T00:00:00.000Z') - daysBefore * dayMs,
+  );
+  if (!Number.isFinite(localDate.getTime()) || localDate.getUTCFullYear() < 1)
+    return undefined;
+  return localDate.toISOString().slice(0, 10);
+}
+
+export function vaccinationReminderDueDays(
+  settings: readonly VaccinationReminderSettings[],
+) {
+  const days = new Set<string>();
+  for (const reminder of settings) {
+    if (!reminder.enabled) continue;
+    for (const interval of reminder.daysBefore) {
+      const day = vaccinationIntervalDay(reminder.nextDoseDate, interval);
+      if (day) days.add(day);
+    }
+  }
+  return [...days].sort();
 }
 
 export function prepareVaccinationReminders(

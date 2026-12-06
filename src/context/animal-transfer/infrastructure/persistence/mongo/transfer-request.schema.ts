@@ -10,10 +10,12 @@ import {
   NOTIFICATION_TYPES,
   genealogyNoticeType,
   NotificationRecord,
+  VACCINATION_REMINDER_NOTICE,
 } from '../../../../notification/domain/notification';
 import {
   PUSH_PROTOCOL,
   GENEALOGY_PUSH_PROTOCOL,
+  VACCINATION_PUSH_PROTOCOL,
   PushOutbox,
 } from '../../../../notification/domain/notification-push';
 export const TRANSFER_REQUEST_MODEL = 'AnimalTransferRequest';
@@ -142,7 +144,10 @@ export const TransferNoticeSchema = new Schema<TransferNotice>(
     transferId: {
       type: String,
       required: function (this: TransferNotice) {
-        return !genealogyNoticeType(this.type);
+        return (
+          !genealogyNoticeType(this.type) &&
+          this.type !== VACCINATION_REMINDER_NOTICE
+        );
       },
     },
     genealogyRequestId: {
@@ -154,9 +159,13 @@ export const TransferNoticeSchema = new Schema<TransferNotice>(
     animalId: {
       type: String,
       required: function (this: TransferNotice) {
-        return genealogyNoticeType(this.type);
+        return (
+          genealogyNoticeType(this.type) ||
+          this.type === VACCINATION_REMINDER_NOTICE
+        );
       },
     },
+    vaccinationReminder: { type: Schema.Types.Mixed },
     type: {
       type: String,
       enum: NOTIFICATION_TYPES,
@@ -180,7 +189,10 @@ export const TransferOutboxSchema = new Schema<TransferOutbox>(
     transferId: {
       type: String,
       required: function (this: TransferOutbox) {
-        return this.pushProtocol !== GENEALOGY_PUSH_PROTOCOL;
+        return (
+          this.pushProtocol !== GENEALOGY_PUSH_PROTOCOL &&
+          this.pushProtocol !== VACCINATION_PUSH_PROTOCOL
+        );
       },
     },
     genealogyRequestId: {
@@ -198,7 +210,12 @@ export const TransferOutboxSchema = new Schema<TransferOutbox>(
     attempts: { type: Number, required: true },
     pushProtocol: {
       type: String,
-      enum: ['DEVICE_REVISION_V1', PUSH_PROTOCOL, GENEALOGY_PUSH_PROTOCOL],
+      enum: [
+        'DEVICE_REVISION_V1',
+        PUSH_PROTOCOL,
+        GENEALOGY_PUSH_PROTOCOL,
+        VACCINATION_PUSH_PROTOCOL,
+      ],
     },
     cursor: String,
     revision: Number,

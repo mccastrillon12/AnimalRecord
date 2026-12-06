@@ -8,18 +8,20 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-05. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
-- **Configuración de recordatorios de vacunación, 2026-12-05.** Rama
-  `feature/vaccination-reminders` desde `695660f` de `origin/main`.
-  La revisión de un carné permite guardar intervalos por vacuna y animal
-  cuando la próxima dosis confirmada tiene fecha civil válida. Cada copia
-  aceptada conserva sus propios ajustes. El detalle expone el interruptor
-  con control de versión. Un reemplazo conserva la configuración solo si
-  coincide la vacuna confirmada, sigue asignada y la fecha no cambia.
-  Pasaron 198 pruebas del módulo, 37 enfocadas en el cierre, compilación
-  y lint. **Siguiente.** Implementar el ejecutor durable de fechas y los
-  avisos de campanita y push con el tutor vigente. Queda definir la hora,
-  la zona y el tratamiento de avisos cuyo intervalo ya pasó.
-  [Contrato de revisión](./frontend-medical-document-integration.md#configurar-recordatorios-de-vacunación-durante-la-revisión).
+- **Recordatorios de vacunación, 2026-12-05.** Rama
+  `feature/vaccination-reminders`, base verificada `a6b9eb5`. La revisión
+  guarda intervalos por vacuna confirmada y animal. El detalle expone el
+  interruptor con versión. El ejecutor prepara sus índices al arrancar y
+  publica campanita y outbox por cada intervalo desde las 09:00 de Colombia,
+  con recuperación durante el mismo día civil. Evita duplicados y revalida
+  el documento y tutor antes del push. Reutiliza la configuración desplegada
+  de FCM. Pasaron la compilación, lint y 4.165 pruebas locales de documentos
+  médicos, transferencias y genealogía, incluidos reinicio, cambio de dueño
+  y reversión de escritura simulada.
+  **Siguiente.** Despliegue a cargo del equipo y prueba integrada de
+  campanita, apertura del carné y entrega FCM en Android e iOS. Sin cambios
+  en producción, AWS ni Flutter durante este bloque.
+  [Contrato de integración](./frontend-medical-document-integration.md#mostrar-y-abrir-los-avisos-de-vacunación).
 
 - **Sustitución con invitaciones por cría, 2026-12-05.** Base verificada
   `60b03c9` en `feature/animal-genealogy`. Tras retirar una pareja manual,

@@ -1,4 +1,5 @@
 import { request } from 'node:https';
+import { VACCINATION_REMINDER_NOTICE } from '../domain/notification';
 import {
   type NotificationPushProvider,
   type PushProviderResult,
@@ -136,9 +137,16 @@ export class FcmNotificationPush {
     if (!bearer) throw new Error('FCM access token is unavailable');
     return {
       send: async ({ token, animalCount, data }) => {
-        if (Boolean(data.genealogyRequestId) === Boolean(data.transferId))
+        if (
+          [
+            data.genealogyRequestId,
+            data.transferId,
+            data.vaccinationReminder,
+          ].filter(Boolean).length !== 1
+        )
           throw new Error('A push requires one notification resource');
         const genealogy = Boolean(data.genealogyRequestId);
+        const vaccination = data.vaccinationReminder;
         const count =
           animalCount === 1 ? '1 animal' : `${animalCount} animales`;
         const reply = await this.post(
@@ -147,37 +155,46 @@ export class FcmNotificationPush {
           JSON.stringify({
             message: {
               token,
-              notification: genealogy
+              notification: vaccination
                 ? {
-                    title: 'Solicitud de parentesco',
-                    body: 'Tienes una solicitud de parentesco pendiente.',
+                    title: 'Recordatorio de vacunación',
+                    body: 'Consulta la próxima dosis de tu animal.',
                   }
-                : {
-                    title: `¡Te acaban de transferir ${count}!`,
-                    body:
-                      animalCount === 1
-                        ? 'Acéptalo y hazle seguimiento a su información.'
-                        : 'Acéptalos y hazle seguimiento a su información.',
-                  },
+                : genealogy
+                  ? {
+                      title: 'Solicitud de parentesco',
+                      body: 'Tienes una solicitud de parentesco pendiente.',
+                    }
+                  : {
+                      title: `¡Te acaban de transferir ${count}!`,
+                      body:
+                        animalCount === 1
+                          ? 'Acéptalo y hazle seguimiento a su información.'
+                          : 'Acéptalos y hazle seguimiento a su información.',
+                    },
               data: {
                 schemaVersion: '1',
                 notificationId: data.notificationId,
-                ...(genealogy
-                  ? {
-                      type: GENEALOGY_RECEIVED_NOTICE,
-                      genealogyRequestId: data.genealogyRequestId,
-                    }
-                  : {
-                      type: TRANSFER_RECEIVED_NOTICE,
-                      transferId: data.transferId,
-                    }),
+                ...(vaccination
+                  ? { type: VACCINATION_REMINDER_NOTICE, ...vaccination }
+                  : genealogy
+                    ? {
+                        type: GENEALOGY_RECEIVED_NOTICE,
+                        genealogyRequestId: data.genealogyRequestId,
+                      }
+                    : {
+                        type: TRANSFER_RECEIVED_NOTICE,
+                        transferId: data.transferId,
+                      }),
               },
               android: {
                 priority: 'HIGH',
                 notification: {
-                  channel_id: genealogy
-                    ? 'animal_genealogy'
-                    : 'animal_transfers',
+                  channel_id: vaccination
+                    ? 'animal_vaccination'
+                    : genealogy
+                      ? 'animal_genealogy'
+                      : 'animal_transfers',
                 },
               },
               apns: {

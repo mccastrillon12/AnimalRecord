@@ -39,6 +39,8 @@ import { MedicalDocumentFieldCatalog } from '../../context/medical-document/appl
 import { MedicalDocumentReplacementService } from '../../context/medical-document/application/medical-document-replacement-service';
 import { MedicalDocumentAssociationRemover } from '../../context/medical-document/application/medical-document-association-remover';
 import { MedicalDocumentWriteCoordinator } from '../../context/medical-document/application/medical-document-write-coordinator';
+import { VaccinationReminderRunner } from './vaccination-reminder-runner';
+import { VaccinationReminderStorageModule } from './vaccination-reminder-storage.module';
 import {
   AnimalMedicalDocumentController,
   MedicalDocumentController,
@@ -58,6 +60,7 @@ import {
     AuthModule,
     AnimalModule,
     EnvironmentConfigModule,
+    VaccinationReminderStorageModule,
   ],
   controllers: [MedicalDocumentController, AnimalMedicalDocumentController],
   providers: [
@@ -99,6 +102,7 @@ import {
     MedicalDocumentReplacementService,
     MedicalDocumentAssociationRemover,
     MedicalDocumentWriteCoordinator,
+    VaccinationReminderRunner,
   ],
 })
 export class MedicalDocumentModule {}

@@ -4,6 +4,31 @@ import { notificationFixture } from '../fixtures/notification.fixture';
 import { otpActor, otpOther } from '../fixtures/transfer-otp.fixture';
 
 describe('Notifications with simulated storage, no external delivery', () => {
+  it('exposes vaccination routing metadata and unread tracking without a transfer ID', async () => {
+    const f = notificationFixture(1);
+    const row = f.rows[0];
+    delete row.transferId;
+    Object.assign(row, {
+      type: 'ANIMAL_VACCINATION_REMINDER',
+      animalId: f.id(1),
+      itemIds: [],
+      vaccinationReminder: {
+        documentId: f.id(2),
+        vaccinationId: 'vaccine-1',
+        nextDoseDate: '2026-10-30',
+        daysBefore: 1,
+      },
+    });
+    const found = await f.service.get(otpActor, row._id);
+    expect(found).toMatchObject({
+      type: 'ANIMAL_VACCINATION_REMINDER',
+      animalId: f.id(1),
+      vaccinationReminder: row.vaccinationReminder,
+    });
+    expect(found).not.toHaveProperty('transferId');
+    await f.service.markRead(otpActor, row._id);
+    expect(await f.service.unreadCount(otpActor)).toEqual({ count: 0 });
+  });
   it('includes reject-all notices in the inbox, unread count and read tracking', async () => {
     const f = notificationFixture(1);
     f.rows[0].type = 'TRANSFER_REQUEST_REJECTED';

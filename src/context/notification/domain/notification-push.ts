@@ -1,6 +1,7 @@
 // New requests opt in explicitly. Rows from the dormant generic queue stay isolated.
 export const PUSH_PROTOCOL = 'TRANSFER_RECEIVED_V1' as const;
 export const GENEALOGY_PUSH_PROTOCOL = 'GENEALOGY_RECEIVED_V1' as const;
+export const VACCINATION_PUSH_PROTOCOL = 'VACCINATION_REMINDER_V1' as const;
 export const TRANSFER_RECEIVED_NOTICE = 'ANIMAL_TRANSFER_RECEIVED' as const;
 export const GENEALOGY_RECEIVED_NOTICE =
   'ANIMAL_GENEALOGY_REQUEST_RECEIVED' as const;
@@ -10,7 +11,8 @@ export const GENEALOGY_PUSH_ACTIVATION_FROM = Symbol(
 );
 export type PushProtocol =
   | typeof PUSH_PROTOCOL
-  | typeof GENEALOGY_PUSH_PROTOCOL;
+  | typeof GENEALOGY_PUSH_PROTOCOL
+  | typeof VACCINATION_PUSH_PROTOCOL;
 export type PushOutbox = {
   _id: string;
   notificationId: string;
@@ -69,6 +71,11 @@ export type PushGrant = {
     notificationId: string;
     transferId?: string;
     genealogyRequestId?: string;
+    vaccinationReminder?: {
+      animalId: string;
+      documentId: string;
+      vaccinationId: string;
+    };
     recipientId: string;
   }>;
 };

@@ -33,6 +33,7 @@ import { Notifications } from '../../context/notification/application/notificati
 import {
   NOTIFICATION_TYPES,
   type NotificationRecord,
+  type VaccinationReminderReference,
 } from '../../context/notification/domain/notification';
 import { InvalidArgumentError } from '../../context/shared/domain/errors/InvalidArgumentError';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -56,11 +57,19 @@ export class NotificationPageDto {
 export class NotificationIdDto {
   @ApiProperty({ format: 'uuid' }) @IsUUID() id: string;
 }
+class VaccinationReminderReferenceDto implements VaccinationReminderReference {
+  @ApiProperty({ format: 'uuid' }) documentId: string;
+  @ApiProperty() vaccinationId: string;
+  @ApiProperty({ format: 'date' }) nextDoseDate: string;
+  @ApiProperty({ minimum: 0 }) daysBefore: number;
+}
 export class NotificationResponseDto {
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiPropertyOptional({ format: 'uuid' }) transferId?: string;
   @ApiPropertyOptional({ format: 'uuid' }) genealogyRequestId?: string;
   @ApiPropertyOptional({ format: 'uuid' }) animalId?: string;
+  @ApiPropertyOptional({ type: VaccinationReminderReferenceDto })
+  vaccinationReminder?: VaccinationReminderReference;
   @ApiProperty({ enum: NOTIFICATION_TYPES })
   type: NotificationRecord['type'];
   @ApiProperty({ type: [String] }) itemIds: string[];

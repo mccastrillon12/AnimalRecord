@@ -175,6 +175,40 @@ describe('transfer push runtime and FCM HTTP v1 payload, no network', () => {
     expect(payload).not.toContain(id(4));
   });
 
+  it('sends a generic vaccination push with the route data', async () => {
+    const f = fixture();
+    const reference = {
+      animalId: id(1),
+      documentId: id(3),
+      vaccinationId: 'vaccine-1',
+    };
+    await expect(
+      (await f.fcm.authorize()).send({
+        ...input,
+        animalCount: 0,
+        data: {
+          notificationId: id(2),
+          recipientId: id(4),
+          vaccinationReminder: reference,
+        },
+      }),
+    ).resolves.toBe('ACCEPTED');
+    const payload = f.post.mock.calls[0][2];
+    expect(JSON.parse(payload)).toMatchObject({
+      message: {
+        notification: { title: 'Recordatorio de vacunación' },
+        android: { notification: { channel_id: 'animal_vaccination' } },
+        data: {
+          schemaVersion: '1',
+          type: 'ANIMAL_VACCINATION_REMINDER',
+          notificationId: id(2),
+          ...reference,
+        },
+      },
+    });
+    expect(payload).not.toMatch(/recipientId|transferId|nextDoseDate/);
+  });
+
   it.each([
     [rejection(404, 'NOT_FOUND', 'UNREGISTERED'), 'INVALID_TOKEN'],
     [rejection(404, 'NOT_FOUND'), 'PERMANENT_REJECTION'],

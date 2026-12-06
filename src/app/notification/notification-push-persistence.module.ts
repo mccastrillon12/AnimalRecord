@@ -13,6 +13,7 @@ import {
   PUSH_ACTIVATION_FROM,
 } from '../../context/notification/domain/notification-push';
 import { RegisteredGenealogyStorageModule } from '../animal-genealogy/registered-genealogy-storage.module';
+import { VaccinationReminderStorageModule } from '../medical-document/vaccination-reminder-storage.module';
 import {
   NOTIFICATION_DEVICE_MODEL,
   NOTIFICATION_DEVICE_TOKEN_MODEL,
@@ -53,6 +54,7 @@ export class NotificationPushPersistenceModule {
       module: NotificationPushPersistenceModule,
       imports: [
         ...(genealogyFrom ? [RegisteredGenealogyStorageModule] : []),
+        VaccinationReminderStorageModule,
         MongooseModule.forFeature([
           { name: TRANSFER_REQUEST_MODEL, schema: TransferRequestSchema },
         ]),

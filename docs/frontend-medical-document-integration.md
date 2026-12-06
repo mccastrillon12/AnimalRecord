@@ -1036,8 +1036,35 @@ vigente que devuelve el documento, refrescar ante `409` y usar el
 documento devuelto para actualizar la vista. `404` indica que no existe
 esa configuración para el carné actual.
 
-Este bloque persiste la configuración. El envío programado a campanita y
-push queda para el bloque del ejecutor.
+#### Mostrar y abrir los avisos de vacunación
+
+El backend revisa los intervalos cada minuto a partir de las 09:00 de
+Colombia. Si se guarda un intervalo que corresponde al día de hoy después
+de esa hora, el aviso puede llegar ese mismo día. Las fechas anteriores
+se omiten. Una transferencia entrega los intervalos futuros al tutor
+vigente y conserva los avisos ya publicados en la bandeja de su destinatario.
+
+`GET /notifications` y `GET /notifications/{id}` incluyen el nuevo tipo
+`ANIMAL_VACCINATION_REMINDER`. Usar `title` y `text` para la campanita y
+seguir usando las rutas de leído existentes. Además de los campos comunes,
+el aviso incluye `animalId` y `vaccinationReminder` con `documentId`,
+`vaccinationId`, `nextDoseDate` y `daysBefore`. Al abrirlo, consultar
+`GET /medical-documents/{documentId}` con la cuenta en sesión. Si el documento
+ya no está disponible para esa cuenta, mostrar ese estado en la app.
+
+FCM usa el mismo tipo en `data.type`, con `schemaVersion: "1"`,
+`notificationId`, `animalId`, `documentId` y `vaccinationId`. En Android,
+crear el canal `animal_vaccination` al inicializar las notificaciones.
+Desde el push usar el mismo destino y los
+permisos de siempre. El aviso de campanita se guarda aunque el dispositivo
+no esté registrado o Firebase no pueda entregar el push.
+
+Para probar en el ambiente de integración, aceptar un carné con fecha de
+próxima dosis de hoy e intervalo `[0]`, después de las 09:00 de Colombia.
+Comprobar una entrada de campanita, la apertura del documento y el push en un
+dispositivo registrado. Repetir con otro carné y el interruptor apagado para
+comprobar que no genera aviso. El push reutiliza la configuración desplegada
+de FCM, la fecha de activación `TRANSFER_PUSH_FROM` y el registro de dispositivos.
 
 ### Paso 6B: rechazar
 

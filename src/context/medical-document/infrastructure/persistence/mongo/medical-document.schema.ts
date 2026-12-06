@@ -93,6 +93,9 @@ export class MedicalDocumentEntity {
   @Prop({ type: [MongooseSchema.Types.Mixed], default: undefined })
   vaccinationReminders?: VaccinationReminderSettings[];
 
+  @Prop({ type: [String], default: undefined })
+  vaccinationReminderDueDays?: string[];
+
   @Prop({ type: MongooseSchema.Types.Mixed })
   providerMetadata?: Record<string, unknown>;
 
