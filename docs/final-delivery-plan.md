@@ -8,6 +8,19 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-06. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **409 al aceptar un traspaso sucesivo, 2026-12-06.** Base `e153ebc` de
+  `origin/main` en `fix/transfer-inherited-media`. El mensaje se emite al
+  verificar un archivo heredado de la publicación anterior. Los vínculos
+  de Genealogía se capturan por separado, al confirmar el cambio de dueño.
+  Se reprodujo el 409 por un recibo faltante y se comprobó que la decisión
+  queda pendiente, sin cambios de dueño, copias nuevas ni corte de
+  Genealogía. El evento `transfer-inherited-source-unverified` identifica
+  el tipo de archivo y el motivo del bloqueo. Pasaron compilación, lint y
+  257 pruebas en 9 suites con Mongo y S3 simulados. **Siguiente.** Revisar
+  en modo de solo lectura el expediente previo y sus archivos en el
+  ambiente del reporte para confirmar qué referencia falló.
+  [Diagnóstico operativo](./application-map.md#activación-del-primer-traspaso-en-lightsail).
+
 - **Fecha automática de fallecimiento, 2026-12-06.** Implementada localmente
   en `feature/automatic-death-date`, desde `5902d5d` de `origin/main`.
   `PUT /animals/{id}` toma el día de confirmación en `America/Bogota` al

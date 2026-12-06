@@ -1169,6 +1169,12 @@ de Watchtower. El resultado de esta recuperación se registra en el plan.
    El evento `transfer-s3-copy-response-unconfirmed` registra el estado
    de S3 cuando está disponible, con los identificadores de objetos y los
    datos de la solicitud excluidos.
+   Ante el 409 `The inherited source is not a published direct copy`,
+   correlacionar `transfer-inherited-source-unverified` por `transferId`.
+   El evento identifica el animal, el archivo del período anterior, el tipo
+   de medio y si falta el destino publicado o su recibo. Registra un hash
+   de la clave, sin incluir el nombre del archivo ni su URL. La revisión de
+   ese origen se hace antes de guardar la decisión o durante la captura.
    Una copia sin resultado verificable conserva la reserva. La ausencia
    de un objeto no justifica repetir el permiso emitido ni borrar claves.
    Las versiones antiguas con ID `null` quedan para el preparador

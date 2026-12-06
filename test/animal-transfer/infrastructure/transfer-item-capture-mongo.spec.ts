@@ -1,4 +1,4 @@
-import { type DynamicModule, Global, Module } from '@nestjs/common';
+import { type DynamicModule, Global, Logger, Module } from '@nestjs/common';
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
@@ -1652,6 +1652,40 @@ describe('Direct acceptance in the application bucket', () => {
           expect(f.state.db).toEqual(denied);
           expect(send).toHaveBeenCalledTimes(beforeDenialCopies);
           f.state.db.archives[0].directTransfer = previousPublication;
+          if (kind === 'photo') {
+            const file = f.state.db.files[0];
+            const copies = file.directCopies as ArchiveFile['directCopies'];
+            file.directCopies = {
+              ...copies,
+              recipient: { plan: copies?.recipient?.plan },
+            };
+            const beforeConflict = structuredClone(f.state.db);
+            const warn = jest.spyOn(Logger.prototype, 'warn');
+            try {
+              const conflict = await back
+                .decide('recipient', nextOperation)
+                .send(nextBody)
+                .expect(409);
+              expect(conflict.body).toMatchObject({
+                message: 'The inherited source is not a published direct copy',
+              });
+              expect(warn).toHaveBeenCalledWith({
+                event: 'transfer-inherited-source-unverified',
+                transferId: nextTransfer,
+                animalId,
+                predecessorArchiveId: previousArchive.id,
+                sourceType: 'PROFILE_PHOTO',
+                sourceKeyHash: archiveHash(liveKey),
+                reason: 'RECIPIENT_RECEIPT_MISSING',
+              });
+              expect(f.state.db).toEqual(beforeConflict);
+              expect(send).toHaveBeenCalledTimes(beforeDenialCopies);
+              expect(genealogyCut).toHaveBeenCalledTimes(1);
+            } finally {
+              warn.mockRestore();
+              f.state.db.files[0].directCopies = copies;
+            }
+          }
           failed = undefined;
           const accepted = await back
             .decide('recipient', nextOperation)
