@@ -48,6 +48,16 @@ const roles = {
   PARTNER: 'pareja',
 } as const;
 
+function proposedParents(request: GenealogyRequest) {
+  const { source, target, familyChild } = request;
+  if (familyChild?.partner === null) return source.name;
+  const second =
+    familyChild?.partner?.type === 'MANUAL'
+      ? familyChild.partner.name
+      : target.name;
+  return source.name + ' y ' + second;
+}
+
 export function receivedGenealogyNotice(
   request: GenealogyRequest,
   recipient = request.target,
@@ -70,7 +80,7 @@ export function receivedGenealogyNotice(
         ? `¿Confirmas a ${request.target.name} como segundo progenitor en la rama de ${request.source.name}? Cada cría se confirmará con su propia solicitud.`
         : `¿Confirmas a ${request.target.name} como segundo progenitor en la rama de ${request.source.name}? Consulta las crías en la solicitud.`
       : child
-        ? `¿Confirmas que ${child.name} es cría de ${request.source.name} y ${request.target.name}?`
+        ? `¿Confirmas que ${child.name} es cría de ${proposedParents(request)}?`
         : `¿Confirmas que ${request.target.name} es ${roles[request.relationship]} de ${request.source.name}?`,
     request.createdAt,
     recipient.animalId !== request.target.animalId,
@@ -103,7 +113,7 @@ export function genealogyResolutionNotices(
   const subject = partner
     ? `agregar a ${target.name} como segundo progenitor en la rama de ${source.name}`
     : child
-      ? `agregar a ${child.name} como cría de ${source.name} y ${target.name}`
+      ? `agregar a ${child.name} como cría de ${proposedParents(request)}`
       : `enlazar a ${source.name} y ${target.name}`;
   if (status === 'EXPIRED')
     return [

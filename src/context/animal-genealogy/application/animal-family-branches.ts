@@ -4,10 +4,13 @@ import { validate as isUuid, v5 as uuidFromKey } from 'uuid';
 import { AnimalAccessPolicy } from '../../animal/application/animal-access-policy';
 import { AnimalWriteCoordinator } from '../../animal-transfer/application/animal-write-coordinator';
 import { ConflictError } from '../../shared/domain/errors/ConflictError';
+import { ForbiddenError } from '../../shared/domain/errors/ForbiddenError';
 import { InvalidArgumentError } from '../../shared/domain/errors/InvalidArgumentError';
 import { ResourceNotFoundError } from '../../shared/domain/errors/ResourceNotFoundError';
 import {
   FAMILY_BRANCH_STORE,
+  familyBranchView,
+  familyChildParentIds,
   type FamilyBranch,
   type FamilyBranchStore,
   type FamilyMember,
@@ -131,16 +134,20 @@ export class AnimalFamilyBranches {
     const previous = branchId ? await this.store.find(rootId, branchId) : null;
     if (branchId && !previous)
       throw new ResourceNotFoundError('Family branch was not found');
-    if (previous?.pendingPartner)
+    if (
+      previous?.pendingPartner &&
+      (action !== 'ADD_CHILD' || !previous.pendingPartner.allowsChildWrites)
+    )
       throw new ConflictError(
         'The family branch is awaiting the proposed parent’s decision',
       );
+    const branchRootId = previous?.root.id ?? rootId;
     const selectedId =
       input?.type === 'REGISTERED' ? input.animalId : undefined;
     const partnerFilled = action === 'COMPLETE_PARTNER' && previous?.partner;
     const duplicate =
       selectedId &&
-      (selectedId === rootId ||
+      (selectedId === branchRootId ||
         previous?.partner?.id === selectedId ||
         previous?.children.some((child) => child.id === selectedId));
     if (partnerFilled || duplicate) {
@@ -159,12 +166,32 @@ export class AnimalFamilyBranches {
           : 'This animal is already in the family branch',
       );
     }
-    if (previous?.partnershipEnded)
-      throw new ConflictError('The family branch is closed to new children');
-    const ids = new Set([rootId]);
+    const ids = new Set([rootId, branchRootId]);
     if (selectedId) ids.add(selectedId);
-    for (const node of [previous?.partner, ...(previous?.children ?? [])])
-      if (node?.type === 'REGISTERED') ids.add(node.id);
+    if (previous?.partner?.type === 'REGISTERED') ids.add(previous.partner.id);
+    const eligible = new Set<string>();
+    if (action === 'COMPLETE_PARTNER' && previous) {
+      for (const child of previous.children) {
+        const parents = familyChildParentIds(previous, child);
+        if (parents.length !== 1 || parents[0] !== rootId) continue;
+        if (child.type === 'REGISTERED') {
+          try {
+            await this.access.findOwnedAnimal(child.id, actor);
+          } catch (error) {
+            if (
+              error instanceof ForbiddenError ||
+              error instanceof ResourceNotFoundError
+            )
+              continue;
+            throw error;
+          }
+          ids.add(child.id);
+        } else if (child.treeAnimalId && child.treeAnimalId !== rootId) {
+          continue;
+        }
+        eligible.add(child.id);
+      }
+    }
     const animalIds = [...ids];
     return this.writes.run(
       animalIds,
@@ -184,6 +211,11 @@ export class AnimalFamilyBranches {
         const at = new Date().toISOString();
         const manual = manualFields && {
           ...manualFields,
+          ...(action === 'ADD_CHILD' &&
+            previous?.partner && {
+              familyPartnerId:
+                rootId === branchRootId ? previous.partner.id : branchRootId,
+            }),
           _id: uuidFromKey('manual-relative', operationId),
           animalId: rootId,
           fingerprint,
@@ -191,46 +223,84 @@ export class AnimalFamilyBranches {
         };
         const member: FamilyMember | undefined = selectedId
           ? registered(selectedId)
-          : manual && { id: manual._id, name: manual.name, type: 'MANUAL' };
+          : manual && {
+              id: manual._id,
+              name: manual.name,
+              type: 'MANUAL',
+              ...(rootId !== branchRootId && { treeAnimalId: rootId }),
+            };
         const branch: FamilyBranch = {
           id: branchId ?? uuidFromKey('branch', operationId),
-          root: registered(rootId),
+          root: registered(branchRootId),
           partner:
             action === 'COMPLETE_PARTNER'
               ? member!
               : (previous?.partner ?? null),
           children: [
-            ...(previous?.children ?? []),
+            ...(previous?.children.map((child) => {
+              if (action !== 'COMPLETE_PARTNER') return child;
+              const parentIds = familyChildParentIds(previous, child);
+              return eligible.has(child.id)
+                ? {
+                    ...child,
+                    ...(child.parentIds && {
+                      parentIds: [...parentIds, member!.id],
+                    }),
+                  }
+                : { ...child, parentIds };
+            }) ?? []),
             ...(member && action !== 'COMPLETE_PARTNER' ? [member] : []),
           ],
           revision: (previous?.revision ?? 0) + 1,
+          ...((action === 'COMPLETE_PARTNER' || previous?.partnerEpoch) && {
+            partnerEpoch:
+              action === 'COMPLETE_PARTNER'
+                ? operationId
+                : previous?.partnerEpoch,
+          }),
+          ...(previous?.pendingPartner && {
+            pendingPartner: previous.pendingPartner,
+          }),
           ...(action === 'ADD_CHILD' &&
             previous?.confirmedPartnerRequestId && {
               confirmedPartnerRequestId: previous.confirmedPartnerRequestId,
             }),
         };
-        const parents = [branch.root, branch.partner].filter(
-          (node) => node?.type === 'REGISTERED',
-        );
-        const registeredLinks = branch.children
-          .filter((child) => child.type === 'REGISTERED')
-          .flatMap((child) =>
-            parents
-              .filter(
-                (parent) =>
-                  !child.parentIds || child.parentIds.includes(parent!.id),
-              )
-              .map((parent) =>
-                registeredLink(
-                  { id: parent!.id, sex: animals.get(parent!.id)!.sex.value },
-                  { id: child.id, sex: animals.get(child.id)!.sex.value },
-                  'CHILD',
-                  at,
-                ),
-              ),
-          );
+        const registeredLinks =
+          action === 'COMPLETE_PARTNER' && member?.type === 'REGISTERED'
+            ? branch.children
+                .filter(
+                  (child) =>
+                    child.type === 'REGISTERED' && eligible.has(child.id),
+                )
+                .map((child) =>
+                  registeredLink(
+                    { id: member.id, sex: animals.get(member.id)!.sex.value },
+                    { id: child.id, sex: '' },
+                    'CHILD',
+                    at,
+                  ),
+                )
+            : action !== 'COMPLETE_PARTNER' && member?.type === 'REGISTERED'
+              ? [branch.root, branch.partner].flatMap((parent) =>
+                  parent?.type === 'REGISTERED'
+                    ? [
+                        registeredLink(
+                          {
+                            id: parent.id,
+                            sex: animals.get(parent.id)!.sex.value,
+                          },
+                          { id: member.id, sex: '' },
+                          'CHILD',
+                          at,
+                        ),
+                      ]
+                    : [],
+                )
+              : [];
         return this.store.apply({
           operationId,
+          operationAnimalId: rootId,
           fingerprint,
           branch,
           previous,
@@ -245,7 +315,7 @@ export class AnimalFamilyBranches {
   private page(rows: FamilyBranch[], limit: number) {
     const items = rows.slice(0, limit);
     return {
-      items,
+      items: items.map(familyBranchView),
       ...(rows.length > limit && { nextCursor: items[items.length - 1].id }),
     };
   }

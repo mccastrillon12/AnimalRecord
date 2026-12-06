@@ -17,6 +17,8 @@ import { prepareTransferFlowStorage } from '../../animal-transfer/infrastructure
 import { ConflictError } from '../../shared/domain/errors/ConflictError';
 import {
   FAMILY_BRANCH_COLLECTION,
+  familyChildParentIds,
+  openPartnerSlot,
   type FamilyBranch,
 } from '../domain/family-branch';
 import {
@@ -296,27 +298,30 @@ export class MongoRegisteredGenealogy
     const branches = this.db().collection<BranchRow>(FAMILY_BRANCH_COLLECTION);
     const pair = confirmedBranchPair(leftId, rightId);
     const options = { ...readOptions, session };
-    const empty = { ...pair, 'children.0': { $exists: false } };
-    await branches.updateMany(
-      empty,
-      {
-        $set: { partner: null },
-        $unset: { confirmedPartnerRequestId: '' },
-        $inc: { revision: 1 },
-      },
-      options,
-    );
-    await branches.updateMany(
-      {
-        ...pair,
-        'children.0': { $exists: true },
-      },
-      {
-        $set: { partnershipEnded: true },
-        $inc: { revision: 1 },
-      },
-      options,
-    );
+    const affected = await branches.find(pair, options).toArray();
+    for (const row of affected) {
+      const { children } = openPartnerSlot({
+        ...row,
+        children: row.children ?? [],
+      });
+      const result = await branches.updateOne(
+        { _id: row._id, revision: row.revision },
+        {
+          $set: { partner: null, ...(children.length && { children }) },
+          $unset: {
+            confirmedPartnerRequestId: '',
+            partnershipEnded: '',
+            partnerEpoch: '',
+          },
+          $inc: { revision: 1 },
+        },
+        options,
+      );
+      if (result.modifiedCount !== 1)
+        throw new ConflictError(
+          'The family branch changed while ending the partnership',
+        );
+    }
   }
 
   private async detachBranchParent(
@@ -328,7 +333,11 @@ export class MongoRegisteredGenealogy
     const branch = await branches.findOne(
       {
         'children.id': childId,
-        $or: [{ 'root.id': parentId }, { 'partner.id': parentId }],
+        $or: [
+          { 'root.id': parentId },
+          { 'partner.id': parentId },
+          { 'children.parentIds': parentId },
+        ],
       },
       { ...readOptions, session },
     );
@@ -337,14 +346,12 @@ export class MongoRegisteredGenealogy
       throw new ConflictError(
         'The family branch is awaiting the proposed parent’s decision',
       );
-    const parents = branch.partner
-      ? [branch.root.id, branch.partner.id]
-      : [branch.root.id];
     const children = (branch.children ?? []).flatMap((child) => {
       if (child.id !== childId) return [child];
-      const remaining = (child.parentIds ?? parents).filter(
-        (id) => id !== parentId,
-      );
+      const remaining = familyChildParentIds(
+        { ...branch, children: branch.children ?? [] },
+        child,
+      ).filter((id) => id !== parentId);
       return remaining.length ? [{ ...child, parentIds: remaining }] : [];
     });
     const reopen = branch.partnershipEnded && !children.length;
@@ -450,6 +457,19 @@ export class MongoRegisteredGenealogy
       await this.saveLinkWithTopologyLock(link, session);
   }
 
+  async confirmedParentIds(childId: string, session: ClientSession) {
+    const parents = await this.db()
+      .collection<RegisteredGenealogyLink>(registeredLinks.name)
+      .find(
+        { kind: 'PARENT', rightId: childId },
+        { ...readOptions, session, projection: { leftId: 1 } },
+      )
+      .sort({ _id: 1 })
+      .limit(3)
+      .toArray();
+    return parents.map(({ leftId }) => leftId);
+  }
+
   async lockTopology(session: ClientSession, connection: Connection) {
     if (this.connection !== connection || !session.inTransaction())
       throw new ConflictError(
@@ -513,6 +533,15 @@ export class MongoRegisteredGenealogy
         );
       await this.assertNoCycle(link, session);
       const child = branch?.children?.find(({ id }) => id === link.rightId);
+      const confirmed = new Set([
+        ...(await this.confirmedParentIds(link.rightId, session)),
+        ...(child?.parentIds ?? []),
+        link.leftId,
+      ]);
+      if (confirmed.size > 2)
+        throw new ConflictError(
+          'A child can have at most two confirmed parents',
+        );
       if (
         branch &&
         child?.parentIds &&

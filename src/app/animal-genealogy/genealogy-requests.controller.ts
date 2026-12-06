@@ -81,6 +81,16 @@ class GenealogyInboxDto {
   @IsString()
   @MaxLength(512)
   cursor?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  familyBranchId?: string;
+
+  @ApiPropertyOptional({ enum: ['PENDING'] })
+  @IsOptional()
+  @IsIn(['PENDING'])
+  status?: 'PENDING';
 }
 
 @ApiTags('animal-genealogy')
@@ -127,6 +137,7 @@ export class GenealogyRequestsController {
       query.direction,
       query.limit,
       query.cursor,
+      { familyBranchId: query.familyBranchId, status: query.status },
     );
   }
 
