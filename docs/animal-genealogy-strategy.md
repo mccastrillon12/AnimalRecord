@@ -164,6 +164,40 @@ relaciones de pareja y hermandad se guardan explícitamente. La colección
 al arrancar. Al cerrar un traspaso `direct-s3`, la proyección de los vínculos
 se guarda junto al corte manual y la ficha activa conserva los vínculos.
 
+## Explorar ramas conectadas
+
+Flutter puede ampliar un nodo registrado desde el árbol de un animal propio
+con `GET /animals/{animalId}/genealogy/connected/{relativeAnimalId}`. En la
+ruta, `animalId` sigue siendo el animal propio que abrió el árbol y
+`relativeAnimalId` es el nodo que se quiere consultar.
+
+- Para un pariente directo, omitir `via`. Para explorar, por ejemplo, la
+  cría de una pareja de Thor, usar el UUID de Thor como raíz, el UUID de
+  la cría como destino y `via={uuidDeLaPareja}`. Para varios intermedios,
+  mandar sus UUID separados por comas en orden. Se admiten hasta tres
+  intermedios distintos y cada salto debe tener un vínculo confirmado.
+  Una pareja registrada de una rama ya confirmada cuenta como vínculo.
+- `section` indica qué se quiere cargar. `registered-links` es el valor
+  predeterminado y usa la forma de los vínculos directos.
+  `family-branches` devuelve las ramas del nodo con sus parejas y crías
+  confirmadas. `manual-relatives` devuelve los registros manuales con
+  `id`, `name`, `relationship`, `anchorId` y `familyPartnerId` cuando aplica.
+  La respuesta devuelve `{ rootAnimalId, animal, readOnly: true, section, items, nextCursor? }`.
+  `animal` contiene `id`, `name` y `code`. Usar `nextCursor` como
+  `cursor` de la misma ruta y sección. El `limit` va de 1 a 50 y por
+  defecto es 20.
+- La vista ampliada es de solo lectura. Usar las rutas habituales del
+  animal propio para editar. Las solicitudes pendientes, las fichas, los
+  datos de contacto y las fotos privadas quedan bajo sus permisos
+  existentes; usar una imagen genérica cuando falte una foto en dicha vista.
+- Un camino sin confirmar, con un animal borrado o que pase por un
+  animal transferido anteriormente por el usuario y que siga en otra
+  cuenta devuelve 404. Una raíz ajena devuelve 403. Un `via` inválido o
+  repetido devuelve 400. Para el tutor anterior, abrir el árbol guardado
+  con las rutas de `animal-ownership-history`. La expansión es una consulta
+  activa; la ficha histórica usa las ramas, los registros manuales y los
+  vínculos de su propio corte.
+
 ## Flujo de parentesco
 
 1. Desde la ficha de un animal propio, el tutor elige el parentesco y cómo

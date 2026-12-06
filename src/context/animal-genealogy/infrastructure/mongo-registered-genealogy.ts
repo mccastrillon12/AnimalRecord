@@ -8,6 +8,10 @@ import { InjectConnection } from '@nestjs/mongoose';
 import type { ClientSession, Connection } from 'mongoose';
 import type { FlowCollection } from '../../animal-transfer/domain/transfer-flow-mongo-requirements';
 import type { ArchiveDefinition } from '../../animal-transfer/domain/ownership-archive';
+import {
+  AnimalOwnershipPeriodStatus,
+  type AnimalOwnershipPeriodEntity,
+} from '../../animal-transfer/infrastructure/persistence/mongo/animal-ownership.schema';
 import { prepareTransferFlowStorage } from '../../animal-transfer/infrastructure/persistence/mongo/prepare-transfer-flow-storage';
 import { ConflictError } from '../../shared/domain/errors/ConflictError';
 import {
@@ -18,6 +22,7 @@ import {
   registeredLinkId,
   registeredLinkView,
   type GenealogyAnimal,
+  type GenealogyAnimalSummary,
   type RegisteredGenealogyLink,
   type RegisteredGenealogyLinkView,
   type RegisteredGenealogyStore,
@@ -51,6 +56,7 @@ const lookupProjection = {
   ownerId: 1,
   profilePictureUrl: 1,
 } as const;
+const summaryProjection = { _id: 0, id: 1, name: 1, code: 1 } as const;
 
 type ArchivedRegisteredLink = {
   _id: string;
@@ -168,6 +174,38 @@ export class MongoRegisteredGenealogy
   ): Promise<boolean> {
     const [leftId, rightId] = [animalId, partnerId].sort();
     return this.hasLink(registeredLinkId(leftId, rightId, 'PARTNER'));
+  }
+
+  async hasConfirmedConnection(animalId: string, relativeId: string) {
+    const [left, right] = [animalId, relativeId].sort();
+    const ids = [
+      registeredLinkId(left, right, 'SIBLING'),
+      registeredLinkId(left, right, 'PARTNER'),
+      registeredLinkId(animalId, relativeId, 'PARENT'),
+      registeredLinkId(relativeId, animalId, 'PARENT'),
+    ];
+    const options = { ...majorityRead, projection: { _id: 1 } };
+    const db = this.db();
+    const link = await db
+      .collection<RegisteredGenealogyLink>(registeredLinks.name)
+      .findOne({ _id: { $in: ids } }, options);
+    if (link) return true;
+
+    // A completed family branch can contain a pair without a separate PARTNER link.
+    const branch = await db
+      .collection<FamilyBranch>(FAMILY_BRANCH_COLLECTION)
+      .findOne(
+        {
+          'root.type': 'REGISTERED',
+          'partner.type': 'REGISTERED',
+          $or: [
+            { 'root.id': animalId, 'partner.id': relativeId },
+            { 'root.id': relativeId, 'partner.id': animalId },
+          ],
+        },
+        options,
+      );
+    return !!branch;
   }
 
   async hasLink(id: string, session?: ClientSession) {
@@ -387,19 +425,42 @@ export class MongoRegisteredGenealogy
       link.leftId === animalId ? link.rightId : link.leftId,
     );
     const animals = await db
-      .collection<GenealogyAnimal>('animals')
-      .find(
-        { id: { $in: ids } },
-        {
-          ...options,
-          projection: { _id: 0, id: 1, name: 1, code: 1 },
-        },
-      )
+      .collection<GenealogyAnimalSummary>('animals')
+      .find({ id: { $in: ids } }, { ...options, projection: summaryProjection })
       .toArray();
     const byId = new Map(animals.map((animal) => [animal.id, animal]));
     return links.map((link, index) =>
       registeredLinkView(animalId, link, byId.get(ids[index])),
     );
+  }
+
+  async findConnectedAnimalSummaries(ids: readonly string[], actor: string) {
+    const db = this.db();
+    const animals = await db
+      .collection<GenealogyAnimal>('animals')
+      .find(
+        { id: { $in: ids } },
+        {
+          ...majorityRead,
+          projection: { ...summaryProjection, ownerId: 1 },
+        },
+      )
+      .toArray();
+    const foreign = animals.filter(({ ownerId }) => ownerId !== actor);
+    const previousPeriod =
+      foreign.length &&
+      (await db
+        .collection<AnimalOwnershipPeriodEntity>('animal_ownership_periods')
+        .findOne(
+          {
+            animalId: { $in: foreign.map(({ id }) => id) },
+            ownerId: actor,
+            status: AnimalOwnershipPeriodStatus.Closed,
+          },
+          { ...majorityRead, projection: { _id: 1 } },
+        ));
+    if (previousPeriod) return [];
+    return animals.map(({ id, name, code }) => ({ id, name, code }));
   }
 
   private db() {

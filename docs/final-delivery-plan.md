@@ -8,6 +8,20 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-05. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Lectura ampliada de genealogía, 2026-12-05.** Base verificada
+  `0285b83` en `feature/animal-genealogy`. Desde un animal propio se pueden
+  explorar vínculos registrados, ramas y parientes manuales en páginas de
+  solo lectura. Cada salto exige un vínculo confirmado. Los períodos
+  cerrados impiden ampliar el árbol activo de un animal que el usuario
+  transfirió y que pertenece a otro tutor. Los cortes históricos se
+  consultan por las rutas existentes. Pasaron 124 pruebas de genealogía,
+  histórico, transferencia de fotos y push con dobles locales, además de
+  compilación y lint de los archivos modificados. Integración con Flutter
+  y entorno desplegado pendiente. **Siguiente.** Retirar parientes y
+  vínculos, preservando las ramas ajenas a la operación, y resolver el
+  tratamiento de crías dependientes antes de sustituir un nodo manual.
+  [Contrato HTTP](./animal-genealogy-strategy.md#explorar-ramas-conectadas).
+
 - **Aprobación del segundo progenitor en una rama abierta, 2026-12-05.**
   Base `2113ee5` en `feature/animal-genealogy`. Se reserva únicamente la
   rama elegida y se avisa al tutor del candidato. La aceptación confirma el

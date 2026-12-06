@@ -17,6 +17,11 @@ export type GenealogyAnimal = {
   profilePictureUrl?: string;
 };
 
+export type GenealogyAnimalSummary = Pick<
+  GenealogyAnimal,
+  'id' | 'name' | 'code'
+>;
+
 export type RegisteredGenealogyLink = {
   _id: string;
   leftId: string;
@@ -31,11 +36,19 @@ export type RegisteredGenealogyLinkView = {
   relativeAnimalId: string;
   relationship: RegisteredRelationship;
   createdAt: string;
-  animal?: Pick<GenealogyAnimal, 'id' | 'name' | 'code'>;
+  animal?: GenealogyAnimalSummary;
 };
 
 export interface RegisteredGenealogyStore {
   findAnimalByCode(code: string): Promise<GenealogyAnimal | null>;
+  findConnectedAnimalSummaries(
+    ids: readonly string[],
+    actor: string,
+  ): Promise<GenealogyAnimalSummary[]>;
+  hasConfirmedConnection(
+    animalId: string,
+    relativeId: string,
+  ): Promise<boolean>;
   hasConfirmedPartnerPair(
     animalId: string,
     partnerId: string,
@@ -130,7 +143,7 @@ export function registeredLinkId(
 export function registeredLinkView(
   animalId: string,
   link: RegisteredGenealogyLink,
-  relative?: Pick<GenealogyAnimal, 'id' | 'name' | 'code'>,
+  relative?: GenealogyAnimalSummary,
 ): RegisteredGenealogyLinkView {
   const fromLeft = link.leftId === animalId;
   return {

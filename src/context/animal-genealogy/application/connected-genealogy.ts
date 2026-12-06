@@ -1,0 +1,138 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { validate as isUuid } from 'uuid';
+import { AnimalAccessPolicy } from '../../animal/application/animal-access-policy';
+import { InvalidArgumentError } from '../../shared/domain/errors/InvalidArgumentError';
+import { ResourceNotFoundError } from '../../shared/domain/errors/ResourceNotFoundError';
+import {
+  FAMILY_BRANCH_STORE,
+  type FamilyBranchStore,
+} from '../domain/family-branch';
+import {
+  MANUAL_RELATIVE_STORE,
+  type ManualRelativeStore,
+} from '../domain/manual-relative';
+import {
+  REGISTERED_GENEALOGY,
+  type RegisteredGenealogyStore,
+} from '../domain/registered-genealogy';
+
+export const CONNECTED_GENEALOGY_SECTIONS = [
+  'registered-links',
+  'family-branches',
+  'manual-relatives',
+] as const;
+type ConnectedSection = (typeof CONNECTED_GENEALOGY_SECTIONS)[number];
+
+@Injectable()
+export class ConnectedGenealogy {
+  constructor(
+    private readonly access: AnimalAccessPolicy,
+    @Inject(REGISTERED_GENEALOGY)
+    private readonly registered: RegisteredGenealogyStore,
+    @Inject(FAMILY_BRANCH_STORE) private readonly branches: FamilyBranchStore,
+    @Inject(MANUAL_RELATIVE_STORE)
+    private readonly manual: ManualRelativeStore,
+  ) {}
+
+  async list(
+    actor: string,
+    rootId: string,
+    relativeId: string,
+    query: {
+      section: ConnectedSection;
+      limit: number;
+      cursor?: string;
+      via?: string;
+    },
+  ) {
+    const via = query.via?.toLowerCase().split(',') ?? [];
+    const path = [rootId.toLowerCase(), ...via, relativeId.toLowerCase()];
+    if (
+      via.length > 3 ||
+      via.some((id) => !isUuid(id)) ||
+      new Set(path).size !== path.length
+    )
+      throw new InvalidArgumentError(
+        'Use up to three distinct intermediate animal IDs in via, without repeating the root or target',
+      );
+
+    const targetId = path[path.length - 1];
+    await this.access.findOwnedAnimal(path[0], actor);
+    await this.assertConnected(path, actor);
+    const rows = await this.readSection(
+      query.section,
+      targetId,
+      query.limit + 1,
+      query.cursor,
+    );
+    // Recheck the path and the viewer's ownership before returning a live page.
+    const animal = await this.assertConnected(path, actor);
+    await this.access.findOwnedAnimal(path[0], actor);
+    const items = rows.slice(0, query.limit);
+    return {
+      rootAnimalId: path[0],
+      animal,
+      readOnly: true as const,
+      section: query.section,
+      items,
+      ...(rows.length > query.limit && {
+        nextCursor: items[items.length - 1].id,
+      }),
+    };
+  }
+
+  private async assertConnected(path: readonly string[], actor: string) {
+    const missing = () =>
+      new ResourceNotFoundError('Connected genealogy was not found');
+    for (let index = 1; index < path.length; index++) {
+      if (
+        !(await this.registered.hasConfirmedConnection(
+          path[index - 1],
+          path[index],
+        ))
+      )
+        throw missing();
+    }
+    const animals = await this.registered.findConnectedAnimalSummaries(
+      path,
+      actor,
+    );
+    const target = animals.find(({ id }) => id === path[path.length - 1]);
+    if (!target || animals.length !== path.length) throw missing();
+    return { id: target.id, name: target.name, code: target.code };
+  }
+
+  private async readSection(
+    section: ConnectedSection,
+    animalId: string,
+    count: number,
+    cursor?: string,
+  ) {
+    switch (section) {
+      case 'registered-links':
+        return this.registered.listLinks(animalId, count, cursor);
+      case 'family-branches': {
+        const branches = await this.branches.list(animalId, count, cursor);
+        return branches.map(({ id, root, partner, children, revision }) => ({
+          id,
+          root,
+          partner,
+          children,
+          revision,
+        }));
+      }
+      case 'manual-relatives': {
+        const relatives = await this.manual.list(animalId, count, cursor);
+        return relatives.map(
+          ({ _id, anchorId, familyPartnerId, name, relationship }) => ({
+            id: _id,
+            anchorId,
+            name,
+            relationship,
+            ...(familyPartnerId && { familyPartnerId }),
+          }),
+        );
+      }
+    }
+  }
+}

@@ -161,7 +161,7 @@ class FamilyChildRequestDto {
   familyChild: RequestedFamilyChildDto;
 }
 
-class FamilyBranchDto {
+export class FamilyBranchDto {
   @ApiProperty({ format: 'uuid', description: 'Persistent familyBranchId' })
   id: string;
   @ApiProperty({ type: FamilyMemberDto }) root: FamilyMemberDto;
