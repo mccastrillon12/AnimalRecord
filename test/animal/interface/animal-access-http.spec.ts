@@ -512,7 +512,7 @@ describe('Animal ownership at HTTP boundaries', () => {
     expect(update).toHaveBeenCalledTimes(1);
   });
 
-  it('stores the optional death date through the animal update route and clears it on reactivation', async () => {
+  it('assigns the Colombian confirmation date on inactivation and preserves it on retries', async () => {
     const path = `/animals/${own.id.value}`;
     const client = request(app.getHttpServer());
     const deceased = {
@@ -520,51 +520,101 @@ describe('Animal ownership at HTTP boundaries', () => {
       deactivationReason: 'Fallecimiento del paciente',
     };
     const persist = (saved: Animal) => {
-      animals[0] = Animal.fromPrimitives(saved.toPrimitives());
+      animals[0] = saved;
       return Promise.resolve(true);
     };
+    jest.useFakeTimers({
+      doNotFake: [
+        'nextTick',
+        'setImmediate',
+        'clearImmediate',
+        'setTimeout',
+        'clearTimeout',
+      ],
+    });
+    jest.setSystemTime(new Date('2026-12-07T02:00:00.000Z'));
     try {
       expect((await client.get(path).expect(200)).body).toMatchObject({
         deathDate: null,
       });
-      await client.put(path).send({ deathDate: '2025-01-15' }).expect(400);
       await client
         .put(path)
-        .send({ ...deceased, deathDate: '2025-02-30' })
-        .expect(400);
-      await client
-        .put(path)
-        .send({ ...deceased, birthDate: '2024-01-01', deathDate: '2023-01-01' })
+        .send({ ...deceased, birthDate: '2026-12-07' })
         .expect(400);
       expect(update).not.toHaveBeenCalled();
       update.mockImplementationOnce(persist);
       await client.put(path).send(deceased).expect(200);
       expect((await client.get(path).expect(200)).body).toMatchObject({
         ...deceased,
+        deathDate: '2026-12-06',
+      });
+      expect(animals[0].deathDate).toBe('2026-12-06');
+      jest.setSystemTime(new Date('2026-12-07T06:00:00.000Z'));
+      update.mockImplementationOnce(persist);
+      await client
+        .put(path)
+        .send({ ...deceased, deathDate: null })
+        .expect(200);
+      update.mockImplementationOnce(persist);
+      await client
+        .put(path)
+        .send({ weight: 5, deathDate: '2025-01-15' })
+        .expect(200);
+      expect((await client.get(path).expect(200)).body).toMatchObject({
+        ...deceased,
+        deathDate: '2026-12-06',
+      });
+      update.mockImplementationOnce(persist);
+      await client
+        .put(path)
+        .send({ deactivationReason: 'Historia duplicada' })
+        .expect(200);
+      expect((await client.get(path).expect(200)).body).toMatchObject({
+        isActive: false,
         deathDate: null,
       });
       update.mockImplementationOnce(persist);
-      await client.put(path).send({ deathDate: '2025-01-15' }).expect(200);
-      update.mockImplementationOnce(persist);
-      await client.put(path).send({ weight: 5 }).expect(200);
+      await client.put(path).send(deceased).expect(200);
       expect((await client.get(path).expect(200)).body).toMatchObject({
-        ...deceased,
-        deathDate: '2025-01-15',
+        deathDate: '2026-12-07',
       });
-      update.mockImplementationOnce(persist);
-      await client.put(path).send({ deathDate: null }).expect(200);
-      expect((await client.get(path).expect(200)).body).toMatchObject({
-        ...deceased,
-        deathDate: null,
-      });
-      update.mockImplementationOnce(persist);
-      await client.put(path).send({ deathDate: '2025-01-15' }).expect(200);
       update.mockImplementationOnce(persist);
       await client.put(path).send({ isActive: true }).expect(200);
       expect((await client.get(path).expect(200)).body).toMatchObject({
         isActive: true,
         deathDate: null,
       });
+    } finally {
+      jest.useRealTimers();
+      animals[0] = own;
+    }
+  });
+
+  it('recovers a legacy death date only from the recorded inactivation timestamp', async () => {
+    const path = `/animals/${own.id.value}`;
+    const client = request(app.getHttpServer());
+    const legacy = Animal.fromPrimitives({
+      ...own.toPrimitives(),
+      isActive: false,
+      deactivationReason: 'Fallecimiento del paciente',
+      updatedAt: '2026-11-30T16:00:00.000Z',
+    });
+    animals[0] = legacy;
+    try {
+      expect((await client.get(path).expect(200)).body).toMatchObject({
+        deathDate: null,
+      });
+      legacy.deactivatedAt = new Date('2026-11-12T03:00:00.000Z');
+      expect((await client.get(path).expect(200)).body).toMatchObject({
+        deathDate: '2026-11-11',
+      });
+      const persist = (saved: Animal) => {
+        animals[0] = saved;
+        return Promise.resolve(true);
+      };
+      update.mockImplementationOnce(persist);
+      await client.put(path).send({ weight: 5 }).expect(200);
+      expect(animals[0].deathDate).toBe('2026-11-11');
     } finally {
       animals[0] = own;
     }

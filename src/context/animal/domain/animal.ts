@@ -152,7 +152,8 @@ export class Animal {
         otherDiagnosis?: boolean,
         otherDiagnosisDetail?: string,
         deactivationReason?: string,
-        deathDate?: string | null
+        deathDate?: string | null,
+        public deactivatedAt?: Date | string | null
     ) {
         this.id = id;
         this.name = name;

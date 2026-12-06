@@ -20,6 +20,7 @@ export type GenealogyAnimal = {
   isActive?: boolean;
   deactivationReason?: string;
   deathDate?: string | null;
+  deactivatedAt?: Date | string | null;
 };
 
 export type GenealogyAnimalSummary = Pick<

@@ -28,6 +28,7 @@ import { AnimalFeedingType } from '../../../domain/animalFeedingType';
 import { AnimalBirthType } from '../../../domain/animalBirthType';
 import { AnimalBirthCondition } from '../../../domain/animalBirthCondition';
 import { AnimalFilters } from '../../../domain/animalFilters';
+import { ConflictError } from '../../../../shared/domain/errors/ConflictError';
 
 @Injectable()
 export class MongoAnimalRepository implements AnimalRepository {
@@ -38,7 +39,7 @@ export class MongoAnimalRepository implements AnimalRepository {
     async insert(animal: Animal): Promise<Animal> {
         const primitives = animal.toPrimitives();
 
-        const createdAnimal = new this.animalModel(primitives);
+        const createdAnimal = new this.animalModel({ ...primitives, deactivatedAt: animal.deactivatedAt });
         await createdAnimal.save();
         return animal;
     }
@@ -128,9 +129,22 @@ export class MongoAnimalRepository implements AnimalRepository {
         return animals.map(animal => this.toDomain(animal));
     }
 
-    async update(animal: Animal): Promise<boolean> {
-        const primitiveData = animal.toPrimitives();
-        const result = await this.animalModel.updateOne({ id: primitiveData.id }, primitiveData).exec();
+    async update(animal: Animal, previous?: Animal): Promise<boolean> {
+        const { isActive, deactivationReason, deathDate, ...data } = animal.toPrimitives();
+        // The profile updater owns inactivation fields. Photo and diagnosis writes can have older snapshots.
+        const filter = previous ? {
+            id: data.id,
+            updatedAt: previous.updatedAt ?? null,
+            isActive: previous.isActive === false ? false : { $ne: false },
+            deactivationReason: previous.deactivationReason ?? null,
+            deathDate: previous.deathDate ?? null,
+        } : { id: data.id };
+        const fields = previous
+            ? { ...data, isActive, deactivationReason, deathDate, deactivatedAt: animal.deactivatedAt }
+            : data;
+        const result = await this.animalModel.updateOne(filter, fields).exec();
+        if (previous && result.matchedCount === 0)
+            throw new ConflictError('The animal changed. Reload the record before editing.');
         return result.modifiedCount > 0;
     }
 
@@ -175,7 +189,8 @@ export class MongoAnimalRepository implements AnimalRepository {
             animal.otherDiagnosis,
             animal.otherDiagnosisDetail,
             animal.deactivationReason,
-            animal.deathDate
+            animal.deathDate,
+            animal.deactivatedAt
         );
     }
 

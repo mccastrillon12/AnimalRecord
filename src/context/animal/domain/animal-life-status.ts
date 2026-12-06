@@ -5,7 +5,29 @@ type AnimalLifeState = {
   isActive?: boolean;
   deactivationReason?: string;
   deathDate?: string | null;
+  deactivatedAt?: Date | string | null;
 };
+
+const colombianDate = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'America/Bogota',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+function deactivationCivilDate(at?: Date | string | null) {
+  if (typeof at === 'string') {
+    if (
+      !/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(at) ||
+      !isCivilDate(at.slice(0, 10))
+    )
+      return null;
+    at = new Date(at);
+  }
+  return at instanceof Date && Number.isFinite(at.valueOf())
+    ? colombianDate.format(at)
+    : null;
+}
 
 export function isAnimalDeceased(animal: AnimalLifeState) {
   return (
@@ -17,12 +39,34 @@ export function isAnimalDeceased(animal: AnimalLifeState) {
 }
 
 export function animalLifeStatus(animal: AnimalLifeState) {
-  const isAlive = !isAnimalDeceased(animal);
+  if (!isAnimalDeceased(animal)) return { isAlive: true, deathDate: null };
   const deathDate = animal.deathDate ?? undefined;
   return {
-    isAlive,
-    deathDate: !isAlive && isCivilDate(deathDate) ? deathDate : null,
+    isAlive: false,
+    deathDate: isCivilDate(deathDate)
+      ? deathDate
+      : deactivationCivilDate(animal.deactivatedAt),
   };
+}
+
+export function animalInactivation(
+  next: AnimalLifeState,
+  at: Date,
+  previous?: AnimalLifeState,
+) {
+  if (next.isActive !== false) return { deathDate: null, deactivatedAt: null };
+  const newlyDeceased =
+    isAnimalDeceased(next) && !isAnimalDeceased(previous ?? {});
+  const deactivatedAt =
+    previous?.isActive === false && !newlyDeceased
+      ? (previous.deactivatedAt ?? null)
+      : at;
+  const deathDate = animalLifeStatus({
+    ...next,
+    deathDate: newlyDeceased ? null : previous?.deathDate,
+    deactivatedAt,
+  }).deathDate;
+  return { deathDate, deactivatedAt };
 }
 
 export function animalBirthCivilDate(value?: string): string | undefined {

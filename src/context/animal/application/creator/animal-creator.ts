@@ -1,6 +1,7 @@
 import { Injectable, Inject, Logger } from '@nestjs/common';
 import { AnimalRepository } from '../../domain/animalRepository';
 import { Animal, AnimalPrimitiveType } from '../../domain/animal';
+import { animalInactivation } from '../../domain/animal-life-status';
 import { AnimalCodeGenerator } from '../generators/animal-code-generator';
 import {
   AnimalOwnershipRepository,
@@ -21,16 +22,20 @@ export class AnimalCreator {
 
   async run(data: Omit<AnimalPrimitiveType, 'code'>): Promise<Animal> {
     const code = await this.codeGenerator.generate(data.species);
-    const now = new Date().toISOString();
+    const at = new Date();
+    const now = at.toISOString();
+    const { deathDate, deactivatedAt } = animalInactivation(data, at);
     const animalData: AnimalPrimitiveType = {
       ...data,
       code: code,
       createdAt: now,
       updatedAt: now,
+      deathDate: data.isActive === false ? deathDate : undefined,
       nameUpdatedAt: undefined,
       nameHistory: [{ name: data.name, date: now }],
     };
     const animal = Animal.fromPrimitives(animalData);
+    animal.deactivatedAt = deactivatedAt ?? undefined;
     const createdAnimal = await this.animalRepository.insert(animal);
     try {
       await this.ownershipRepository.ensureCurrentOwnership({
