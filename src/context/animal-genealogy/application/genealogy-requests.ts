@@ -11,6 +11,7 @@ import {
   type GenealogyRequest,
   type GenealogyRequestInput,
   type FamilyChildRequestInput,
+  type FamilyPartnerRequestInput,
   type GenealogyRequestCommand,
   type GenealogyRequestStore,
 } from '../domain/genealogy-request';
@@ -77,6 +78,12 @@ function view(actorId: string, row: GenealogyRequest) {
         child: row.familyChild.member,
       },
     }),
+    ...(row.familyPartner && {
+      familyPartner: {
+        familyBranchId: row.familyPartner.branchId,
+        children: row.familyPartner.children,
+      },
+    }),
   };
 }
 
@@ -102,6 +109,16 @@ export class GenealogyRequests {
         'Provide either familyBranchId or partnerAnimalId',
       );
     if (input.partnerAnimalId === input.animalId)
+      throw new InvalidArgumentError('An animal cannot be its own partner');
+    return this.send(actorId, key, input);
+  }
+
+  createFamilyPartner(
+    actorId: string,
+    key: string,
+    input: FamilyPartnerRequestInput,
+  ) {
+    if (input.animalId === input.candidateAnimalId)
       throw new InvalidArgumentError('An animal cannot be its own partner');
     return this.send(actorId, key, input);
   }

@@ -131,6 +131,10 @@ export class AnimalFamilyBranches {
     const previous = branchId ? await this.store.find(rootId, branchId) : null;
     if (branchId && !previous)
       throw new ResourceNotFoundError('Family branch was not found');
+    if (previous?.pendingPartner)
+      throw new ConflictError(
+        'The family branch is awaiting the proposed parent’s decision',
+      );
     const selectedId =
       input?.type === 'REGISTERED' ? input.animalId : undefined;
     const partnerFilled = action === 'COMPLETE_PARTNER' && previous?.partner;

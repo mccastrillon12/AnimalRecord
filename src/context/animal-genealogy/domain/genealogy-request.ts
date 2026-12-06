@@ -31,9 +31,15 @@ export type FamilyChildRequestInput = {
   partnerAnimalId?: string;
   child: FamilyMemberInput;
 };
+export type FamilyPartnerRequestInput = {
+  animalId: string;
+  familyBranchId: string;
+  candidateAnimalId: string;
+};
 export type GenealogyRequestCommand =
   | GenealogyRequestInput
-  | FamilyChildRequestInput;
+  | FamilyChildRequestInput
+  | FamilyPartnerRequestInput;
 export type GenealogyParticipant = {
   animalId: string;
   code: string;
@@ -57,6 +63,11 @@ export type GenealogyRequest = {
     registeredChild?: GenealogyParticipant;
     manual?: ManualRelativeRecord;
   };
+  familyPartner?: {
+    branchId: string;
+    children: FamilyMember[];
+    registeredChildren: GenealogyParticipant[];
+  };
   activeLinkId?: string;
   status: GenealogyStatus;
   createdAt: string;
@@ -79,7 +90,12 @@ export function genealogyParticipants(
   row: GenealogyRequest,
 ): GenealogyParticipant[] {
   const child = row.familyChild?.registeredChild;
-  return [row.source, row.target, ...(child ? [child] : [])];
+  return [
+    row.source,
+    row.target,
+    ...(child ? [child] : []),
+    ...(row.familyPartner?.registeredChildren ?? []),
+  ];
 }
 
 export function genealogyRequestState(

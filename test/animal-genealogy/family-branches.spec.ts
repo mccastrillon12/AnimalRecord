@@ -130,6 +130,17 @@ function fixture() {
         list[index] = { _id: list[index]._id, ...structuredClone(replacement) };
         return Promise.resolve({ modifiedCount: 1 });
       },
+      updateOne: (
+        filter: Row,
+        mutation: { $unset: Row; $inc: Record<string, number> },
+      ) => {
+        const row = rows(name).find((item) => matches(item, filter));
+        if (!row) return Promise.resolve({ modifiedCount: 0 });
+        for (const key of Object.keys(mutation.$unset)) delete row[key];
+        for (const [key, step] of Object.entries(mutation.$inc))
+          row[key] = Number(row[key]) + step;
+        return Promise.resolve({ modifiedCount: 1 });
+      },
     }),
   };
   const connection = {
@@ -372,6 +383,68 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
       readOnly: true,
     });
     await get(historyPath, 'visitor').expect(404);
+  });
+
+  it('blocks live edits while the slot is reserved and keeps pending consent out of history', async () => {
+    const branch = branchOf(
+      await post(10)
+        .send({ child: manual('Lilo') })
+        .expect(201),
+    );
+    const candidate = { id: luna, type: 'REGISTERED' as const, name: 'Luna' };
+    const pending = {
+      requestId: uuid(70),
+      candidate,
+      expiresAt: '2099-01-01T00:00:00.000Z',
+    };
+    await f.store.reservePartner(branch, pending, f.session);
+    const reserved = await f.store.find(thor, branch.id);
+    expect(reserved).toMatchObject({
+      partner: null,
+      pendingPartner: pending,
+      revision: 2,
+    });
+    const listed = await get().expect(200);
+    expect(listed.body).toMatchObject({
+      items: [{ id: branch.id, pendingPartner: pending, partner: null }],
+    });
+    await post(11, path() + '/' + branch.id + '/children')
+      .send(manual('Mía'))
+      .expect(409);
+    await f.store.captureForPeriod(
+      {
+        id: uuid(71),
+        animalId: thor,
+        ownerId: 'owner',
+        recipientId: 'visitor',
+        periodId: period,
+        transferId: uuid(72),
+        ownershipVersion: 1,
+      },
+      f.session,
+      f.connection,
+    );
+    const snapshot = (await f.store.listArchived(period, 10))[0];
+    expect(snapshot.children).toEqual(branch.children);
+    expect(snapshot.pendingPartner).toBeUndefined();
+    await f.store.releasePartner(branch.id, uuid(19), f.session);
+    expect((await f.store.find(thor, branch.id))?.pendingPartner).toEqual(
+      pending,
+    );
+    await f.store.releasePartner(branch.id, pending.requestId, f.session);
+    const open = await f.store.find(thor, branch.id);
+    expect(open?.pendingPartner).toBeUndefined();
+    await f.store.reservePartner(open!, pending, f.session);
+    const toConfirm = (await f.store.find(thor, branch.id))!;
+    const completed = {
+      ...branch,
+      partner: candidate,
+      revision: toConfirm.revision + 1,
+    };
+    await f.store.confirmPartner(toConfirm, completed, [], f.session);
+    expect(f.manuals.get(branch.children[0].id)?.familyPartnerId).toBe(luna);
+    await get().expect(200, { items: [completed] });
+    expect((await f.store.listArchived(period, 10))[0]).toEqual(snapshot);
   });
 
   it('rolls back the branch when a registered link cannot be added', async () => {

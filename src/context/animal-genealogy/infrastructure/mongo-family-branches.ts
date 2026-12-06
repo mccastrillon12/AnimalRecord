@@ -18,6 +18,7 @@ import {
   type FamilyBranch,
   type FamilyBranchChange,
   type FamilyBranchStore,
+  type PendingFamilyPartner,
 } from '../domain/family-branch';
 import { MongoManualRelatives } from './mongo-manual-relatives';
 import { MongoRegisteredGenealogy } from './mongo-registered-genealogy';
@@ -70,9 +71,16 @@ type ArchivedFamily = {
   branch: FamilyBranch;
 };
 
-function view(row: BranchRow): FamilyBranch {
-  const { id, root, partner, children = [], revision } = row;
-  return { id, root, partner, children, revision };
+function view(row: BranchRow, includePending = true): FamilyBranch {
+  const { id, root, partner, children = [], revision, pendingPartner } = row;
+  return {
+    id,
+    root,
+    partner,
+    children,
+    revision,
+    ...(includePending && pendingPartner && { pendingPartner }),
+  };
 }
 
 @Injectable()
@@ -128,13 +136,57 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     await this.writeRegisteredLinks(branch, links, session);
   }
 
+  async reservePartner(
+    branch: FamilyBranch,
+    pending: PendingFamilyPartner,
+    session: ClientSession,
+  ) {
+    if (branch.partner || branch.pendingPartner)
+      throw new ConflictError('The partner slot is already filled or pending');
+    await this.writeBranch(
+      branch,
+      {
+        ...branch,
+        pendingPartner: pending,
+        revision: branch.revision + 1,
+      },
+      session,
+    );
+  }
+
+  async releasePartner(
+    branchId: string,
+    requestId: string,
+    session: ClientSession,
+  ) {
+    await this.rows().updateOne(
+      { _id: branchId, 'pendingPartner.requestId': requestId },
+      { $unset: { pendingPartner: '' }, $inc: { revision: 1 } },
+      { session },
+    );
+  }
+
+  async confirmPartner(
+    previous: FamilyBranch,
+    branch: FamilyBranch,
+    links: RegisteredGenealogyLink[],
+    session: ClientSession,
+  ) {
+    await this.writeBranch(previous, branch, session);
+    await this.linkManualChildren(branch, session);
+    await this.writeRegisteredLinks(branch, links, session);
+  }
+
   async list(
     animalId: string,
     count: number,
     after?: string,
   ): Promise<FamilyBranch[]> {
     const rows = await this.listRows(animalId, count, after);
-    return rows.map(view);
+    const at = new Date().toISOString();
+    return rows.map((row) =>
+      view(row, !row.pendingPartner || row.pendingPartner.expiresAt > at),
+    );
   }
 
   async listArchived(
@@ -199,20 +251,7 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
           if (replayed) return { branch: replayed, created: false };
           await this.writeBranch(previous, branch, session);
           if (manual) await this.manual.addFamilyRelative(manual, session);
-          const partner = branch.partner;
-          if (partner)
-            await this.manual.linkFamilyChildren(
-              rootId,
-              branch.children
-                .filter(
-                  (child) =>
-                    child.type === 'MANUAL' &&
-                    (!child.treeAnimalId || child.treeAnimalId === rootId),
-                )
-                .map((child) => child.id),
-              partner.id,
-              session,
-            );
+          await this.linkManualChildren(branch, session);
           await this.writeRegisteredLinks(branch, registeredLinks, session);
           await this.receipts().insertOne(
             { _id: operationId, rootId, fingerprint, branch },
@@ -243,6 +282,26 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
         'The family branch outcome could not be confirmed; retry with the same Idempotency-Key',
       );
     }
+  }
+
+  private async linkManualChildren(
+    branch: FamilyBranch,
+    session: ClientSession,
+  ) {
+    if (!branch.partner) return;
+    const rootId = branch.root.id;
+    await this.manual.linkFamilyChildren(
+      rootId,
+      branch.children
+        .filter(
+          (child) =>
+            child.type === 'MANUAL' &&
+            (!child.treeAnimalId || child.treeAnimalId === rootId),
+        )
+        .map((child) => child.id),
+      branch.partner.id,
+      session,
+    );
   }
 
   private async writeBranch(
@@ -306,7 +365,7 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
           _id: archiveRowId(archive.periodId, row.id),
           periodId: archive.periodId,
           kind: 'FAMILY_BRANCH' as const,
-          branch: view(row),
+          branch: view(row, false),
         })),
         { session },
       );

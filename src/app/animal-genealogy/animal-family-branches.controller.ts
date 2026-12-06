@@ -100,6 +100,30 @@ class FamilyMemberDto implements FamilyMember {
   @ApiPropertyOptional({ format: 'uuid' }) treeAnimalId?: string;
 }
 
+class PendingFamilyPartnerDto {
+  @ApiProperty({ format: 'uuid' }) requestId: string;
+  @ApiProperty({ type: FamilyMemberDto }) candidate: FamilyMemberDto;
+  @ApiProperty({ format: 'date-time' }) expiresAt: string;
+}
+
+class FamilyPartnerApprovalInputDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  candidateAnimalId: string;
+}
+
+class RequestedFamilyPartnerDto {
+  @ApiProperty({ format: 'uuid' }) familyBranchId: string;
+  @ApiProperty({ type: [FamilyMemberDto] }) children: FamilyMemberDto[];
+}
+
+class FamilyPartnerRequestDto {
+  @ApiProperty({ format: 'uuid' }) id: string;
+  @ApiProperty({ example: 'PENDING' }) status: string;
+  @ApiProperty({ type: RequestedFamilyPartnerDto })
+  familyPartner: RequestedFamilyPartnerDto;
+}
+
 class FamilyChildApprovalDto {
   @ApiProperty({ type: FamilyMemberInputDto })
   @IsObject()
@@ -143,6 +167,8 @@ class FamilyBranchDto {
   @ApiProperty({ type: FamilyMemberDto }) root: FamilyMemberDto;
   @ApiProperty({ type: FamilyMemberDto, nullable: true })
   partner: FamilyMemberDto | null;
+  @ApiPropertyOptional({ type: PendingFamilyPartnerDto })
+  pendingPartner?: PendingFamilyPartnerDto;
   @ApiProperty({ type: [FamilyMemberDto] }) children: FamilyMemberDto[];
   @ApiProperty() revision: number;
 }
@@ -170,6 +196,46 @@ function member(input: FamilyMemberInputDto): FamilyMemberInput {
   throw new InvalidArgumentError(
     'Provide the registered animal ID or the manual details',
   );
+}
+
+@ApiTags('animal-genealogy')
+@Controller(
+  'animals/:animalId/genealogy/family-branches/:familyBranchId/partner-requests',
+)
+@UseGuards(JwtAuthGuard)
+@ApiBearerAuth('access-token')
+export class FamilyPartnerRequestsController {
+  constructor(private readonly requests: GenealogyRequests) {}
+
+  @Post()
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary:
+      'Ask another tutor to approve the second parent in an open family branch',
+  })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    schema: { type: 'string', format: 'uuid' },
+  })
+  @ApiCreatedResponse({ type: FamilyPartnerRequestDto })
+  @ApiOkResponse({ type: FamilyPartnerRequestDto })
+  async create(
+    @Request() req: AuthenticatedRequest,
+    @Param('animalId', ParseUUIDPipe) animalId: string,
+    @Param('familyBranchId', ParseUUIDPipe) familyBranchId: string,
+    @Headers('Idempotency-Key') key: string,
+    @Body() body: FamilyPartnerApprovalInputDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.requests.createFamilyPartner(req.user.id, key, {
+      animalId,
+      familyBranchId,
+      candidateAnimalId: body.candidateAnimalId,
+    });
+    response.status(result.created ? 201 : 200);
+    return result.request;
+  }
 }
 
 @ApiTags('animal-genealogy')

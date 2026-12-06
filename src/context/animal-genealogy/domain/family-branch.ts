@@ -25,10 +25,17 @@ export type FamilyMember = {
   treeAnimalId?: string;
 };
 
+export type PendingFamilyPartner = {
+  requestId: string;
+  candidate: FamilyMember;
+  expiresAt: string;
+};
+
 export type FamilyBranch = {
   id: string;
   root: FamilyMember;
   partner: FamilyMember | null;
+  pendingPartner?: PendingFamilyPartner;
   children: FamilyMember[];
   revision: number;
 };

@@ -8,6 +8,18 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-05. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Aprobación del segundo progenitor en una rama abierta, 2026-12-05.**
+  Base `2113ee5` en `feature/animal-genealogy`. Se reserva únicamente la
+  rama elegida y se avisa al tutor del candidato. La aceptación confirma el
+  lugar y los vínculos con sus crías en una transacción. Rechazo,
+  cancelación, vencimiento y traspaso liberan el lugar. El corte histórico
+  conserva solo la rama y los vínculos confirmados. Validación de las rutas,
+  aviso, reintento, histórico y regresiones de push y transferencia. Pasaron
+  20 pruebas enfocadas, compilación y lint. **Siguiente.** Ampliar la lectura
+  de relaciones conectadas con autorización y definir el retiro y
+  sustitución de nodos. Vacunación queda después de genealogía.
+  [Contrato HTTP](./animal-genealogy-strategy.md#completar-el-segundo-progenitor-entre-tutores).
+
 - **Aprobación de crías en parejas de distintos tutores, 2026-12-05.**
   Base verificada `5b65800` en `feature/animal-genealogy` con ramas
   persistentes locales. El tutor propone una cría manual o una registrada
@@ -39,7 +51,7 @@ evidencia que no figuren aquí.
   La búsqueda exacta sigue por `code`. Pasaron 12 pruebas HTTP con Mongo y
   S3 simulados, compilación y lint. La revisión del informe identifica que
   la identidad de una rama con un progenitor pendiente aún no se guarda.
-  El [diseño pendiente](./animal-genealogy-strategy.md#diseño-pendiente-para-completar-entre-cuentas)
+  El [flujo de ramas](./animal-genealogy-strategy.md#ramas-con-segundo-progenitor-por-completar)
   cubre altas, confirmación, concurrencia e histórico. **Siguiente.** Definir
   quién consiente en una rama entre tutores y qué ocurre con los nodos que
   dependen de una cría al eliminarla. Después validar dos ramas abiertas del

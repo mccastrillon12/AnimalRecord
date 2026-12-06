@@ -13,6 +13,7 @@ import {
   AnimalFamilyBranchesController,
   AnimalFamilyBranchHistoryController,
   FamilyChildRequestsController,
+  FamilyPartnerRequestsController,
 } from './animal-family-branches.controller';
 import { GenealogyRequestsController } from './genealogy-requests.controller';
 import { GenealogyRequestExpirationRunner } from './genealogy-request-expiration.runner';
@@ -28,6 +29,7 @@ import { RegisteredGenealogyController } from './registered-genealogy.controller
     AnimalFamilyBranchesController,
     AnimalFamilyBranchHistoryController,
     FamilyChildRequestsController,
+    FamilyPartnerRequestsController,
     GenealogyRequestsController,
     ManualRelativePhotoController,
     ManualGenealogyHistoryController,

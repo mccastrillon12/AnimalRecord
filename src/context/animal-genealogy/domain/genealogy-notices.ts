@@ -48,14 +48,21 @@ const roles = {
 
 export function receivedGenealogyNotice(request: GenealogyRequest) {
   const child = request.familyChild?.member;
+  const partner = request.familyPartner;
   const received = notice(
     request,
     request.target,
     GENEALOGY_RECEIVED_NOTICE,
-    child ? 'Solicitud para agregar una cría' : 'Solicitud de parentesco',
-    child
-      ? `¿Confirmas que ${child.name} es cría de ${request.source.name} y ${request.target.name}?`
-      : `¿Confirmas que ${request.target.name} es ${roles[request.relationship]} de ${request.source.name}?`,
+    partner
+      ? 'Solicitud para completar una rama familiar'
+      : child
+        ? 'Solicitud para agregar una cría'
+        : 'Solicitud de parentesco',
+    partner
+      ? `¿Confirmas a ${request.target.name} como segundo progenitor en la rama de ${request.source.name}? Consulta las crías en la solicitud.`
+      : child
+        ? `¿Confirmas que ${child.name} es cría de ${request.source.name} y ${request.target.name}?`
+        : `¿Confirmas que ${request.target.name} es ${roles[request.relationship]} de ${request.source.name}?`,
     request.createdAt,
   );
   const outbox: PushOutbox = {
@@ -82,9 +89,12 @@ export function genealogyResolutionNotices(
 ): NotificationRecord[] {
   const { source, target } = request;
   const child = request.familyChild?.member;
-  const subject = child
-    ? `agregar a ${child.name} como cría de ${source.name} y ${target.name}`
-    : `enlazar a ${source.name} y ${target.name}`;
+  const partner = request.familyPartner;
+  const subject = partner
+    ? `agregar a ${target.name} como segundo progenitor en la rama de ${source.name}`
+    : child
+      ? `agregar a ${child.name} como cría de ${source.name} y ${target.name}`
+      : `enlazar a ${source.name} y ${target.name}`;
   if (status === 'EXPIRED')
     return [
       notice(
@@ -106,9 +116,11 @@ export function genealogyResolutionNotices(
       source,
       accepted ? 'ANIMAL_GENEALOGY_ACCEPTED' : 'ANIMAL_GENEALOGY_REJECTED',
       `Solicitud de parentesco ${label}`,
-      child
-        ? `El otro tutor ${accepted ? 'aceptó' : 'rechazó'} agregar a ${child.name} a la rama.`
-        : `El otro tutor ${accepted ? 'aceptó' : 'rechazó'} el vínculo entre ${source.name} y ${target.name}.`,
+      partner
+        ? `El otro tutor ${accepted ? 'aceptó' : 'rechazó'} ${subject}.`
+        : child
+          ? `El otro tutor ${accepted ? 'aceptó' : 'rechazó'} agregar a ${child.name} a la rama.`
+          : `El otro tutor ${accepted ? 'aceptó' : 'rechazó'} el vínculo entre ${source.name} y ${target.name}.`,
       at,
     ),
     notice(
@@ -118,9 +130,11 @@ export function genealogyResolutionNotices(
         ? 'ANIMAL_GENEALOGY_RESPONSE_ACCEPTED'
         : 'ANIMAL_GENEALOGY_RESPONSE_REJECTED',
       `Solicitud de parentesco ${label}`,
-      child
-        ? `${accepted ? 'Aceptaste' : 'Rechazaste'} agregar a ${child.name} a la rama.`
-        : `${accepted ? 'Aceptaste' : 'Rechazaste'} el vínculo entre ${source.name} y ${target.name}.`,
+      partner
+        ? `${accepted ? 'Aceptaste' : 'Rechazaste'} ${subject}.`
+        : child
+          ? `${accepted ? 'Aceptaste' : 'Rechazaste'} agregar a ${child.name} a la rama.`
+          : `${accepted ? 'Aceptaste' : 'Rechazaste'} el vínculo entre ${source.name} y ${target.name}.`,
       at,
     ),
   ];
