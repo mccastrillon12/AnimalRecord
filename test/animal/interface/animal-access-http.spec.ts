@@ -512,6 +512,50 @@ describe('Animal ownership at HTTP boundaries', () => {
     expect(update).toHaveBeenCalledTimes(1);
   });
 
+  it('stores the optional death date through the animal update route and clears it on reactivation', async () => {
+    const path = `/animals/${own.id.value}`;
+    const client = request(app.getHttpServer());
+    const deceased = {
+      isActive: false,
+      deactivationReason: 'Fallecimiento del paciente',
+    };
+    const persist = (saved: Animal) => {
+      animals[0] = Animal.fromPrimitives(saved.toPrimitives());
+      return Promise.resolve(true);
+    };
+    try {
+      await client.put(path).send({ deathDate: '2025-01-15' }).expect(400);
+      await client
+        .put(path)
+        .send({ ...deceased, deathDate: '2025-02-30' })
+        .expect(400);
+      await client
+        .put(path)
+        .send({ ...deceased, birthDate: '2024-01-01', deathDate: '2023-01-01' })
+        .expect(400);
+      expect(update).not.toHaveBeenCalled();
+      update.mockImplementationOnce(persist);
+      await client.put(path).send(deceased).expect(200);
+      expect((await client.get(path).expect(200)).body).toMatchObject(deceased);
+      update.mockImplementationOnce(persist);
+      await client.put(path).send({ deathDate: '2025-01-15' }).expect(200);
+      update.mockImplementationOnce(persist);
+      await client.put(path).send({ weight: 5 }).expect(200);
+      expect((await client.get(path).expect(200)).body).toMatchObject({
+        ...deceased,
+        deathDate: '2025-01-15',
+      });
+      update.mockImplementationOnce(persist);
+      await client.put(path).send({ isActive: true }).expect(200);
+      expect((await client.get(path).expect(200)).body).toMatchObject({
+        isActive: true,
+        deathDate: null,
+      });
+    } finally {
+      animals[0] = own;
+    }
+  });
+
   it('fails before mutation on journal preparation errors, retaining the existing HTTP error body', async () => {
     const log = jest
       .spyOn(console, 'error')

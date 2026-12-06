@@ -123,8 +123,16 @@ su copia.
 - `GET /animals/{animalId}/genealogy/registered-animals?code=AR-F012`
   busca coincidencia exacta de código completo. Requiere ser dueño de la
   ficha de origen. Devuelve
-  `{ id, name, code, sameOwner, birthDate?, ownerName?, ownerEmail?, profilePictureUrl? }`.
+  `{ id, name, code, sameOwner, birthDate?, isAlive, deathDate, ownerName?, ownerEmail?, profilePictureUrl? }`.
   Un código incompleto devuelve 400 y una búsqueda sin coincidencia devuelve 404.
+- El detalle por código admite animales inactivos con la autorización habitual.
+  Una ficha inactiva por «Fallecimiento del paciente» devuelve `isAlive: false`,
+  con la fecha de fallecimiento registrada o `deathDate: null` si se desconoce.
+  Las demás fichas devuelven `isAlive: true` y `deathDate: null`. Las fechas
+  disponibles se devuelven como `YYYY-MM-DD`. El tutor puede guardar la fecha
+  real opcional en la ficha registrada. El servidor valida el día civil y su
+  coherencia con el nacimiento cuando se conoce. Los registros anteriores
+  conservan el estado de fallecimiento aunque les falte fecha.
 - Para sugerencias, `GET /animals/{animalId}/genealogy/registered-animals?q=AR-F`
   acepta desde la letra de especie, con cero o más dígitos. Normaliza
   mayúsculas y espacios exteriores. Devuelve `{ items }` con hasta 10 resultados
@@ -273,6 +281,12 @@ para que la solicitud se pueda consultar aunque luego cambie el nombre.
 | `GET /animal-genealogy/requests/{requestId}` | Consultar el estado como emisor o receptor. Una cuenta ajena recibe 404. |
 | `POST /animal-genealogy/requests/{requestId}/decision` | El receptor envía `{ decision: "ACCEPT" }` o `{ decision: "REJECT" }`. |
 | `POST /animal-genealogy/requests/{requestId}/cancel` | El emisor cancela sin datos adicionales. |
+
+El detalle autorizado incluye `senderName`, el nombre visible del usuario que
+inició la solicitud. Todos los aprobadores de una solicitud ven al mismo
+solicitante. Devuelve `null` si falta el perfil o su nombre. El campo se usa al
+abrir el aviso dentro de la app. El push de parentesco mantiene su título y
+mensaje genéricos y sus referencias de aviso y solicitud.
 
 Para agregar una madre registrada a una cría registrada que ya está en el
 árbol, tomar como origen a la cría y enviar su UUID en `animalId`, el UUID de

@@ -171,4 +171,7 @@ export class AnimalResponseDto {
 
     @ApiProperty({ example: 'Fallecimiento del paciente', description: 'Deactivation reason', required: false })
     deactivationReason?: string;
+
+    @ApiProperty({ type: String, format: 'date', nullable: true, required: false })
+    deathDate?: string | null;
 }

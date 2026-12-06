@@ -163,4 +163,9 @@ export class CreateAnimalDto {
     @IsString()
     @IsOptional()
     deactivationReason?: string;
+
+    @ApiProperty({ type: String, format: 'date', nullable: true, required: false, example: '2026-01-15' })
+    @IsString()
+    @IsOptional()
+    deathDate?: string | null;
 }

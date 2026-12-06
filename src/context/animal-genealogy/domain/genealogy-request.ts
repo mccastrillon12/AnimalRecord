@@ -170,7 +170,10 @@ export interface GenealogyRequestStore {
     requestId: string,
     input: GenealogyRequestCommand,
   ): Promise<{ row: GenealogyRequest; created: boolean }>;
-  find(actorId: string, requestId: string): Promise<GenealogyRequest>;
+  find(
+    actorId: string,
+    requestId: string,
+  ): Promise<GenealogyRequest & { senderName: string | null }>;
   list(
     actorId: string,
     direction: GenealogyDirection,

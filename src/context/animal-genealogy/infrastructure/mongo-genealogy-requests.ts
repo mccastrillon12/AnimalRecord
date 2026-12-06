@@ -655,13 +655,23 @@ export class MongoGenealogyRequests
       );
   }
 
-  async find(actorId: string, requestId: string) {
+  async find(
+    actorId: string,
+    requestId: string,
+  ): Promise<GenealogyRequest & { senderName: string | null }> {
     const row = await this.participantRequest(actorId, requestId);
-    const [visible] = await this.readCurrentStates(
-      [row],
-      new Date().toISOString(),
-    );
-    return visible;
+    const [[visible], sender] = await Promise.all([
+      this.readCurrentStates([row], new Date().toISOString()),
+      this.db()
+        .collection<{ id: string; name?: string }>('users')
+        .findOne(
+          { id: row.senderId },
+          { ...majority, projection: { _id: 0, name: 1 } },
+        ),
+    ]);
+    const senderName =
+      typeof sender?.name === 'string' ? sender.name.trim() : '';
+    return { ...visible, senderName: senderName || null };
   }
 
   async list(

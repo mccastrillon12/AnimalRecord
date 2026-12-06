@@ -17,6 +17,7 @@ import {
   ApiBearerAuth,
   ApiHeader,
   ApiOperation,
+  ApiOkResponse,
   ApiProperty,
   ApiPropertyOptional,
   ApiTags,
@@ -144,6 +145,10 @@ export class GenealogyRequestsController {
   @Get(':requestId')
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Read a genealogy request as a participant' })
+  @ApiOkResponse({
+    description:
+      'Authorized request detail with senderName (null if unavailable)',
+  })
   detail(
     @Request() req: AuthenticatedRequest,
     @Param('requestId', ParseUUIDPipe) requestId: string,

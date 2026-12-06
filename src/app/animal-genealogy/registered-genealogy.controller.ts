@@ -94,6 +94,12 @@ class RegisteredAnimalPreviewDto {
   profilePictureUrl?: string;
 }
 
+class RegisteredAnimalDetailDto extends RegisteredAnimalPreviewDto {
+  @ApiProperty() isAlive: boolean;
+  @ApiProperty({ type: String, format: 'date', nullable: true })
+  deathDate: string | null;
+}
+
 class RegisteredAnimalSearchDto {
   @ApiProperty({ type: [RegisteredAnimalPreviewDto], maxItems: 10 })
   items: RegisteredAnimalPreviewDto[];
@@ -133,11 +139,11 @@ export class RegisteredGenealogyController {
   @ApiOperation({
     summary: 'Find registered relatives by exact AnimalRecord code or prefix',
   })
-  @ApiExtraModels(RegisteredAnimalPreviewDto, RegisteredAnimalSearchDto)
+  @ApiExtraModels(RegisteredAnimalDetailDto, RegisteredAnimalSearchDto)
   @ApiOkResponse({
     schema: {
       oneOf: [
-        { $ref: getSchemaPath(RegisteredAnimalPreviewDto) },
+        { $ref: getSchemaPath(RegisteredAnimalDetailDto) },
         { $ref: getSchemaPath(RegisteredAnimalSearchDto) },
       ],
     },
