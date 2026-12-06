@@ -70,6 +70,8 @@ function matches(row: Row, filter: Row): boolean {
         );
       if (required && typeof required === 'object' && '$in' in required)
         return (required.$in as unknown[]).includes(value);
+      if (required && typeof required === 'object' && '$ne' in required)
+        return required.$ne !== value;
       return value === required;
     });
   });
@@ -566,6 +568,61 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
     expect(f.links.size).toBe(1);
   });
 
+  it('reopens a legacy ended branch, keeps two confirmed parents and adds a new child via the same ID', async () => {
+    const initial = branchOf(
+      await post(10)
+        .send({ child: registered(mango) })
+        .expect(201),
+    );
+    const family = path() + '/' + initial.id;
+    const paired = branchOf(
+      await post(11, family + '/partner')
+        .send(registered(luna))
+        .expect(201),
+    );
+    await f.store.apply({
+      operationId: uuid(100),
+      fingerprint: 'legacy-ended',
+      previous: paired,
+      branch: {
+        ...paired,
+        partnershipEnded: true,
+        revision: paired.revision + 1,
+      },
+      registeredLinks: [],
+    });
+    const { items } = (await get().expect(200)).body as {
+      items: FamilyBranch[];
+    };
+    expect(items[0]).toMatchObject({
+      id: initial.id,
+      partner: null,
+      children: [{ id: mango, parentIds: [thor, luna] }],
+    });
+    const added = branchOf(
+      await post(12, family + '/children')
+        .send(manual('Lilo'))
+        .expect(201),
+    );
+    const replacement = branchOf(
+      await post(13, family + '/partner')
+        .send(manual('Mía'))
+        .expect(201),
+    );
+    expect(replacement).toMatchObject({
+      id: initial.id,
+      partner: { name: 'Mía' },
+      children: [
+        { id: mango, parentIds: [thor, luna] },
+        { id: added.children[1].id },
+      ],
+    });
+    expect(f.links.size).toBe(2);
+    await post(12, family + '/children')
+      .send(manual('Lilo'))
+      .expect(200, added);
+  });
+
   it('keeps manual child photos and links each child only when its replacement invitation is approved', async () => {
     const initial = branchOf(
       await post(10)
@@ -681,7 +738,7 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
     await expect(
       f.store.removeManualRelative(thor, partnerId),
     ).rejects.toBeInstanceOf(ConflictError);
-    expect(await f.store.find(thor, initial.id)).toEqual(paired);
+    expect(await f.store.find(thor, initial.id)).toMatchObject(paired);
 
     await f.store.removeManualRelative(thor, partnerId);
     await f.store.removeManualRelative(thor, partnerId);
@@ -703,7 +760,7 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
     );
     expect(withRegisteredPartner.children).toEqual(paired.children);
     await f.store.removeManualRelative(thor, childId);
-    expect(await f.store.find(thor, initial.id)).toEqual({
+    expect(await f.store.find(thor, initial.id)).toMatchObject({
       ...withRegisteredPartner,
       children: [paired.children[1]],
       revision: withRegisteredPartner.revision + 1,

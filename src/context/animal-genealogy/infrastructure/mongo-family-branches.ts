@@ -15,6 +15,7 @@ import { DomainError } from '../../shared/domain/DomainError';
 import { ConflictError } from '../../shared/domain/errors/ConflictError';
 import {
   FAMILY_BRANCH_COLLECTION,
+  openPartnerSlot,
   type FamilyBranch,
   type FamilyBranchChange,
   type FamilyBranchStore,
@@ -30,6 +31,7 @@ const branches: FlowCollection = {
   indexes: [
     { id: 'GENEALOGY_BRANCH_ROOT', key: { 'root.id': 1, _id: 1 } },
     { id: 'GENEALOGY_BRANCH_PARTNER', key: { 'partner.id': 1, _id: 1 } },
+    { id: 'GENEALOGY_BRANCH_PARENT', key: { 'children.parentIds': 1, _id: 1 } },
     {
       id: 'GENEALOGY_BRANCH_CHILD',
       key: { 'children.id': 1 },
@@ -87,8 +89,9 @@ function view(row: BranchRow, includePending = true): FamilyBranch {
     pendingPartner,
     confirmedPartnerRequestId,
     partnershipEnded,
+    partnerEpoch,
   } = row;
-  return {
+  const branch: FamilyBranch = {
     id,
     root,
     partner,
@@ -96,9 +99,11 @@ function view(row: BranchRow, includePending = true): FamilyBranch {
     revision,
     ...(partnershipEnded && { partnershipEnded }),
     ...(includePending && pendingPartner && { pendingPartner }),
+    ...(includePending && partnerEpoch && { partnerEpoch }),
     ...(includePending &&
       confirmedPartnerRequestId && { confirmedPartnerRequestId }),
   };
+  return includePending && partnershipEnded ? openPartnerSlot(branch) : branch;
 }
 
 @Injectable()
@@ -125,7 +130,17 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
 
   async find(rootId: string, branchId: string): Promise<FamilyBranch | null> {
     const row = await this.rows().findOne(
-      { _id: branchId, 'root.id': rootId },
+      {
+        _id: branchId,
+        $or: [
+          { 'root.id': rootId },
+          {
+            'partner.id': rootId,
+            'partner.type': 'REGISTERED',
+            partnershipEnded: { $ne: true },
+          },
+        ],
+      },
       majority,
     );
     return row ? view(row) : null;
@@ -163,8 +178,15 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
             );
 
           const children = isPartner
-            ? branch.children.flatMap(({ parentIds, ...child }) =>
-                !parentIds || parentIds.includes(branch.root.id) ? [child] : [],
+            ? branch.children.map((child) =>
+                child.parentIds
+                  ? {
+                      ...child,
+                      parentIds: child.parentIds.filter(
+                        (id) => id !== relativeId,
+                      ),
+                    }
+                  : child,
               )
             : branch.children.filter(({ id }) => id !== relativeId);
           const { partnershipEnded, ...otherFields } = branch;
@@ -172,7 +194,7 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
           await this.writeBranch(
             branch,
             {
-              ...otherFields,
+              ...(isPartner ? openPartnerSlot(otherFields) : otherFields),
               ...(partnershipEnded && !reopen && { partnershipEnded }),
               partner: isPartner || reopen ? null : branch.partner,
               children,
@@ -197,11 +219,11 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
 
   async findInTransaction(
     branchId: string,
-    session: ClientSession,
+    session?: ClientSession,
   ): Promise<FamilyBranch | null> {
     const row = await this.rows().findOne(
       { _id: branchId },
-      { ...readOptions, session },
+      session ? { ...readOptions, session } : majority,
     );
     return row ? view(row) : null;
   }
@@ -216,6 +238,18 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     await this.writeBranch(previous, branch, session);
     if (manual) await this.manual.addFamilyRelative(manual, session);
     await this.writeRegisteredLinks(branch, links, session);
+  }
+
+  async fenceChildProposal(branch: FamilyBranch, session: ClientSession) {
+    const result = await this.rows().updateOne(
+      { _id: branch.id, revision: branch.revision },
+      { $inc: { revision: 1 } },
+      { session },
+    );
+    if (result.modifiedCount !== 1)
+      throw new ConflictError(
+        'The family branch changed while opening the proposal',
+      );
   }
 
   async reservePartner(
@@ -267,7 +301,10 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     session: ClientSession,
   ) {
     await this.writeBranch(previous, branch, session);
-    if (child.type === 'MANUAL') {
+    if (
+      child.type === 'MANUAL' &&
+      (!child.treeAnimalId || child.treeAnimalId === branch.root.id)
+    ) {
       await this.manual.linkFamilyChildren(
         child.treeAnimalId ?? branch.root.id,
         [child.id],
@@ -286,9 +323,12 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     const rows = await this.listRows(animalId, count, after);
     const at = new Date().toISOString();
     return this.withBirthDates(
-      rows.map((row) =>
-        view(row, !row.pendingPartner || row.pendingPartner.expiresAt > at),
-      ),
+      rows.map((row) => {
+        const branch = view(row);
+        if (branch.pendingPartner && branch.pendingPartner.expiresAt <= at)
+          delete branch.pendingPartner;
+        return branch;
+      }),
     );
   }
 
@@ -385,11 +425,12 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
       branch,
       previous,
       operationId,
+      operationAnimalId,
       fingerprint,
       manual,
       registeredLinks,
     } = change;
-    const rootId = branch.root.id;
+    const rootId = operationAnimalId ?? branch.root.id;
     try {
       return await this.connection.transaction(async (session) => {
         const replayed = await this.replay(
@@ -535,6 +576,7 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
           $or: [
             { 'root.id': animalId },
             { 'partner.id': animalId },
+            { 'children.parentIds': animalId },
             { 'children.id': animalId },
           ],
           ...(after && { _id: { $gt: after } }),

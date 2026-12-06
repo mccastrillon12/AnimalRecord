@@ -31,6 +31,8 @@ export type FamilyChildRequestInput = {
   familyBranchId?: string;
   partnerAnimalId?: string;
   child: FamilyMemberInput;
+  associateConfirmed?: boolean;
+  linkExistingChild?: boolean;
 };
 export type FamilyPartnerRequestInput = {
   animalId: string;
@@ -68,6 +70,9 @@ export type GenealogyRequest = {
     fingerprint?: string;
     member: FamilyMember;
     partnerRequestId?: string;
+    partner?: FamilyMember | null;
+    partnerEpoch?: string;
+    linkExistingChild?: true;
     registeredChild?: GenealogyParticipant;
     approvals?: FamilyChildApproval[];
     manual?: ManualRelativeRecord;
@@ -77,26 +82,30 @@ export type GenealogyRequest = {
     children: FamilyMember[];
     registeredChildren: GenealogyParticipant[];
     inviteChildrenSeparately?: true;
+    separateRequested?: boolean;
   };
   activeLinkId?: string;
   status: GenealogyStatus;
   createdAt: string;
   expiresAt: string;
   resolvedAt?: string;
-  closureReason?: 'OWNER_CHANGED';
+  closureReason?: 'OWNER_CHANGED' | 'BRANCH_CHANGED';
   inboundPushRevision?: number;
+  replayInitialStatus?: true;
 };
 
 export function familyChildApprovers(row: GenealogyRequest) {
   const approvals = row.familyChild?.approvals;
   const child = row.familyChild?.registeredChild;
-  return approvals && child
-    ? [row.target, child].filter((participant) =>
-        approvals.some(({ animalId }) => animalId === participant.animalId),
-      )
-    : undefined;
+  return approvals?.map(({ animalId }) =>
+    child?.animalId === animalId ? child : row.target,
+  );
 }
 export type GenealogyRequestCursor = { at: string; id: string };
+export type GenealogyRequestFilter = {
+  familyBranchId?: string;
+  status?: 'PENDING';
+};
 export type GenealogyOwnerStamp = Pick<
   GenealogyParticipant,
   'ownerId' | 'ownershipVersion'
@@ -121,10 +130,14 @@ export function genealogyParticipants(
 ): GenealogyParticipant[] {
   const child = row.familyChild?.registeredChild;
   return [
-    row.source,
-    row.target,
-    ...(child ? [child] : []),
-    ...(row.familyPartner?.registeredChildren ?? []),
+    ...new Map(
+      [
+        row.source,
+        row.target,
+        ...(child ? [child] : []),
+        ...(row.familyPartner?.registeredChildren ?? []),
+      ].map((participant) => [participant.animalId, participant]),
+    ).values(),
   ];
 }
 
@@ -163,6 +176,7 @@ export interface GenealogyRequestStore {
     direction: GenealogyDirection,
     limit: number,
     after?: GenealogyRequestCursor,
+    filter?: GenealogyRequestFilter,
   ): Promise<GenealogyRequest[]>;
   act(
     actorId: string,

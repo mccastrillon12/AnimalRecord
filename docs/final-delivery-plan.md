@@ -5,8 +5,27 @@ Una tarea propuesta no representa funcionalidad implementada.
 
 ## Punto de reanudación actual
 
-Actualizado 2026-12-05. Consultar el detalle técnico enlazado para decisiones o
+Actualizado 2026-12-06. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
+
+- **Ramas de genealogía editables, 2026-12-05.** Implementado localmente
+  sobre `55ffd1c`, base verificada de `feature/genealogy-previews` y su
+  referencia remota. La primera solicitud de cría puede crear una rama con
+  el lugar de pareja vacío. El «+» conserva ese ID y aplica las aprobaciones
+  por tutor. Las filiaciones individuales confirmadas se pueden asociar a la
+  rama. Retirar la pareja registrada conserva los progenitores por cría y
+  libera el lugar, incluidas las ramas activas con `partnershipEnded: true`.
+  El reemplazo conserva las filiaciones confirmadas y valida los nuevos
+  vínculos hasta dos progenitores por cría. La consulta de solicitudes
+  admite filtro por rama y los reintentos devuelven el resultado inicial.
+  Pasaron compilación, lint, formato y 3.971 pruebas de genealogía y
+  transferencias en 145 suites locales, con dobles para los flujos nuevos.
+  **Siguiente.** Integrar el contrato en Flutter y validar con dos cuentas
+  la primera cría, el «+», el reemplazo y la recarga en el ambiente de
+  integración. Despliegue y cambios de infraestructura pendientes de
+  autorización del ambiente.
+  [Instrucciones para Flutter](./frontend-genealogy-integration.md) ·
+  [Contrato HTTP](./animal-genealogy-strategy.md#ramas-con-segundo-progenitor-por-completar).
 
 - **Vistas de genealogía y aprobación de crías, 2026-12-05.** Rama
   `feature/genealogy-previews` desde `690a157` de `origin/main`. La búsqueda

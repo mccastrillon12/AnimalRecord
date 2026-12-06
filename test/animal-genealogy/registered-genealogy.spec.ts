@@ -92,7 +92,7 @@ function matches(row: Row, filter: Row): boolean {
             actual < predicate.$lt
           );
       }
-      return actual === value;
+      return Array.isArray(actual) ? actual.includes(value) : actual === value;
     });
   });
 }
@@ -831,11 +831,11 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
     await get(connected(mother, foreign)).query({ via: child }).expect(200);
     expect(f.familyBranches[0]).toMatchObject({
       root: firstParent,
-      partner: secondParent,
-      children: [member],
-      partnershipEnded: true,
+      partner: null,
+      children: [{ ...member, parentIds: [mother, foreign] }],
       revision: 2,
     });
+    expect(f.familyBranches[0].partnershipEnded).toBeUndefined();
     expect(f.familyBranches[1]).toMatchObject({ partner: null, revision: 2 });
     expect(f.familyBranches[2]).toMatchObject({ partner: null, revision: 1 });
     const response = await get(endpoint(child)).expect(200);
