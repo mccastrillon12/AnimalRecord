@@ -372,7 +372,7 @@ export class MongoGenealogyRequests
       throw new ResourceNotFoundError('Family branch was not found');
     let targetId = input.partnerAnimalId;
     if (branch) {
-      if (branch.partner?.type !== 'REGISTERED')
+      if (branch.partnershipEnded || branch.partner?.type !== 'REGISTERED')
         throw new ConflictError(
           'The source animal must be a member of a confirmed registered pair',
         );
@@ -415,6 +415,14 @@ export class MongoGenealogyRequests
     if (!branch && !(await this.graph.hasLink(pair._id, session)))
       throw new ConflictError('The parents must be a confirmed genealogy pair');
     const branchId = branch?.id ?? uuidFromKey('family-branch', pair._id);
+    if (
+      !branch &&
+      (await this.branches.findInTransaction(branchId, session))
+        ?.partnershipEnded
+    )
+      throw new ConflictError(
+        'Start a new family branch for the renewed partnership',
+      );
     const fingerprint = familyChildFingerprint(input);
     const manual =
       input.child.type === 'MANUAL'
@@ -576,7 +584,7 @@ export class MongoGenealogyRequests
         } else if (row.familyChild) {
           const child = row.familyChild.registeredChild;
           await this.acceptFamilyChild(
-            row.familyChild,
+            row,
             source,
             target,
             child && animals.get(child.animalId),
@@ -656,13 +664,14 @@ export class MongoGenealogyRequests
   }
 
   private async acceptFamilyChild(
-    proposal: NonNullable<GenealogyRequest['familyChild']>,
+    request: GenealogyRequest,
     source: AnimalRow,
     target: AnimalRow,
     child: AnimalRow | undefined,
     at: string,
     session: ClientSession,
   ) {
+    const proposal = request.familyChild!;
     const branch = await this.branches.findInTransaction(
       proposal.branchId,
       session,
@@ -670,11 +679,12 @@ export class MongoGenealogyRequests
     const pair = this.buildLink(source, target, 'PARTNER', at);
     if (
       proposal.fromRegisteredPair &&
-      !(await this.graph.hasLink(pair._id, session))
+      !(await this.graph.hasLink(pair._id, session, request.createdAt))
     )
       throw new ConflictError('The parents must be a confirmed genealogy pair');
     if (branch) {
       const matchingParents =
+        !branch.partnershipEnded &&
         branch.partner?.type === 'REGISTERED' &&
         [branch.root.id, branch.partner.id].includes(source.id) &&
         [branch.root.id, branch.partner.id].includes(target.id);

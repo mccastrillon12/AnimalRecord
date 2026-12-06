@@ -60,6 +60,7 @@ export interface ManualRelativeStore {
   save(
     relative: ManualRelativeRecord,
     manualDependencies?: readonly string[],
+    registeredPartnerId?: string,
   ): Promise<{ record: ManualRelativeRecord; created: boolean }>;
   replacePhoto(
     animalId: string,

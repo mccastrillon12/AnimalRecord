@@ -482,6 +482,43 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
     await post(11, append).send(registered(mango)).expect(201);
   });
 
+  it('keeps a detached parent out when another child is added to the same branch', async () => {
+    const initial = branchOf(
+      await post(10)
+        .send({ child: registered(mango) })
+        .expect(201),
+    );
+    const family = path() + '/' + initial.id;
+    const paired = branchOf(
+      await post(11, family + '/partner')
+        .send(registered(luna))
+        .expect(201),
+    );
+    const detached = [...f.links.values()].find(
+      ({ leftId }) => leftId === thor,
+    )!;
+    f.links.delete(detached._id);
+    await f.store.apply({
+      operationId: uuid(100),
+      fingerprint: 'removed',
+      previous: paired,
+      branch: {
+        ...paired,
+        children: [{ ...paired.children[0], parentIds: [luna] }],
+        revision: paired.revision + 1,
+      },
+      registeredLinks: [],
+    });
+    const extended = branchOf(
+      await post(12, family + '/children')
+        .send(manual('Lilo'))
+        .expect(201),
+    );
+    expect(extended.children[0].parentIds).toEqual([luna]);
+    expect(f.links.has(detached._id)).toBe(false);
+    expect(f.links.size).toBe(1);
+  });
+
   it('reopens the same partner slot and removes only the selected manual child with the prior cut preserved', async () => {
     const initial = branchOf(
       await post(10)

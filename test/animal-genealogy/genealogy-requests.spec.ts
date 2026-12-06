@@ -573,6 +573,20 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
     );
   });
 
+  it('blocks pending child approval and new requests after the partnership ends', async () => {
+    const input = {
+      familyBranchId: branchId,
+      child: { type: 'MANUAL', details: { name: 'Lilo' } },
+    };
+    const pending = idOf(await askForChild(21).send(input).expect(201));
+    const branch = f.branchRows.get(branchId)!;
+    f.branchRows.set(branchId, { ...branch, partnershipEnded: true });
+    await askForChild(22).send(input).expect(409);
+    await decide(pending, recipient, 'ACCEPT').expect(409);
+    expect(f.appendApprovedChild).not.toHaveBeenCalled();
+    expect(f.branchRows.get(branchId)?.children).toEqual(branch.children);
+  });
+
   it('cancels a family request when ownership of the registered child changes', async () => {
     const input = {
       familyBranchId: branchId,

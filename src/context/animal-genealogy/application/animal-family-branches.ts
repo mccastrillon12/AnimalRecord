@@ -159,6 +159,8 @@ export class AnimalFamilyBranches {
           : 'This animal is already in the family branch',
       );
     }
+    if (previous?.partnershipEnded)
+      throw new ConflictError('The family branch is closed to new children');
     const ids = new Set([rootId]);
     if (selectedId) ids.add(selectedId);
     for (const node of [previous?.partner, ...(previous?.children ?? [])])
@@ -205,14 +207,19 @@ export class AnimalFamilyBranches {
         const registeredLinks = branch.children
           .filter((child) => child.type === 'REGISTERED')
           .flatMap((child) =>
-            parents.map((parent) =>
-              registeredLink(
-                { id: parent!.id, sex: animals.get(parent!.id)!.sex.value },
-                { id: child.id, sex: animals.get(child.id)!.sex.value },
-                'CHILD',
-                at,
+            parents
+              .filter(
+                (parent) =>
+                  !child.parentIds || child.parentIds.includes(parent!.id),
+              )
+              .map((parent) =>
+                registeredLink(
+                  { id: parent!.id, sex: animals.get(parent!.id)!.sex.value },
+                  { id: child.id, sex: animals.get(child.id)!.sex.value },
+                  'CHILD',
+                  at,
+                ),
               ),
-            ),
           );
         return this.store.apply({
           operationId,

@@ -98,6 +98,12 @@ class FamilyMemberDto implements FamilyMember {
   @ApiProperty() name: string;
   @ApiPropertyOptional() code?: string;
   @ApiPropertyOptional({ format: 'uuid' }) treeAnimalId?: string;
+  @ApiPropertyOptional({
+    type: [String],
+    description:
+      'Explicit remaining parent IDs for a child with a removed link',
+  })
+  parentIds?: string[];
 }
 
 class PendingFamilyPartnerDto {
@@ -169,6 +175,8 @@ export class FamilyBranchDto {
   partner: FamilyMemberDto | null;
   @ApiPropertyOptional({ type: PendingFamilyPartnerDto })
   pendingPartner?: PendingFamilyPartnerDto;
+  @ApiPropertyOptional({ example: true })
+  partnershipEnded?: true;
   @ApiProperty({ type: [FamilyMemberDto] }) children: FamilyMemberDto[];
   @ApiProperty() revision: number;
 }

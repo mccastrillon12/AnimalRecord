@@ -8,6 +8,7 @@ import type {
 } from '../../src/context/animal-genealogy/domain/manual-genealogy-history';
 import type { ManualPhotoStorage } from '../../src/context/animal-genealogy/domain/manual-relative-photo';
 import { MongoManualRelatives } from '../../src/context/animal-genealogy/infrastructure/mongo-manual-relatives';
+import { MongoRegisteredGenealogy } from '../../src/context/animal-genealogy/infrastructure/mongo-registered-genealogy';
 import type { ArchiveDefinition } from '../../src/context/animal-transfer/domain/ownership-archive';
 import { ConflictError } from '../../src/context/shared/domain/errors/ConflictError';
 import { ResourceNotFoundError } from '../../src/context/shared/domain/errors/ResourceNotFoundError';
@@ -208,7 +209,10 @@ function fixture() {
     transaction: (work: (session: ClientSession) => Promise<unknown>) =>
       work(connectionSession),
   } as unknown as Connection;
-  const store = new MongoManualRelatives(connection);
+  const store = new MongoManualRelatives(
+    connection,
+    new MongoRegisteredGenealogy(connection),
+  );
   const copies = jest
     .fn<Promise<string[]>, Parameters<ManualPhotoStorage['copyForTransfer']>>()
     .mockResolvedValueOnce(['past-a', 'active-b'])

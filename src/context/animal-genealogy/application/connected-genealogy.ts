@@ -113,13 +113,16 @@ export class ConnectedGenealogy {
         return this.registered.listLinks(animalId, count, cursor);
       case 'family-branches': {
         const branches = await this.branches.list(animalId, count, cursor);
-        return branches.map(({ id, root, partner, children, revision }) => ({
-          id,
-          root,
-          partner,
-          children,
-          revision,
-        }));
+        return branches.map(
+          ({ id, root, partner, children, revision, partnershipEnded }) => ({
+            id,
+            root,
+            partner,
+            children,
+            revision,
+            ...(partnershipEnded && { partnershipEnded }),
+          }),
+        );
       }
       case 'manual-relatives': {
         const relatives = await this.manual.list(animalId, count, cursor);

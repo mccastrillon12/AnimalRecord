@@ -77,13 +77,22 @@ type ArchivedFamily = {
 };
 
 function view(row: BranchRow, includePending = true): FamilyBranch {
-  const { id, root, partner, children = [], revision, pendingPartner } = row;
+  const {
+    id,
+    root,
+    partner,
+    children = [],
+    revision,
+    pendingPartner,
+    partnershipEnded,
+  } = row;
   return {
     id,
     root,
     partner,
     children,
     revision,
+    ...(partnershipEnded && { partnershipEnded }),
     ...(includePending && pendingPartner && { pendingPartner }),
   };
 }
@@ -149,14 +158,20 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
               'The family branch is awaiting the proposed parent’s decision',
             );
 
+          const children = isPartner
+            ? branch.children.flatMap(({ parentIds, ...child }) =>
+                !parentIds || parentIds.includes(branch.root.id) ? [child] : [],
+              )
+            : branch.children.filter(({ id }) => id !== relativeId);
+          const { partnershipEnded, ...otherFields } = branch;
+          const reopen = partnershipEnded && !children.length;
           await this.writeBranch(
             branch,
             {
-              ...branch,
-              partner: isPartner ? null : branch.partner,
-              children: isPartner
-                ? branch.children
-                : branch.children.filter(({ id }) => id !== relativeId),
+              ...otherFields,
+              ...(partnershipEnded && !reopen && { partnershipEnded }),
+              partner: isPartner || reopen ? null : branch.partner,
+              children,
               revision: branch.revision + 1,
             },
             session,
@@ -392,7 +407,7 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     links: RegisteredGenealogyLink[],
     session: ClientSession,
   ) {
-    if (!links.length) return;
+    if (!links.length && branch.partner?.type !== 'REGISTERED') return;
     const parents = [branch.root.id];
     if (branch.partner?.type === 'REGISTERED') parents.push(branch.partner.id);
     await this.registered.saveFamilyLinksInTransaction(

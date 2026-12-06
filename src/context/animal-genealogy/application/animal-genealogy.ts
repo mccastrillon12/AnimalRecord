@@ -180,6 +180,7 @@ export class AnimalGenealogy {
           );
 
         const manualDependencies = anchor ? [anchor._id] : [];
+        let registeredPartnerId: string | undefined;
         if (familyPartnerId) {
           const partner = await this.relatives.find(animalId, familyPartnerId);
           if (partner) manualDependencies.push(partner._id);
@@ -189,18 +190,20 @@ export class AnimalGenealogy {
             (anchor?.relationship === 'PARTNER' &&
               anchor.anchorId === familyPartnerId &&
               (partner || familyPartnerId === animalId));
-          if (
-            !manualPair &&
-            (anchor ||
+          if (!manualPair) {
+            if (
+              anchor ||
               partner ||
               !(await this.registered.hasConfirmedPartnerPair(
                 animalId,
                 familyPartnerId,
-              )))
-          )
-            throw new ConflictError(
-              'The parents must be a confirmed genealogy pair',
-            );
+              ))
+            )
+              throw new ConflictError(
+                'The parents must be a confirmed genealogy pair',
+              );
+            registeredPartnerId = familyPartnerId;
+          }
         }
 
         const { record, created } = await this.relatives.save(
@@ -212,6 +215,7 @@ export class AnimalGenealogy {
             createdAt: new Date().toISOString(),
           },
           manualDependencies,
+          registeredPartnerId,
         );
         return this.result(record, fingerprint, created);
       },

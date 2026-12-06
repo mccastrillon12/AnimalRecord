@@ -29,6 +29,7 @@ import {
   type ManualRelativeRecord,
   type ManualRelativeStore,
 } from '../domain/manual-relative';
+import { MongoRegisteredGenealogy } from './mongo-registered-genealogy';
 
 const manualRelatives: FlowCollection = {
   name: 'animal_genealogy_manual_relatives',
@@ -67,7 +68,10 @@ export class MongoManualRelatives
   private readonly logger = new Logger(MongoManualRelatives.name);
   private prepared = false;
 
-  constructor(@InjectConnection() private readonly connection: Connection) {}
+  constructor(
+    @InjectConnection() private readonly connection: Connection,
+    private readonly registered: MongoRegisteredGenealogy,
+  ) {}
 
   async onModuleInit(): Promise<void> {
     this.prepared = await prepareTransferFlowStorage(
@@ -108,20 +112,36 @@ export class MongoManualRelatives
   async save(
     relative: ManualRelativeRecord,
     manualDependencies: readonly string[] = [],
+    registeredPartnerId?: string,
   ) {
     let created = false;
     try {
-      created = manualDependencies.length
-        ? await this.connection.transaction(async (session) => {
-            await this.lockTree(relative.animalId, session);
-            for (const id of new Set(manualDependencies))
-              if (!(await this.find(relative.animalId, id, session)))
-                throw new ResourceNotFoundError(
-                  'Genealogy anchor was not found in this tree',
-                );
-            return this.upsertRelative(relative, session);
-          }, transactionOptions)
-        : await this.upsertRelative(relative);
+      created =
+        manualDependencies.length || registeredPartnerId
+          ? await this.connection.transaction(async (session) => {
+              if (manualDependencies.length)
+                await this.lockTree(relative.animalId, session);
+              for (const id of new Set(manualDependencies))
+                if (!(await this.find(relative.animalId, id, session)))
+                  throw new ResourceNotFoundError(
+                    'Genealogy anchor was not found in this tree',
+                  );
+              if (registeredPartnerId) {
+                await this.registered.lockTopology(session, this.connection);
+                if (
+                  !(await this.registered.hasConfirmedPartnerPair(
+                    relative.animalId,
+                    registeredPartnerId,
+                    session,
+                  ))
+                )
+                  throw new ConflictError(
+                    'The parents must be a confirmed genealogy pair',
+                  );
+              }
+              return this.upsertRelative(relative, session);
+            }, transactionOptions)
+          : await this.upsertRelative(relative);
     } catch (error) {
       if (error instanceof DomainError) throw error;
       if (!(error instanceof mongo.MongoServerError) || error.code !== 11000)

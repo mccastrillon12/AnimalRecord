@@ -10,6 +10,7 @@ import type { FlowCollection } from '../../animal-transfer/domain/transfer-flow-
 import type { ArchiveDefinition } from '../../animal-transfer/domain/ownership-archive';
 import {
   AnimalOwnershipPeriodStatus,
+  type AnimalOwnershipControlEntity,
   type AnimalOwnershipPeriodEntity,
 } from '../../animal-transfer/infrastructure/persistence/mongo/animal-ownership.schema';
 import { prepareTransferFlowStorage } from '../../animal-transfer/infrastructure/persistence/mongo/prepare-transfer-flow-storage';
@@ -19,6 +20,7 @@ import {
   type FamilyBranch,
 } from '../domain/family-branch';
 import {
+  registeredLinkIdentity,
   registeredLinkId,
   registeredLinkView,
   type GenealogyAnimal,
@@ -26,6 +28,7 @@ import {
   type RegisteredGenealogyLink,
   type RegisteredGenealogyLinkView,
   type RegisteredGenealogyStore,
+  type RegisteredRelationship,
 } from '../domain/registered-genealogy';
 
 const registeredLinks: FlowCollection = {
@@ -57,6 +60,11 @@ const lookupProjection = {
   profilePictureUrl: 1,
 } as const;
 const summaryProjection = { _id: 0, id: 1, name: 1, code: 1 } as const;
+const transactionOptions = {
+  readPreference: 'primary',
+  readConcern: { level: 'snapshot' },
+  writeConcern: { w: 'majority' },
+} as const;
 
 type ArchivedRegisteredLink = {
   _id: string;
@@ -64,6 +72,23 @@ type ArchivedRegisteredLink = {
   kind: 'REGISTERED_LINK';
   link: RegisteredGenealogyLinkView;
 };
+
+type BranchRow = Omit<FamilyBranch, 'children'> & {
+  _id: string;
+  children?: FamilyBranch['children'];
+};
+
+function confirmedBranchPair(animalId: string, relativeId: string) {
+  return {
+    'root.type': 'REGISTERED',
+    'partner.type': 'REGISTERED',
+    partnershipEnded: { $ne: true as const },
+    $or: [
+      { 'root.id': animalId, 'partner.id': relativeId },
+      { 'root.id': relativeId, 'partner.id': animalId },
+    ],
+  };
+}
 
 @Injectable()
 export class MongoRegisteredGenealogy
@@ -132,30 +157,23 @@ export class MongoRegisteredGenealogy
     family?: Parameters<RegisteredGenealogyStore['saveLink']>[1],
   ): ReturnType<RegisteredGenealogyStore['saveLink']> {
     try {
-      return await this.connection.transaction(
-        async (session) => {
-          await this.lockTopology(session, this.connection);
-          if (family && !(await this.hasLink(family.partnerLinkId, session)))
-            throw new ConflictError(
-              'The parents must be a confirmed genealogy pair',
-            );
-          const primary = await this.saveLinkWithTopologyLock(link, session);
-          if (!family) return primary;
-          const secondary = await this.saveLinkWithTopologyLock(
-            family.secondParentLink,
-            session,
+      return await this.connection.transaction(async (session) => {
+        await this.lockTopology(session, this.connection);
+        if (family && !(await this.hasLink(family.partnerLinkId, session)))
+          throw new ConflictError(
+            'The parents must be a confirmed genealogy pair',
           );
-          return {
-            link: primary.link,
-            created: primary.created || secondary.created,
-          };
-        },
-        {
-          readPreference: 'primary',
-          readConcern: { level: 'snapshot' },
-          writeConcern: { w: 'majority' },
-        },
-      );
+        const primary = await this.saveLinkWithTopologyLock(link, session);
+        if (!family) return primary;
+        const secondary = await this.saveLinkWithTopologyLock(
+          family.secondParentLink,
+          session,
+        );
+        return {
+          link: primary.link,
+          created: primary.created || secondary.created,
+        };
+      }, transactionOptions);
     } catch (error) {
       if (
         error instanceof ConflictError ||
@@ -168,12 +186,152 @@ export class MongoRegisteredGenealogy
     }
   }
 
+  async removeLink(
+    animalId: string,
+    relativeId: string,
+    relationship: RegisteredRelationship,
+  ) {
+    const { leftId, rightId, kind } = registeredLinkIdentity(
+      animalId,
+      relativeId,
+      relationship,
+    );
+    const _id = registeredLinkId(leftId, rightId, kind);
+    try {
+      await this.connection.transaction(async (session) => {
+        await this.lockTopology(session, this.connection);
+        const links = this.db().collection<RegisteredGenealogyLink>(
+          registeredLinks.name,
+        );
+        const existing = await links.findOne(
+          { _id },
+          { ...readOptions, session },
+        );
+        if (
+          (relationship === 'MOTHER' || relationship === 'FATHER') &&
+          existing?.parentRole !== relationship
+        )
+          return;
+        if (existing || kind === 'PARTNER')
+          await this.fenceRelatedAnimal(relativeId, session);
+        if (kind === 'PARTNER')
+          await this.endPartnership(leftId, rightId, session);
+        if (kind === 'PARENT' && existing)
+          await this.detachBranchParent(leftId, rightId, session);
+        if (existing) await links.deleteOne({ _id }, { session });
+      }, transactionOptions);
+    } catch (error) {
+      if (
+        error instanceof ConflictError ||
+        error instanceof ServiceUnavailableException
+      )
+        throw error;
+      throw new ServiceUnavailableException(
+        'The genealogy unlink outcome could not be confirmed; retry the same request',
+      );
+    }
+  }
+
+  private async fenceRelatedAnimal(animalId: string, session: ClientSession) {
+    const controls = this.db().collection<AnimalOwnershipControlEntity>(
+      'animal_ownership_controls',
+    );
+    const result = await controls.updateOne(
+      { animalId, transferLock: { $exists: false } },
+      { $inc: { genealogyRequestRevision: 1 } },
+      { session },
+    );
+    if (
+      !result.matchedCount &&
+      (await controls.findOne(
+        { animalId, transferLock: { $exists: true } },
+        { ...readOptions, session, projection: { _id: 1 } },
+      ))
+    )
+      throw new ConflictError('The related animal is reserved by a transfer');
+  }
+
+  private async endPartnership(
+    leftId: string,
+    rightId: string,
+    session: ClientSession,
+  ) {
+    const branches = this.db().collection<BranchRow>(FAMILY_BRANCH_COLLECTION);
+    const pair = confirmedBranchPair(leftId, rightId);
+    const options = { ...readOptions, session };
+    const empty = { ...pair, 'children.0': { $exists: false } };
+    await branches.updateMany(
+      empty,
+      {
+        $set: { partner: null },
+        $inc: { revision: 1 },
+      },
+      options,
+    );
+    await branches.updateMany(
+      {
+        ...pair,
+        'children.0': { $exists: true },
+      },
+      {
+        $set: { partnershipEnded: true },
+        $inc: { revision: 1 },
+      },
+      options,
+    );
+  }
+
+  private async detachBranchParent(
+    parentId: string,
+    childId: string,
+    session: ClientSession,
+  ) {
+    const branches = this.db().collection<BranchRow>(FAMILY_BRANCH_COLLECTION);
+    const branch = await branches.findOne(
+      {
+        'children.id': childId,
+        $or: [{ 'root.id': parentId }, { 'partner.id': parentId }],
+      },
+      { ...readOptions, session },
+    );
+    if (!branch) return;
+    if (branch.pendingPartner)
+      throw new ConflictError(
+        'The family branch is awaiting the proposed parent’s decision',
+      );
+    const parents = branch.partner
+      ? [branch.root.id, branch.partner.id]
+      : [branch.root.id];
+    const children = (branch.children ?? []).flatMap((child) => {
+      if (child.id !== childId) return [child];
+      const remaining = (child.parentIds ?? parents).filter(
+        (id) => id !== parentId,
+      );
+      return remaining.length ? [{ ...child, parentIds: remaining }] : [];
+    });
+    const reopen = branch.partnershipEnded && !children.length;
+    await branches.updateOne(
+      { _id: branch._id, revision: branch.revision },
+      {
+        ...(children.length
+          ? { $set: { children } }
+          : {
+              $unset: { children: '', ...(reopen && { partnershipEnded: '' }) },
+              ...(reopen && { $set: { partner: null } }),
+            }),
+        $inc: { revision: 1 },
+      },
+      { session },
+    );
+  }
+
   hasConfirmedPartnerPair(
     animalId: string,
     partnerId: string,
+    session?: ClientSession,
   ): Promise<boolean> {
     const [leftId, rightId] = [animalId, partnerId].sort();
-    return this.hasLink(registeredLinkId(leftId, rightId, 'PARTNER'));
+    return this.hasLink(registeredLinkId(leftId, rightId, 'PARTNER'), session);
   }
 
   async hasConfirmedConnection(animalId: string, relativeId: string) {
@@ -194,25 +352,18 @@ export class MongoRegisteredGenealogy
     // A completed family branch can contain a pair without a separate PARTNER link.
     const branch = await db
       .collection<FamilyBranch>(FAMILY_BRANCH_COLLECTION)
-      .findOne(
-        {
-          'root.type': 'REGISTERED',
-          'partner.type': 'REGISTERED',
-          $or: [
-            { 'root.id': animalId, 'partner.id': relativeId },
-            { 'root.id': relativeId, 'partner.id': animalId },
-          ],
-        },
-        options,
-      );
+      .findOne(confirmedBranchPair(animalId, relativeId), options);
     return !!branch;
   }
 
-  async hasLink(id: string, session?: ClientSession) {
+  async hasLink(id: string, session?: ClientSession, createdThrough?: string) {
     const existing = await this.db()
       .collection<RegisteredGenealogyLink>(registeredLinks.name)
       .findOne(
-        { _id: id },
+        {
+          _id: id,
+          ...(createdThrough && { createdAt: { $lte: createdThrough } }),
+        },
         { ...(session ? { session } : majorityRead), projection: { _id: 1 } },
       );
     return !!existing;
@@ -255,7 +406,7 @@ export class MongoRegisteredGenealogy
       await this.saveLinkWithTopologyLock(link, session);
   }
 
-  private async lockTopology(session: ClientSession, connection: Connection) {
+  async lockTopology(session: ClientSession, connection: Connection) {
     if (this.connection !== connection || !session.inTransaction())
       throw new ConflictError(
         'Registered genealogy requires the application transaction',
@@ -296,12 +447,17 @@ export class MongoRegisteredGenealogy
       return { link: existing, created: false };
     }
     if (link.kind === 'PARENT') {
-      const branch = await this.db()
-        .collection<FamilyBranch>(FAMILY_BRANCH_COLLECTION)
-        .findOne(
-          { 'children.id': link.rightId },
-          { ...readOptions, session, projection: { root: 1, partner: 1 } },
-        );
+      const branches = this.db().collection<BranchRow>(
+        FAMILY_BRANCH_COLLECTION,
+      );
+      const branch = await branches.findOne(
+        { 'children.id': link.rightId },
+        {
+          ...readOptions,
+          session,
+          projection: { root: 1, partner: 1, children: 1 },
+        },
+      );
       if (
         branch &&
         branch.root.id !== link.leftId &&
@@ -312,6 +468,21 @@ export class MongoRegisteredGenealogy
           'Add or change a parent through the family branch',
         );
       await this.assertNoCycle(link, session);
+      const child = branch?.children?.find(({ id }) => id === link.rightId);
+      if (
+        branch &&
+        child?.parentIds &&
+        !child.parentIds.includes(link.leftId)
+      ) {
+        await branches.updateOne(
+          { _id: branch._id, 'children.id': child.id },
+          {
+            $addToSet: { 'children.$.parentIds': link.leftId },
+            $inc: { revision: 1 },
+          },
+          { session },
+        );
+      }
     }
     await links.insertOne(link, { session });
     return { link, created: true };

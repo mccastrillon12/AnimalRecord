@@ -8,6 +8,19 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-05. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Desvinculación de animales registrados, 2026-12-05.** Base verificada
+  `16f2b92` en `feature/animal-genealogy`. El tutor de cualquiera de los
+  dos animales puede retirar su relación vigente. Se conservan los otros
+  vínculos parentales y el histórico. Las ramas con crías muestran
+  `partnershipEnded` al terminar la pareja y `parentIds` cuando se retira
+  un progenitor de una cría. El backend comprueba las reservas de ambos
+  animales y vuelve a comprobar la pareja antes de aprobar crías.
+  Pasaron 185 pruebas de regresión, 19 enfocadas tras añadir la reserva del
+  segundo animal, compilación y lint. Integración con Flutter y Lightsail
+  pendiente. **Siguiente.** Reenvío de las invitaciones correspondientes
+  al sustituir un pariente manual por un animal registrado.
+  [Contrato HTTP](./animal-genealogy-strategy.md#desvincular-animales-registrados).
+
 - **Retiro de parientes manuales, 2026-12-05.** Base verificada `24ba143`
   en `feature/animal-genealogy`. El tutor del árbol puede retirar un nodo
   manual con un DELETE idempotente. Si retira la pareja manual de una

@@ -151,6 +151,20 @@ export class RegisteredGenealogy {
     );
   }
 
+  remove(
+    actor: string,
+    animalId: string,
+    relativeId: string,
+    relationship: RegisteredRelationship,
+  ) {
+    return this.writes.run(
+      [animalId],
+      actor,
+      () => this.store.removeLink(animalId, relativeId, relationship),
+      { kind: 'GENEALOGY_REGISTERED_UNLINK' },
+    );
+  }
+
   async list(actor: string, animalId: string, limit: number, cursor?: string) {
     await this.access.findOwnedAnimal(animalId, actor);
     const items = await this.store.listLinks(animalId, limit + 1, cursor);

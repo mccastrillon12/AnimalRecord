@@ -639,14 +639,43 @@ Para agregar un segundo progenitor a una rama que quedó abierta, reutilizar
 pertenece al mismo tutor o la [solicitud al otro tutor](#completar-el-segundo-progenitor-entre-tutores)
 cuando pertenece a otra cuenta. Esta solicitud muestra las crías de la
 rama y mantiene el lugar pendiente hasta recibir aprobación. Queda por
-implementar el retiro de vínculos entre animales registrados y el reenvío
-de invitaciones individuales que requiera una sustitución.
+implementar el reenvío de invitaciones individuales que requiera una
+sustitución.
+
+### Desvincular animales registrados
+
+`DELETE /animals/{animalId}/genealogy/registered-links/{relativeAnimalId}?relationship=CHILD`
+requiere el Bearer del tutor de `animalId`. Enviar el UUID del otro animal
+en `relativeAnimalId` y el tipo desde la perspectiva de la raíz. Usar el
+`relationship` devuelto por la vista de vínculos o `PARTNER` cuando la pareja
+proviene de una rama. Por ejemplo, enviar `CHILD` desde el progenitor o
+`MOTHER` desde su cría para retirar la misma relación. Cualquiera de los
+tutores puede retirar el vínculo desde su propio animal. Devuelve **204**
+sin cuerpo, también si el vínculo ya estaba ausente.
+
+- Al retirar el vínculo de pareja, una rama con crías conserva el
+  `familyBranchId`, los dos progenitores y las crías, con
+  `partnershipEnded: true`. Mostrar a los progenitores por sus relaciones
+  con las crías y ocultar las acciones de agregar a esa pareja. Una rama
+  vacía vuelve a mostrar el lugar libre. La pareja retirada deja de
+  habilitar la exploración directa entre esos animales. Si comparten una
+  cría registrada, los vínculos de esa cría siguen disponibles.
+- Al retirar un vínculo parental, se conserva el otro progenitor y
+  `children[].parentIds` contiene solo los progenitores que siguen
+  vinculados a esa cría. Cuando el campo está ausente, aplicar la
+  representación habitual de la rama. Si queda sin progenitores en esa
+  rama, sale de ella y sigue registrado en Animal Record.
+- Refrescar el árbol y la lista de vínculos tras el **204**. La raíz ajena
+  devuelve **403**. Un traspaso en curso que reserve a cualquiera de los
+  dos animales o una rama que espere confirmar a un progenitor puede
+  devolver **409**. Al terminar la pareja, una solicitud pendiente
+  para agregarle una cría ya no se puede aceptar con el vínculo anterior.
+  Los cortes históricos se siguen consultando por período de propiedad.
 
 ## Decisiones para confirmar
 
 - Consentimiento si la cría registrada pertenece a un tercer tutor.
-- Hermandad explícita sin copiar progenitores. Confirmar también si se pueden
-  retirar vínculos ya confirmados y qué consentimiento se pide para hacerlo.
+- Hermandad explícita sin copiar progenitores.
 - Tratamiento del aviso asociado a solicitudes cerradas por cambio de
   propietario.
 - Confirmar los campos visibles del tutor, la obligatoriedad de los datos

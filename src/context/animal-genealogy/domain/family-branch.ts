@@ -23,6 +23,7 @@ export type FamilyMember = {
   name: string;
   code?: string;
   treeAnimalId?: string;
+  parentIds?: string[];
 };
 
 export type PendingFamilyPartner = {
@@ -36,6 +37,7 @@ export type FamilyBranch = {
   root: FamilyMember;
   partner: FamilyMember | null;
   pendingPartner?: PendingFamilyPartner;
+  partnershipEnded?: true;
   children: FamilyMember[];
   revision: number;
 };
