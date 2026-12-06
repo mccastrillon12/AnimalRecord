@@ -2,7 +2,10 @@ import type {
   AddManualRelative,
   ManualRelativeRecord,
 } from './manual-relative';
-import type { RegisteredGenealogyLink } from './registered-genealogy';
+import type {
+  GenealogyAnimalLifeStatus,
+  RegisteredGenealogyLink,
+} from './registered-genealogy';
 
 export const FAMILY_BRANCH_STORE = Symbol('FamilyBranchStore');
 export const FAMILY_BRANCH_COLLECTION = 'animal_genealogy_family_branches';
@@ -17,7 +20,7 @@ export type FamilyMemberInput =
       >;
     };
 
-export type FamilyMember = {
+export type FamilyMember = GenealogyAnimalLifeStatus & {
   type: 'REGISTERED' | 'MANUAL';
   id: string;
   name: string;

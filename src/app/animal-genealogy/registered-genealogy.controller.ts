@@ -81,6 +81,10 @@ class RegisteredAnimalPreviewDto {
   @ApiPropertyOptional({ example: '2022-08-10' })
   birthDate?: string;
 
+  @ApiProperty() isAlive: boolean;
+  @ApiProperty({ type: String, format: 'date', nullable: true })
+  deathDate: string | null;
+
   @ApiPropertyOptional()
   ownerName?: string;
 
@@ -92,12 +96,6 @@ class RegisteredAnimalPreviewDto {
     description: 'Temporary signed profile image URL.',
   })
   profilePictureUrl?: string;
-}
-
-class RegisteredAnimalDetailDto extends RegisteredAnimalPreviewDto {
-  @ApiProperty() isAlive: boolean;
-  @ApiProperty({ type: String, format: 'date', nullable: true })
-  deathDate: string | null;
 }
 
 class RegisteredAnimalSearchDto {
@@ -139,11 +137,11 @@ export class RegisteredGenealogyController {
   @ApiOperation({
     summary: 'Find registered relatives by exact AnimalRecord code or prefix',
   })
-  @ApiExtraModels(RegisteredAnimalDetailDto, RegisteredAnimalSearchDto)
+  @ApiExtraModels(RegisteredAnimalPreviewDto, RegisteredAnimalSearchDto)
   @ApiOkResponse({
     schema: {
       oneOf: [
-        { $ref: getSchemaPath(RegisteredAnimalDetailDto) },
+        { $ref: getSchemaPath(RegisteredAnimalPreviewDto) },
         { $ref: getSchemaPath(RegisteredAnimalSearchDto) },
       ],
     },

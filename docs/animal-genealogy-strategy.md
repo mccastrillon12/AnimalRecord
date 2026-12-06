@@ -133,11 +133,16 @@ su copia.
   real opcional en la ficha registrada. El servidor valida el día civil y su
   coherencia con el nacimiento cuando se conoce. Los registros anteriores
   conservan el estado de fallecimiento aunque les falte fecha.
+- `GET /animals/{id}` devuelve `deathDate` como fecha civil o `null`, incluso
+  si el dato nunca se guardó. Con `PUT /animals/{id}`, omitir `deathDate`
+  conserva la fecha si la ficha sigue marcada como fallecida. Enviar
+  `deathDate: null` borra la fecha y conserva el motivo de fallecimiento.
 - Para sugerencias, `GET /animals/{animalId}/genealogy/registered-animals?q=AR-F`
   acepta desde la letra de especie, con cero o más dígitos. Normaliza
   mayúsculas y espacios exteriores. Devuelve `{ items }` con hasta 10 resultados
   ordenados por código y excluye al animal de origen. Sin coincidencias devuelve
   `200 { "items": [] }`. Enviar solo uno de `code` o `q`.
+  Las sugerencias incluyen `isAlive` y `deathDate` de cada ficha registrada.
 - `profilePictureUrl` es opcional en ambas búsquedas y dura 300 segundos.
   El backend firma exclusivamente la foto de perfil registrada bajo la ruta
   del animal y su tutor vigente. La vista previa también está disponible para
@@ -163,7 +168,7 @@ su copia.
 - `GET /animals/{animalId}/genealogy/registered-links` devuelve
   `{ animalId, items, nextCursor? }`. Cada ítem incluye `id`,
   `relativeAnimalId`, `relationship`, `createdAt` y, cuando la ficha existe,
-  `animal: { id, name, code, birthDate? }`. La respuesta puede usar `PARENT` cuando la
+  `animal: { id, name, code, birthDate?, isAlive, deathDate }`. La respuesta puede usar `PARENT` cuando la
   relación está confirmada y el rol del progenitor es desconocido. Del lado
   inverso se muestra `CHILD`. La paginación de vínculos y la de parientes
   manuales son independientes.
@@ -195,7 +200,9 @@ ruta, `animalId` sigue siendo el animal propio que abrió el árbol y
   confirmadas. `manual-relatives` devuelve los registros manuales con
   `id`, `name`, `relationship`, `anchorId` y `familyPartnerId` cuando aplica.
   La respuesta devuelve `{ rootAnimalId, animal, readOnly: true, section, items, nextCursor? }`.
-  `animal` contiene `id`, `name`, `code` y `birthDate` cuando existe. Usar `nextCursor` como
+  `animal` contiene `id`, `name`, `code`, `isAlive`, `deathDate` y `birthDate`
+  cuando existe. Los integrantes registrados de `family-branches` incluyen
+  `isAlive` y `deathDate`. Usar `nextCursor` como
   `cursor` de la misma ruta y sección. El `limit` va de 1 a 50 y por
   defecto es 20.
 - La vista ampliada es de solo lectura. Usar las rutas habituales del
@@ -209,6 +216,8 @@ ruta, `animalId` sigue siendo el animal propio que abrió el árbol y
   con las rutas de `animal-ownership-history`. La expansión es una consulta
   activa; la ficha histórica usa las ramas, los registros manuales y los
   vínculos de su propio corte.
+- Los cortes nuevos conservan `deathDate` del registro en el momento del
+  traspaso. Un corte existente puede omitir el campo.
 
 ## Flujo de parentesco
 

@@ -61,6 +61,9 @@ class ConnectedAnimalDto implements GenealogyAnimalSummary {
   @ApiProperty() name: string;
   @ApiProperty() code: string;
   @ApiPropertyOptional({ example: '2022-08-10' }) birthDate?: string;
+  @ApiPropertyOptional() isAlive?: boolean;
+  @ApiPropertyOptional({ type: String, format: 'date', nullable: true })
+  deathDate?: string | null;
 }
 
 class ConnectedRegisteredLinkDto {

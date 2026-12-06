@@ -8,20 +8,32 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-06. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Fecha de fallecimiento en ficha y árbol, 2026-12-06.** Implementado
+  localmente en `feature/genealogy-death-date`, desde `5236997` de `origin/main`.
+  `PUT /animals/{id}` ya guardaba la fecha opcional y acepta `null` para
+  borrarla. `GET /animals/{id}` ahora devuelve `deathDate` aunque nunca se
+  hubiera guardado. Los nodos registrados de los vínculos, las ramas y la
+  vista conectada incluyen `isAlive` y `deathDate`; los cortes existentes
+  conservan sus datos capturados. Pasaron compilación, lint y 4.222 pruebas
+  en 176 suites locales. **Siguiente.** Validar guardado, recarga y
+  borrado con una sesión autorizada en el ambiente de integración.
+  [Contrato para Flutter](./frontend-genealogy-integration.md#fallecimiento-en-buscar-id).
+
 - **Fallecimiento y detalle de solicitudes de genealogía, 2026-12-06.**
-  Implementado localmente en `feature/genealogy-details`, desde `e76b4e3`
-  de `origin/main`, con publicación de rama pendiente. La ficha acepta la
-  fecha opcional de fallecimiento. Buscar ID devuelve fechas civiles y el
+  El commit `b6c58b4` está integrado en `main` en GitHub por `5236997`.
+  La ficha acepta la fecha opcional de fallecimiento. Buscar ID devuelve fechas civiles y el
   estado de fallecimiento de los registros anteriores, incluso sin fecha.
   El detalle autorizado proyecta `senderName` desde el tutor iniciador.
   Se verificó el acceso de solo lectura de Spot a las ramas confirmadas de
-  Kiara, con Eithan y sus crías, usando la ruta conectada existente.
+  Kiara, con Eithan y sus crías, usando la ruta conectada existente. El
+  manual incluye el recorrido, los vínculos individuales y la filiación.
+  Pasaron las cuatro pruebas HTTP enfocadas de navegación conectada.
   Pasaron compilación y 4.222 pruebas en 176 suites locales. Los 13 avisos
   y errores previos de ESLint del repositorio de animales se reprodujeron
   sobre la base con los mismos diagnósticos.
   **Siguiente.** Validar el contrato y la navegación desde la campanita en
   Flutter contra un ambiente autorizado de integración.
-  [Guía de Flutter](./frontend-genealogy-integration.md#fallecimiento-en-buscar-id).
+  [Guía de Flutter](./frontend-genealogy-integration.md#explorar-el-caso-spot-kiara-y-eithan).
 
 - **Agenda personal, 2026-12-06.** Rama local `feature/calendar` desde
   `55ffd1c`, con `de840b9` de `origin/main` integrado. Implementado el CRUD

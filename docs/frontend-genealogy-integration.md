@@ -40,16 +40,51 @@ En **Buscar ID**, usa `GET /registered-animals?code=...` para el código exacto 
 
 ### Fallecimiento en Buscar ID
 
-- En el detalle por código, muestra «Fallecido» cuando `isAlive` sea `false`.
-  Si `deathDate` es `null`, muestra el estado sin fecha. Si trae una fecha, usa
-  `YYYY-MM-DD` como fecha civil. Calcula la edad al fallecer solo si también
-  viene `birthDate`. Las sugerencias por `q` siguen siendo vistas previas.
-- En la ficha de un animal propio, muestra una fecha opcional junto al motivo
-  «Fallecimiento del paciente». Guarda por `PUT /animals/{id}` con
-  `{ "isActive": false, "deactivationReason": "Fallecimiento del paciente", "deathDate": "2026-11-01" }`.
-  Usa `deathDate: null` para borrar la fecha. Omitirla al editar conserva la
-  fecha conocida si la ficha sigue marcada como fallecida. Reactivar la ficha
-  o cambiar el motivo limpia la fecha anterior.
+#### Guardar o quitar la fecha en la ficha propia
+
+1. Abre `GET /animals/{id}` con el Bearer de la cuenta en sesión. Lee
+   `deathDate`, que devuelve una fecha civil `YYYY-MM-DD` o `null`.
+2. Al seleccionar «Fallecimiento del paciente», muestra el selector de fecha
+   como opcional. Envía `PUT /animals/{id}`. Guarda el día civil elegido sin
+   convertirlo a un instante o aplicarle una zona horaria.
+
+   ```json
+   {
+     "isActive": false,
+     "deactivationReason": "Fallecimiento del paciente",
+     "deathDate": "2026-11-01"
+   }
+   ```
+
+3. Para quitar solo la fecha de una ficha ya marcada como fallecida, envía
+   `{ "deathDate": null }`. Omitir `deathDate` al editar otro campo conserva
+   la fecha si la ficha sigue marcada como fallecida. Reactivar la ficha o
+   cambiar el motivo de inactivación limpia la fecha anterior.
+4. Tras el `200` del `PUT`, recarga `GET /animals/{id}` y las vistas de
+   Genealogía que muestren al animal. El `PUT` responde con el resultado de
+   la escritura y el `GET` devuelve la ficha actualizada. Si el backend
+   devuelve `400`, conserva el formulario y permite corregir la fecha o el
+   motivo. La fecha exige un día válido y puede ser igual o posterior al
+   nacimiento conocido.
+
+#### Mostrar la fecha en Genealogía
+
+| Vista | Campo que debe leer Flutter |
+| --- | --- |
+| **Buscar ID** por `code` o sugerencias por `q` | `isAlive` y `deathDate` en el resultado de cada animal registrado. |
+| Vínculos registrados | `item.animal.isAlive` y `item.animal.deathDate` cuando exista `animal`. |
+| Nodo conectado | `response.animal.isAlive` y `response.animal.deathDate`. Los `items` dependen de la sección solicitada. |
+| Ramas familiares activas y conectadas | `isAlive` y `deathDate` de cada miembro `REGISTERED` en `root`, `partner` o `children`. |
+
+Muestra «Fallecido» cuando `isAlive` sea `false`, aunque `deathDate` sea
+`null`. Muestra la fecha real si existe y calcula la edad al fallecer solo si
+también se conoce `birthDate`. En cortes históricos anteriores, la ausencia de
+`deathDate` indica que el corte no dispone de ese dato. Usa los campos del corte
+para renderizar el historial.
+
+Comprueba el flujo creando una fecha, recargando la ficha y abriendo al mismo
+animal desde Buscar ID y una rama. Después retira la fecha con `null` y confirma
+que «Fallecido» sigue visible sin fecha en las tres vistas.
 
 El alta directa devuelve una **rama** y su ID está en `response.id`. El POST de aprobación de cría devuelve una **solicitud** y el ID de rama está en `response.familyChild.familyBranchId`. En el POST de pareja externa está en `response.familyPartner.familyBranchId`. El `response.id` de una solicitud identifica la solicitud. Tras crear la primera propuesta externa ya existe la rama, aunque `children` todavía esté vacío. Para un vínculo anterior sin rama, integra la acción de asociación mediante `associateConfirmed`. Las acciones del círculo azul y del «+» usan las rutas persistentes de la tabla.
 
@@ -88,17 +123,93 @@ Aplica la matriz desde el animal propio que inicia el alta. Si se inicia desde l
 - Genera el UUID al iniciar el envío y reutiliza la clave, la ruta y el cuerpo al reintentar la misma intención. Una respuesta `201` indica creación y `200` puede reproducir el resultado inicial, incluido `PENDING`. Después de un reintento, consulta el detalle para conocer el estado vigente. Un cambio de intención usa otra clave.
 - Ante `409`, vuelve a leer la rama y el detalle de la solicitud antes de ofrecer reintentar. La pareja, el cupo parental, la reserva, el vencimiento o la propiedad pueden haber cambiado. Un cierre puede incluir `closureReason: "BRANCH_CHANGED"` o `"OWNER_CHANGED"`. Trata `403` como acceso denegado y `404` como recurso ausente o fuera del alcance de la sesión.
 
-## Explorar las parejas de una pareja
+## Explorar el caso Spot, Kiara y Eithan
 
-- Desde el árbol propio de Spot, toca a Kiara y consulta
-  `GET /animals/{spotId}/genealogy/connected/{kiaraId}?section=family-branches`.
-  Usa las ramas devueltas para mostrar a Eithan y a sus crías con Kiara, con los
-  `parentIds` que correspondan. Si hay vínculos anteriores a las ramas, consulta
-  `section=registered-links` para los vínculos confirmados de Kiara.
-- Para abrir el árbol de Eithan, conserva el UUID de Spot como raíz y envía
-  `GET /animals/{spotId}/genealogy/connected/{eithanId}?via={kiaraId}&section=family-branches`.
-  Sigue `nextCursor` en la sección que estés mostrando. La respuesta marca
-  `readOnly: true` y solo permite navegar por saltos confirmados.
+Spot pertenece a la cuenta en sesión. Kiara es su pareja confirmada y tiene
+otra pareja confirmada, Eithan. Desde el árbol de Spot, el tutor puede tocar
+a Kiara para ver la rama de Kiara con Eithan y las crías de ambos. La API
+actual ya permite este flujo con la raíz propia y un camino confirmado.
+
+### Abrir Kiara y mostrar sus otras ramas
+
+1. Conserva el UUID de Spot como `rootAnimalId` durante toda la navegación.
+   Toma el UUID de Kiara del nodo confirmado del árbol y usa el Bearer actual.
+
+   ```http
+   GET /animals/{spotId}/genealogy/connected/{kiaraId}?section=family-branches
+   ```
+
+2. Lee `{ rootAnimalId, animal, readOnly, section, items, nextCursor? }`.
+   `animal` identifica a Kiara e `items` contiene las ramas en las que
+   participa. En cada rama, Kiara puede aparecer en `root` o en `partner`.
+   Para mostrar **otras parejas de Kiara**, selecciona las ramas con Kiara
+   en uno de esos dos lugares y con una pareja distinta de Spot en el otro.
+   Una rama devuelta solo porque Kiara aparece como cría pertenece a sus
+   progenitores. Conserva el `id` de cada rama y reutiliza los nodos por UUID
+   cuando ya estén visibles.
+3. Dibuja la rama de Kiara y Eithan como una familia separada. Si una cría
+   trae `parentIds`, dibuja únicamente esos vínculos. Si el campo falta,
+   usa la raíz y la pareja de esa rama. Presenta una cría como hija de ambos
+   solo cuando su filiación incluya a Kiara y a Eithan. Spot conserva su
+   propia rama y sus relaciones.
+
+Ejemplo de una página con la rama de Kiara y Eithan. Los UUID son ilustrativos.
+
+```json
+{
+  "rootAnimalId": "df2300cc-c793-472e-b228-000000000001",
+  "animal": {
+    "id": "df2300cc-c793-472e-b228-000000000002",
+    "name": "Kiara",
+    "code": "AR-F002"
+  },
+  "readOnly": true,
+  "section": "family-branches",
+  "items": [
+    {
+      "id": "df2300cc-c793-472e-b228-000000000005",
+      "root": { "id": "df2300cc-c793-472e-b228-000000000002", "type": "REGISTERED", "name": "Kiara" },
+      "partner": { "id": "df2300cc-c793-472e-b228-000000000003", "type": "REGISTERED", "name": "Eithan" },
+      "children": [
+        {
+          "id": "df2300cc-c793-472e-b228-000000000004",
+          "type": "REGISTERED",
+          "name": "Cachorro",
+          "parentIds": ["df2300cc-c793-472e-b228-000000000002", "df2300cc-c793-472e-b228-000000000003"]
+        }
+      ],
+      "revision": 1
+    }
+  ]
+}
+```
+
+### Continuar el recorrido
+
+| Desde el árbol de Spot | Ruta de lectura |
+| --- | --- |
+| Abrir las ramas de Kiara | `GET /animals/{spotId}/genealogy/connected/{kiaraId}?section=family-branches` |
+| Abrir las ramas de Eithan pasando por Kiara | `GET /animals/{spotId}/genealogy/connected/{eithanId}?via={kiaraId}&section=family-branches` |
+| Abrir los vínculos de una cría registrada con filiación confirmada hacia Kiara | `GET /animals/{spotId}/genealogy/connected/{childId}?via={kiaraId}&section=registered-links` |
+
+- `via` contiene solamente los UUID intermedios en orden. Para un salto directo
+  se omite. Cada salto debe estar confirmado. La ruta admite hasta tres UUID
+  intermedios distintos separados por comas. Un nodo manual se muestra en su
+  rama como registro manual.
+- Si hay vínculos individuales anteriores a las ramas, consulta
+  `section=registered-links` desde Spot hacia Kiara. Ahí `PARTNER` identifica
+  parejas confirmadas y `CHILD` identifica crías de Kiara. Para mostrar una
+  cría como hija de ambos en ese formato, cruza sus UUID con los vínculos
+  `CHILD` de Eithan, leído desde Spot con `via={kiaraId}`. Reutiliza el nodo
+  cuando la misma relación ya esté representada en la rama persistida.
+- Usa `nextCursor` como `cursor` de la misma consulta, incluida su sección y
+  su camino. Mantén las cargas de ramas y vínculos independientes. La vista
+  del nodo conectado usa `readOnly: true`. Muestra acciones de edición solo
+  en el flujo autorizado de un animal propio.
+- Un `403` indica que la raíz no pertenece a la cuenta. Un `404` indica que
+  el nodo o el camino dejaron de estar disponibles. En esos casos conserva
+  el árbol de origen y muestra el estado de la expansión. Un `400` indica
+  que hay que corregir los UUID o la secuencia enviada.
 
 ## Pruebas de aceptación en Flutter
 
@@ -111,4 +222,9 @@ Aplica la matriz desde el animal propio que inicia el alta. Si se inicia desde l
 7. Buscar por código un animal fallecido con fecha y otro sin fecha. Verificar
    el cálculo de edad cuando se conocen ambas fechas. Abrir una solicitud con
    dos aprobadores y verificar el mismo nombre en ambos detalles y un push
-   genérico. Desde Spot, abrir Kiara y comprobar que aparecen Eithan y sus crías.
+   genérico.
+8. Desde Spot, abrir Kiara y comprobar que aparecen Eithan y sus crías en una
+   rama propia, sin atribuirlas a Spot. Abrir Eithan pasando por Kiara, probar
+   un vínculo individual y comprobar que una solicitud pendiente no habilita
+   la navegación. Verificar que los controles de escritura no aparecen en la
+   vista conectada.

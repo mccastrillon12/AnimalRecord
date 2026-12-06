@@ -547,6 +547,8 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
           code: 'AR-F004',
           sameOwner: false,
           birthDate: '2022-08-10',
+          isAlive: true,
+          deathDate: null,
           ownerName: 'Lorena Villa',
           ownerEmail: 'l***@e***',
           profilePictureUrl: signedPhoto,
@@ -600,7 +602,12 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
     await link(mother, mother, 'PARTNER').expect(400);
     expect(f.linkRows).toHaveLength(2);
     const row = f.animals[1];
-    Object.assign(row, { birthDate: '2023-10-03' });
+    Object.assign(row, {
+      birthDate: '2023-10-03',
+      isActive: false,
+      deactivationReason: 'Fallecimiento del paciente',
+      deathDate: '2025-01-15',
+    });
     expect((await get(endpoint(mother)).expect(200)).body).toMatchObject({
       items: [
         {
@@ -611,9 +618,16 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
             name: 'Pino',
             code: 'AR-F002',
             birthDate: '2023-10-03',
+            isAlive: false,
+            deathDate: '2025-01-15',
           },
         },
       ],
+    });
+    expect(
+      (await get(connected(mother, child)).expect(200)).body,
+    ).toMatchObject({
+      animal: { id: child, isAlive: false, deathDate: '2025-01-15' },
     });
     const { items } = (await get(endpoint(child)).expect(200)).body as {
       items: Array<{ relativeAnimalId: string; relationship: string }>;
@@ -1048,6 +1062,8 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       id: child,
       name: 'Pino',
       code: 'AR-F002',
+      isAlive: true,
+      deathDate: null,
     });
     const secondResponse = await get(connected(mother, child))
       .query({ limit: 1, cursor: first.nextCursor })
@@ -1110,6 +1126,8 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       name: 'Cedro',
       code: 'AR-F004',
       birthDate: '2022-08-10',
+      isAlive: true,
+      deathDate: null,
     });
     f.manualList.mockResolvedValueOnce([
       {

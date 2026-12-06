@@ -175,3 +175,8 @@ export class AnimalResponseDto {
     @ApiProperty({ type: String, format: 'date', nullable: true, required: false })
     deathDate?: string | null;
 }
+
+export class AnimalDetailResponseDto extends AnimalResponseDto {
+    @ApiProperty({ type: String, format: 'date', nullable: true })
+    deathDate: string | null;
+}
