@@ -101,3 +101,18 @@ export class AnimalGenealogyResponseDto {
   items: ManualRelativeResponseDto[];
   @ApiPropertyOptional() nextCursor?: string;
 }
+
+export class ManualRelativeDetailDto extends ManualRelativeResponseDto {
+  @ApiProperty({ format: 'uuid' }) treeAnimalId: string;
+  @ApiProperty() readOnly: boolean;
+  @ApiPropertyOptional({ format: 'uri' }) photoUrl?: string;
+  @ApiPropertyOptional({ description: 'Signed photo lifetime in seconds' })
+  photoExpiresIn?: number;
+}
+
+export class ManualRelativeDetailQuery {
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  familyBranchId?: string;
+}

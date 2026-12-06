@@ -8,6 +8,18 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-06. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Fecha y ficha de parientes manuales, 2026-12-06.** Implementada en
+  `feature/genealogy-manual-relative-details` desde `9296421` de `origin/main`.
+  Las ramas activas y conectadas recuperan `birthDate` de los registros
+  manuales existentes mediante el ID y su árbol de origen. La ficha devuelve
+  los datos guardados y un enlace temporal a la versión de la foto si existe.
+  La lectura compartida comprueba el acceso vigente a la rama y devuelve
+  `readOnly: true`. Las nuevas ramas archivadas conservan la fecha del corte.
+  Pasaron compilación, ESLint y 258 pruebas en 9 suites, incluida una
+  prueba HTTP con dos tutores y simulación de Mongo y S3.
+  **Siguiente.** Validar la fecha y la foto con ambas cuentas desde Flutter
+  en integración. [Guía para Flutter](./frontend-genealogy-integration.md#fecha-y-ficha-de-parientes-manuales).
+
 - **409 al aceptar un traspaso sucesivo, 2026-12-06.** Base `e153ebc` de
   `origin/main` en `fix/transfer-inherited-media`. El mensaje se emite al
   verificar un archivo heredado de la publicación anterior. Los vínculos

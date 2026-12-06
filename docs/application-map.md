@@ -42,6 +42,11 @@ controllers/DTO en `src/app`, validación global con whitelist y rechazo de camp
 no permitidos, y `HttpExceptionFilter` para errores de dominio. Swagger está en
 `/docs`; no hay frontend Flutter dentro del repositorio.
 
+Para la ficha manual compartida, `AnimalGenealogyModule` usa el almacén de
+ramas, el árbol de origen y el firmador versionado de `ManualGenealogyStorageModule`.
+La foto se firma con la identidad del propietario vigente del árbol de origen
+después de validar el acceso del tutor al miembro de la rama.
+
 Bloque 57: `NotificationPushProcessor` se construye explícitamente con puerto de
 proveedor y política técnica de retry, no está registrado/activado. Outbox marcado
 desde creación (`DEVICE_REVISION_V1`); no adopta filas anteriores. Fan-out por páginas

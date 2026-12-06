@@ -12,16 +12,30 @@ import {
   AnimalFamilyBranchesController,
   AnimalFamilyBranchHistoryController,
 } from '../../src/app/animal-genealogy/animal-family-branches.controller';
+import { AnimalGenealogyController } from '../../src/app/animal-genealogy/animal-genealogy.controller';
+import { ConnectedGenealogyController } from '../../src/app/animal-genealogy/connected-genealogy.controller';
+import { ManualRelativePhotoController } from '../../src/app/animal-genealogy/manual-relative-photo.controller';
 import { JwtAuthGuard } from '../../src/app/auth/jwt-auth.guard';
 import { HttpExceptionFilter } from '../../src/app/shared/filters/http-exception.filter';
 import { AnimalFamilyBranches } from '../../src/context/animal-genealogy/application/animal-family-branches';
+import { AnimalGenealogy } from '../../src/context/animal-genealogy/application/animal-genealogy';
+import { ConnectedGenealogy } from '../../src/context/animal-genealogy/application/connected-genealogy';
+import { ManualRelativeDetails } from '../../src/context/animal-genealogy/application/manual-relative-details';
+import { ManualRelativePhotos } from '../../src/context/animal-genealogy/application/manual-relative-photos';
 import {
   FAMILY_BRANCH_STORE,
   type FamilyBranch,
 } from '../../src/context/animal-genealogy/domain/family-branch';
 import { MANUAL_GENEALOGY_HISTORY } from '../../src/context/animal-genealogy/domain/manual-genealogy-history';
-import type { ManualRelativeRecord } from '../../src/context/animal-genealogy/domain/manual-relative';
-import type { RegisteredGenealogyLink } from '../../src/context/animal-genealogy/domain/registered-genealogy';
+import {
+  MANUAL_RELATIVE_STORE,
+  type ManualRelativeRecord,
+} from '../../src/context/animal-genealogy/domain/manual-relative';
+import { MANUAL_PHOTO_STORAGE } from '../../src/context/animal-genealogy/domain/manual-relative-photo';
+import {
+  REGISTERED_GENEALOGY,
+  type RegisteredGenealogyLink,
+} from '../../src/context/animal-genealogy/domain/registered-genealogy';
 import { MongoFamilyBranches } from '../../src/context/animal-genealogy/infrastructure/mongo-family-branches';
 import type { MongoManualRelatives } from '../../src/context/animal-genealogy/infrastructure/mongo-manual-relatives';
 import type { MongoRegisteredGenealogy } from '../../src/context/animal-genealogy/infrastructure/mongo-registered-genealogy';
@@ -185,6 +199,22 @@ function fixture() {
   });
   const registered = {
     saveFamilyLinksInTransaction: saveLinks,
+    hasConfirmedConnection: (from: string, to: string) =>
+      Promise.resolve(
+        rows('animal_genealogy_family_branches').some((row) => {
+          const branch = row as unknown as FamilyBranch;
+          return (
+            !branch.partnershipEnded &&
+            [from, to].every(
+              (id) => id === branch.root.id || id === branch.partner?.id,
+            )
+          );
+        }),
+      ),
+    findConnectedAnimalSummaries: (ids: string[]) =>
+      Promise.resolve(
+        ids.map((id) => ({ id, name: 'Registro', code: 'AR-F001' })),
+      ),
   } as unknown as MongoRegisteredGenealogy;
   const retire = jest.fn((row: ManualRelativeRecord) => {
     manuals.set(row._id, { ...row, removedAt: new Date().toISOString() });
@@ -200,6 +230,23 @@ function fixture() {
       return Promise.resolve(
         row?.animalId === animalId && !row.removedAt ? row : null,
       );
+    },
+    findBirthDates: (ids: readonly string[]) =>
+      Promise.resolve(
+        [...manuals.values()].filter(
+          (row) => ids.includes(row._id) && !row.removedAt,
+        ),
+      ),
+    replacePhoto: (
+      animalId: string,
+      id: string,
+      _expected: string,
+      photo: ManualRelativeRecord['photo'],
+    ) => {
+      const row = manuals.get(id);
+      if (row?.animalId !== animalId) return Promise.resolve(false);
+      manuals.set(id, { ...row, photo });
+      return Promise.resolve(true);
     },
     retire,
     addFamilyRelative: (row: ManualRelativeRecord) =>
@@ -236,6 +283,16 @@ function fixture() {
     links,
     saveLinks,
     retire,
+    manual,
+    registered,
+    branches: rows('animal_genealogy_family_branches'),
+    photos: {
+      write: jest.fn().mockResolvedValue('version-1'),
+      download: jest.fn().mockResolvedValue({
+        downloadUrl: 'https://example.invalid/child',
+        expiresIn: 300,
+      }),
+    },
     access: {
       findOwnedAnimal: own,
       findOwnedAnimals: (ids: string[], actor: string) =>
@@ -267,13 +324,23 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
       controllers: [
         AnimalFamilyBranchesController,
         AnimalFamilyBranchHistoryController,
+        AnimalGenealogyController,
+        ConnectedGenealogyController,
+        ManualRelativePhotoController,
       ],
       providers: [
         AnimalFamilyBranches,
+        AnimalGenealogy,
+        ConnectedGenealogy,
+        ManualRelativeDetails,
+        ManualRelativePhotos,
         { provide: FAMILY_BRANCH_STORE, useValue: f.store },
         { provide: MANUAL_GENEALOGY_HISTORY, useValue: f.history },
         { provide: AnimalAccessPolicy, useValue: f.access },
         { provide: AnimalWriteCoordinator, useValue: f.writes },
+        { provide: MANUAL_RELATIVE_STORE, useValue: f.manual },
+        { provide: REGISTERED_GENEALOGY, useValue: f.registered },
+        { provide: MANUAL_PHOTO_STORAGE, useValue: f.photos },
       ],
     })
       .overrideGuard(JwtAuthGuard)
@@ -313,6 +380,131 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
   const registered = (animalId: string) => ({ type: 'REGISTERED', animalId });
   const branchOf = (response: request.Response) =>
     response.body as FamilyBranch;
+
+  it('loads a legacy manual child with its date and signed photo only through authorized trees', async () => {
+    const birthDate = '2022-05-06';
+    const branch = branchOf(
+      await post(91)
+        .send({
+          child: {
+            type: 'MANUAL',
+            details: {
+              name: 'Lilo',
+              birthDate,
+              sex: 'FEMALE',
+              isAlive: false,
+              deathDate: '2024-01-10',
+            },
+          },
+        })
+        .expect(201),
+    );
+    const [child] = branch.children;
+    expect(child.birthDate).toBe(birthDate);
+    const relativePath = (animal: string) =>
+      `/animals/${animal}/genealogy/manual-relatives/${child.id}`;
+    await request(app.getHttpServer())
+      .put(relativePath(thor) + '/photo')
+      .set('Authorization', 'Bearer owner')
+      .set('Idempotency-Key', uuid(92))
+      .set('If-Match', '"0"')
+      .attach('file', Buffer.from([0xff, 0xd8, 0xff]), 'lilo.jpeg')
+      .expect(200);
+
+    const connected = `/animals/${foreign}/genealogy/connected/${thor}`;
+    const scope = { familyBranchId: branch.id };
+    await get(relativePath(foreign), 'visitor').query(scope).expect(404);
+    await get(connected + '/manual-relatives/' + child.id, 'visitor')
+      .query(scope)
+      .expect(404);
+    expect(f.photos.download).not.toHaveBeenCalled();
+
+    await f.store.confirmPartner(
+      branch,
+      {
+        ...branch,
+        partner: { id: foreign, name: 'Otro', type: 'REGISTERED' },
+        children: [
+          {
+            id: child.id,
+            type: 'MANUAL',
+            name: child.name,
+            parentIds: [thor, foreign],
+          },
+        ],
+        revision: branch.revision + 1,
+      },
+      [],
+      f.session,
+    );
+    const directTree = await get(path(foreign), 'visitor').expect(200);
+    expect(directTree.body).toMatchObject({
+      items: [{ children: [{ id: child.id, birthDate }] }],
+    });
+    const connectedTree = await get(connected, 'visitor')
+      .query({ section: 'family-branches' })
+      .expect(200);
+    expect(connectedTree.body).toMatchObject({
+      items: [{ children: [{ id: child.id, birthDate }] }],
+    });
+
+    const details = {
+      id: child.id,
+      name: 'Lilo',
+      birthDate,
+      treeAnimalId: thor,
+      sex: 'FEMALE',
+      isAlive: false,
+      deathDate: '2024-01-10',
+      photoUrl: 'https://example.invalid/child',
+      photoExpiresIn: 300,
+    };
+    expect(
+      (await get(relativePath(foreign), 'visitor').query(scope).expect(200))
+        .body,
+    ).toMatchObject({ ...details, readOnly: true });
+    expect(
+      (
+        await get(connected + '/manual-relatives/' + child.id, 'visitor')
+          .query(scope)
+          .expect(200)
+      ).body,
+    ).toMatchObject({ ...details, readOnly: true });
+    expect((await get(relativePath(thor)).expect(200)).body).toMatchObject({
+      ...details,
+      readOnly: false,
+    });
+    expect(f.photos.download).toHaveBeenCalledWith(
+      `users/owner/animals/${thor}/genealogy/${child.id}/photos/${f.manuals.get(child.id)?.photo?.revision}`,
+      'version-1',
+    );
+    await get(relativePath(foreign), 'visitor').expect(404);
+    await get(relativePath(thor), 'visitor').query(scope).expect(403);
+    const stored = f.branches.find((row) => row._id === branch.id)!;
+    [stored.root, stored.partner] = [stored.partner, stored.root];
+    stored.children = [
+      {
+        id: child.id,
+        name: child.name,
+        type: 'MANUAL',
+        treeAnimalId: thor,
+        parentIds: [thor, foreign],
+      },
+    ];
+    expect(
+      (await get(relativePath(foreign), 'visitor').query(scope).expect(200))
+        .body,
+    ).toMatchObject({ ...details, readOnly: true });
+    stored.partner = null;
+    stored.children = [
+      { id: child.id, name: child.name, type: 'MANUAL', parentIds: [thor] },
+    ];
+    await get(relativePath(foreign), 'visitor').query(scope).expect(404);
+    await get(connected + '/manual-relatives/' + child.id, 'visitor')
+      .query(scope)
+      .expect(404);
+    expect(f.photos.download).toHaveBeenCalledTimes(4);
+  });
 
   it('persists two independent blue slots and only links the selected branch when completed', async () => {
     const initial = branchOf(

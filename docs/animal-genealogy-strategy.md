@@ -40,7 +40,7 @@ registrado, se exige un vínculo de pareja confirmado con la raíz. La cría se
 guarda una vez en el árbol de origen y sus lecturas activas e históricas
 incluyen `familyPartnerId`. La foto sigue asociada al ID de la cría manual.
 
-`familyBranchId` es contexto de interfaz. Enviarlo a `manual-relatives`
+`familyBranchId` es contexto de interfaz. Enviarlo al cuerpo del POST de `manual-relatives`
 devuelve 400 durante la validación. Para crear la pareja manual de la raíz,
 enviar `PARTNER` con sus datos y conservar el `id` devuelto. Usar ese `id`
 como `familyPartnerId` al registrar una cría de esa pareja. Si la acción es
@@ -203,7 +203,7 @@ ruta, `animalId` sigue siendo el animal propio que abrió el árbol y
   predeterminado y usa la forma de los vínculos directos.
   `family-branches` devuelve las ramas del nodo con sus parejas y crías
   confirmadas. `manual-relatives` devuelve los registros manuales con
-  `id`, `name`, `relationship`, `anchorId` y `familyPartnerId` cuando aplica.
+  `id`, `name`, `relationship`, `anchorId`, `birthDate` y `familyPartnerId` cuando aplican.
   La respuesta devuelve `{ rootAnimalId, animal, readOnly: true, section, items, nextCursor? }`.
   `animal` contiene `id`, `name`, `code`, `isAlive`, `deathDate` y `birthDate`
   cuando existe. Los integrantes registrados de `family-branches` incluyen
@@ -213,7 +213,10 @@ ruta, `animalId` sigue siendo el animal propio que abrió el árbol y
 - La vista ampliada es de solo lectura. Usar las rutas habituales del
   animal propio para editar. Las solicitudes pendientes, las fichas, los
   datos de contacto y las fotos privadas quedan bajo sus permisos
-  existentes; usar una imagen genérica cuando falte una foto en dicha vista.
+  existentes. La ficha de un miembro manual de una rama confirmada puede
+  devolver la foto versionada con un enlace temporal después de comprobar
+  el árbol de origen y el acceso vigente. Ver el contrato de la ficha.
+  [Guía de Flutter](./frontend-genealogy-integration.md#fecha-y-ficha-de-parientes-manuales).
 - Un camino sin confirmar, con un animal borrado o que pase por un
   animal transferido anteriormente por el usuario y que siga en otra
   cuenta devuelve 404. Una raíz ajena devuelve 403. Un `via` inválido o

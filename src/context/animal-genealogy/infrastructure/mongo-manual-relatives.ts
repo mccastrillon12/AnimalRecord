@@ -109,6 +109,19 @@ export class MongoManualRelatives
       .toArray();
   }
 
+  findBirthDates(ids: readonly string[], session?: ClientSession) {
+    return this.collection()
+      .find(
+        { _id: { $in: [...ids] }, ...active },
+        {
+          ...readOptions,
+          ...(session && { session }),
+          projection: { _id: 1, animalId: 1, birthDate: 1 },
+        },
+      )
+      .toArray();
+  }
+
   async save(
     relative: ManualRelativeRecord,
     manualDependencies: readonly string[] = [],

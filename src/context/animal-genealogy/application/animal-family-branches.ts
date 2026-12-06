@@ -229,6 +229,7 @@ export class AnimalFamilyBranches {
               id: manual._id,
               name: manual.name,
               type: 'MANUAL',
+              ...(manual.birthDate && { birthDate: manual.birthDate }),
               ...(rootId !== branchRootId && { treeAnimalId: rootId }),
             };
         const branch: FamilyBranch = {
