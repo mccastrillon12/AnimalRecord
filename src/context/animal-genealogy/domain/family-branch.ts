@@ -31,6 +31,7 @@ export type PendingFamilyPartner = {
   requestId: string;
   candidate: FamilyMember;
   expiresAt: string;
+  allowsChildWrites?: true;
 };
 
 export type FamilyBranch = {
@@ -39,13 +40,47 @@ export type FamilyBranch = {
   partner: FamilyMember | null;
   pendingPartner?: PendingFamilyPartner;
   confirmedPartnerRequestId?: string;
+  partnerEpoch?: string;
   partnershipEnded?: true;
   children: FamilyMember[];
   revision: number;
 };
 
+export function familyChildParentIds(
+  branch: FamilyBranch,
+  child: FamilyMember,
+) {
+  return (
+    child.parentIds ?? [
+      branch.root.id,
+      ...(branch.partner ? [branch.partner.id] : []),
+    ]
+  );
+}
+
+export function openPartnerSlot(branch: FamilyBranch): FamilyBranch {
+  const fields = familyBranchView(branch);
+  delete fields.partnershipEnded;
+  delete fields.confirmedPartnerRequestId;
+  return {
+    ...fields,
+    partner: null,
+    children: branch.children.map((child) => ({
+      ...child,
+      parentIds: familyChildParentIds(branch, child),
+    })),
+  };
+}
+
+export function familyBranchView(branch: FamilyBranch) {
+  const view = { ...branch };
+  delete view.partnerEpoch;
+  return view;
+}
+
 export type FamilyBranchChange = {
   operationId: string;
+  operationAnimalId?: string;
   fingerprint: string;
   branch: FamilyBranch;
   previous: FamilyBranch | null;

@@ -11,6 +11,7 @@ import {
   type GenealogyParticipant,
   type GenealogyRequest,
   type GenealogyRequestInput,
+  type GenealogyRequestFilter,
   type FamilyChildRequestInput,
   type FamilyPartnerRequestInput,
   type GenealogyRequestCommand,
@@ -22,22 +23,32 @@ const cursorFor = (
   direction: GenealogyDirection,
   at: string,
   id: string,
+  filter?: GenealogyRequestFilter,
 ) =>
-  Buffer.from(JSON.stringify([actorId, direction, at, id])).toString(
-    'base64url',
-  );
+  Buffer.from(
+    JSON.stringify([
+      actorId,
+      direction,
+      at,
+      id,
+      ...(filter?.familyBranchId || filter?.status
+        ? [filter.familyBranchId ?? null, filter.status ?? null]
+        : []),
+    ]),
+  ).toString('base64url');
 
 function cursorFrom(
   actorId: string,
   direction: GenealogyDirection,
   cursor?: string,
+  filter?: GenealogyRequestFilter,
 ) {
   if (!cursor) return;
   try {
     const fields: unknown = JSON.parse(
       Buffer.from(cursor, 'base64url').toString('utf8'),
     );
-    if (Array.isArray(fields) && fields.length === 4) {
+    if (Array.isArray(fields)) {
       const [, , at, id] = fields as unknown[];
       if (
         typeof at === 'string' &&
@@ -45,7 +56,7 @@ function cursorFrom(
         Number.isFinite(Date.parse(at)) &&
         new Date(at).toISOString() === at &&
         isUuid(id) &&
-        cursor === cursorFor(actorId, direction, at, id)
+        cursor === cursorFor(actorId, direction, at, id, filter)
       )
         return { at, id };
     }
@@ -79,6 +90,9 @@ function view(actorId: string, row: GenealogyRequest) {
       familyChild: {
         familyBranchId: row.familyChild.branchId,
         child: row.familyChild.member,
+        ...(row.familyChild.partner !== undefined && {
+          partner: row.familyChild.partner,
+        }),
         ...(approvals && {
           approvals: {
             required: approvals.length,
@@ -132,12 +146,28 @@ export class GenealogyRequests {
     key: string,
     input: FamilyChildRequestInput,
   ) {
-    if (Boolean(input.familyBranchId) === Boolean(input.partnerAnimalId))
+    if (input.familyBranchId && input.partnerAnimalId)
       throw new InvalidArgumentError(
         'Provide either familyBranchId or partnerAnimalId',
       );
     if (input.partnerAnimalId === input.animalId)
       throw new InvalidArgumentError('An animal cannot be its own partner');
+    if (
+      input.associateConfirmed &&
+      (input.linkExistingChild ||
+        input.partnerAnimalId ||
+        input.child.type !== 'REGISTERED')
+    )
+      throw new InvalidArgumentError(
+        'Provide an already confirmed registered child',
+      );
+    if (
+      input.linkExistingChild &&
+      (!input.familyBranchId || input.child.type !== 'REGISTERED')
+    )
+      throw new InvalidArgumentError(
+        'Provide a branch and an existing registered child',
+      );
     return this.send(actorId, key, input);
   }
 
@@ -175,15 +205,30 @@ export class GenealogyRequests {
     direction: GenealogyDirection,
     limit: number,
     cursor?: string,
+    filter?: GenealogyRequestFilter,
   ) {
-    const after = cursorFrom(actorId, direction, cursor);
-    const rows = await this.store.list(actorId, direction, limit + 1, after);
+    const after = cursorFrom(actorId, direction, cursor, filter);
+    const rows = await this.store.list(
+      actorId,
+      direction,
+      limit + 1,
+      after,
+      filter,
+    );
     const page = rows.slice(0, limit);
     const last = page[page.length - 1];
     return {
-      items: page.map((row) => view(actorId, row)),
+      items: page
+        .filter((row) => !filter?.status || row.status === filter.status)
+        .map((row) => view(actorId, row)),
       ...(rows.length > limit && {
-        nextCursor: cursorFor(actorId, direction, last.createdAt, last._id),
+        nextCursor: cursorFor(
+          actorId,
+          direction,
+          last.createdAt,
+          last._id,
+          filter,
+        ),
       }),
     };
   }
@@ -194,6 +239,8 @@ export class GenealogyRequests {
       throw new ConflictError('The genealogy request has expired');
     if (row.closureReason === 'OWNER_CHANGED')
       throw new ConflictError('The owner of an animal has changed');
+    if (row.closureReason === 'BRANCH_CHANGED')
+      throw new ConflictError('The family branch has changed');
     const acceptedWhilePending =
       action === 'ACCEPT' &&
       row.status === 'PENDING' &&

@@ -35,9 +35,10 @@ import {
 import type { Response } from 'express';
 import { AnimalFamilyBranches } from '../../context/animal-genealogy/application/animal-family-branches';
 import { GenealogyRequests } from '../../context/animal-genealogy/application/genealogy-requests';
-import type {
-  FamilyMember,
-  FamilyMemberInput,
+import {
+  familyBranchView,
+  type FamilyMember,
+  type FamilyMemberInput,
 } from '../../context/animal-genealogy/domain/family-branch';
 import { InvalidArgumentError } from '../../context/shared/domain/errors/InvalidArgumentError';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -112,6 +113,7 @@ class PendingFamilyPartnerDto {
   @ApiProperty({ format: 'uuid' }) requestId: string;
   @ApiProperty({ type: FamilyMemberDto }) candidate: FamilyMemberDto;
   @ApiProperty({ format: 'date-time' }) expiresAt: string;
+  @ApiPropertyOptional({ example: true }) allowsChildWrites?: true;
 }
 
 class FamilyPartnerApprovalInputDto {
@@ -151,7 +153,8 @@ class FamilyChildApprovalDto {
 
   @ApiPropertyOptional({
     format: 'uuid',
-    description: 'Confirmed family branch. Use either this or partnerAnimalId.',
+    description:
+      'Selected family branch. Omit both IDs to open a branch for the first child.',
   })
   @ValidateIf((_, value: unknown) => value !== undefined)
   @IsUUID()
@@ -165,6 +168,22 @@ class FamilyChildApprovalDto {
   @ValidateIf((_, value: unknown) => value !== undefined)
   @IsUUID()
   partnerAnimalId?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Associate an existing confirmed parental link without changing its parents.',
+  })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsBoolean()
+  associateConfirmed?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Ask to add the selected partner as parent of a registered child already in the branch.',
+  })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsBoolean()
+  linkExistingChild?: boolean;
 }
 
 class FamilyChildApprovalProgressDto {
@@ -181,6 +200,8 @@ class RequestedFamilyChildDto {
   @ApiPropertyOptional({ format: 'uuid' }) partnerRequestId?: string;
   @ApiPropertyOptional({ type: FamilyChildApprovalProgressDto })
   approvals?: FamilyChildApprovalProgressDto;
+  @ApiPropertyOptional({ type: FamilyMemberDto, nullable: true })
+  partner?: FamilyMemberDto | null;
 }
 
 class FamilyChildRequestDto {
@@ -282,7 +303,7 @@ export class FamilyChildRequestsController {
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({
     summary:
-      'Request the other parent’s approval to add a child to a confirmed pair',
+      'Request consent for a child in a family branch or associate a confirmed child',
   })
   @ApiHeader({
     name: 'Idempotency-Key',
@@ -303,6 +324,8 @@ export class FamilyChildRequestsController {
       familyBranchId: body.familyBranchId,
       partnerAnimalId: body.partnerAnimalId,
       child: member(body.child),
+      associateConfirmed: body.associateConfirmed,
+      linkExistingChild: body.linkExistingChild,
     });
     response.status(result.created ? 201 : 200);
     return result.request;
@@ -355,7 +378,7 @@ export class AnimalFamilyBranchesController {
       body.child && member(body.child),
     );
     response.status(result.created ? 201 : 200);
-    return result.branch;
+    return familyBranchView(result.branch);
   }
 
   @Post(':familyBranchId/children')
@@ -384,7 +407,7 @@ export class AnimalFamilyBranchesController {
       member(body),
     );
     response.status(result.created ? 201 : 200);
-    return result.branch;
+    return familyBranchView(result.branch);
   }
 
   @Post(':familyBranchId/partner')
@@ -416,7 +439,7 @@ export class AnimalFamilyBranchesController {
       member(body),
     );
     response.status(result.created ? 201 : 200);
-    return result.branch;
+    return familyBranchView(result.branch);
   }
 }
 

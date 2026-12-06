@@ -24,9 +24,10 @@ import {
 import { MongoGenealogyRequests } from '../../src/context/animal-genealogy/infrastructure/mongo-genealogy-requests';
 import type { MongoRegisteredGenealogy } from '../../src/context/animal-genealogy/infrastructure/mongo-registered-genealogy';
 import type { MongoFamilyBranches } from '../../src/context/animal-genealogy/infrastructure/mongo-family-branches';
-import type {
-  FamilyBranch,
-  PendingFamilyPartner,
+import {
+  openPartnerSlot,
+  type FamilyBranch,
+  type PendingFamilyPartner,
 } from '../../src/context/animal-genealogy/domain/family-branch';
 import type { RegisteredGenealogyLink } from '../../src/context/animal-genealogy/domain/registered-genealogy';
 import { ConflictError } from '../../src/context/shared/domain/errors/ConflictError';
@@ -205,9 +206,12 @@ function fixture() {
     Promise.resolve({ link, created: true }),
   );
   const hasLink = jest.fn().mockResolvedValue(false);
+  const confirmedParentIds = jest.fn().mockResolvedValue([]);
   const graph = {
     hasLink,
     saveLinkInTransaction: saveLink,
+    confirmedParentIds,
+    lockTopology: jest.fn().mockResolvedValue(undefined),
   } as unknown as MongoRegisteredGenealogy;
   const branchRows = new Map<string, FamilyBranch>([
     [
@@ -258,13 +262,18 @@ function fixture() {
     },
   );
   const branches = {
-    findInTransaction: (id: string) =>
-      Promise.resolve(branchRows.get(id) ?? null),
+    findInTransaction: (id: string) => {
+      const branch = branchRows.get(id);
+      return Promise.resolve(
+        branch?.partnershipEnded ? openPartnerSlot(branch) : (branch ?? null),
+      );
+    },
     appendApprovedChild,
     reservePartner,
     releasePartner,
     confirmPartner,
     confirmReplacementChild,
+    fenceChildProposal: () => Promise.resolve(),
   } as unknown as MongoFamilyBranches;
   const store = new MongoGenealogyRequests(connection, graph, branches);
   const stored = (id: string) =>
@@ -285,6 +294,7 @@ function fixture() {
     releasePartner,
     confirmPartner,
     confirmReplacementChild,
+    confirmedParentIds,
     indexes,
     ownerRows,
     session,
@@ -612,6 +622,131 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
       .set('Authorization', 'Bearer ' + account)
       .set('Idempotency-Key', uuid(key));
 
+  it('keeps the first two external children and their pending requests in the same open branch', async () => {
+    const firstInput = { child: { type: 'REGISTERED', animalId: another } };
+    const first = await askForChild(31).send(firstInput).expect(201);
+    const branch = f.stored(idOf(first)).familyChild!.branchId;
+    expect(f.branchRows.get(branch)).toMatchObject({
+      partner: null,
+      children: [],
+    });
+    await get(actor)
+      .query({
+        familyBranchId: branch,
+        status: 'PENDING',
+        direction: 'OUTGOING',
+      })
+      .expect(200, { items: [first.body] });
+    await get('outsider')
+      .query({ familyBranchId: branch, status: 'PENDING' })
+      .expect(200, { items: [] });
+    await decide(idOf(first), recipient, 'ACCEPT').expect(200);
+    await askForChild(31).send(firstInput).expect(200, first.body);
+    const second = await askForChild(32)
+      .send({
+        familyBranchId: branch,
+        child: { type: 'REGISTERED', animalId: target },
+      })
+      .expect(201);
+    await decide(idOf(second), recipient, 'ACCEPT').expect(200);
+    expect(f.branchRows.get(branch)).toMatchObject({
+      partner: null,
+      children: [{ id: another }, { id: target }],
+    });
+    expect(f.appendApprovedChild.mock.calls.map(([, { id }]) => id)).toEqual([
+      branch,
+      branch,
+      branch,
+    ]);
+    await get(actor)
+      .query({
+        familyBranchId: branch,
+        status: 'PENDING',
+        direction: 'OUTGOING',
+      })
+      .expect(200, { items: [] });
+  });
+
+  it('associates a confirmed individual child with no extra link or approval', async () => {
+    const chosen = openBranch(openBranchId, false);
+    f.confirmedParentIds.mockResolvedValue([source, target]);
+    const input = {
+      familyBranchId: chosen.id,
+      child: { type: 'REGISTERED', animalId: another },
+      associateConfirmed: true,
+    };
+    const attached = await askForChild(32).send(input).expect(201);
+    expect(attached.body).toMatchObject({
+      status: 'ACCEPTED',
+      familyChild: { familyBranchId: chosen.id, child: { id: another } },
+    });
+    await askForChild(32).send(input).expect(200, attached.body);
+    expect(f.branchRows.get(chosen.id)?.children).toEqual([
+      ...chosen.children,
+      expect.objectContaining({ id: another, parentIds: [source, target] }),
+    ]);
+    expect(f.outbox).toHaveLength(0);
+    expect(f.saveLink).not.toHaveBeenCalled();
+  });
+
+  it('asks only the external child tutor when the selected branch has a manual partner', async () => {
+    const chosen = openBranch(openBranchId, false);
+    chosen.partner = { id: uuid(6), type: 'MANUAL', name: 'Luna' };
+    const pending = await askForChild(32)
+      .send({
+        familyBranchId: chosen.id,
+        child: { type: 'REGISTERED', animalId: another },
+      })
+      .expect(201);
+    expect(f.outbox).toHaveLength(1);
+    expect(f.notices[0].userId).toBe(recipient);
+    expect(f.notices[0].text).toContain('Madera y Luna');
+    await decide(idOf(pending), recipient, 'ACCEPT').expect(200);
+    expect(f.branchRows.get(chosen.id)).toMatchObject({
+      partner: chosen.partner,
+      children: [...chosen.children, { id: another }],
+    });
+  });
+
+  it('reserves a replacement separately and requires the external child tutor for new parentage', async () => {
+    const branch = openBranch();
+    f.controls[2].ownerId = f.animals[2].ownerId = 'child-tutor';
+    branch.children[0].parentIds = [source, uuid(9)];
+    const pending = await askForPartner(31, branch.id).expect(201);
+    expect(pending.body).toMatchObject({
+      familyPartner: {
+        inviteChildrenSeparately: true,
+        children: [{ id: another }],
+      },
+    });
+    const accepted = await decide(idOf(pending), recipient, 'ACCEPT').expect(
+      200,
+    );
+    const { familyPartner } = accepted.body as {
+      familyPartner: { childRequestIds: string[] };
+    };
+    const [childRequest] = familyPartner.childRequestIds;
+    expect(
+      f.branchRows.get(branch.id)?.children.map(({ parentIds }) => parentIds),
+    ).toEqual([[source, uuid(9)], [source]]);
+    await decide(childRequest, recipient, 'ACCEPT')
+      .expect(200)
+      .expect(({ body }: request.Response) => {
+        expect(body).toMatchObject({
+          status: 'PENDING',
+          familyChild: { approvals: { required: 2, accepted: 1 } },
+        });
+      });
+    await decide(childRequest, 'child-tutor', 'ACCEPT').expect(200);
+    expect(
+      f.branchRows.get(branch.id)?.children.map(({ parentIds }) => parentIds),
+    ).toEqual([
+      [source, uuid(9)],
+      [source, target],
+    ]);
+    await askForPartner(31, branch.id).expect(200, pending.body);
+  });
+
   it('notifies the other tutor and only confirms a registered child when that tutor accepts', async () => {
     f.controls[2].ownerId = actor;
     f.animals[2].ownerId = actor;
@@ -808,7 +943,7 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
     );
   });
 
-  it('blocks pending child approval and new requests after the partnership ends', async () => {
+  it('invalidates a child approval for the ended pair and accepts a new child in the same branch', async () => {
     const input = {
       familyBranchId: branchId,
       child: { type: 'MANUAL', details: { name: 'Lilo' } },
@@ -816,10 +951,20 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
     const pending = idOf(await askForChild(21).send(input).expect(201));
     const branch = f.branchRows.get(branchId)!;
     f.branchRows.set(branchId, { ...branch, partnershipEnded: true });
-    await askForChild(22).send(input).expect(409);
     await decide(pending, recipient, 'ACCEPT').expect(409);
     expect(f.appendApprovedChild).not.toHaveBeenCalled();
-    expect(f.branchRows.get(branchId)?.children).toEqual(branch.children);
+    const child = await askForChild(22)
+      .send({
+        familyBranchId: branchId,
+        child: { type: 'REGISTERED', animalId: another },
+      })
+      .expect(201);
+    await decide(idOf(child), recipient, 'ACCEPT').expect(200);
+    expect(f.branchRows.get(branchId)).toMatchObject({
+      id: branchId,
+      partner: null,
+      children: [{ id: another }],
+    });
   });
 
   it('cancels a family request when ownership of the registered child changes', async () => {

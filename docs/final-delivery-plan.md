@@ -9,21 +9,41 @@ Actualizado 2026-12-06. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
 - **Agenda personal, 2026-12-06.** Rama local `feature/calendar` desde
-  `55ffd1c` de `origin/main`. Implementado el CRUD de eventos manuales, la
-  lectura por rango con fechas civiles, las notas y la asociación de cero o
-  varios animales propios. En un traspaso, el evento permanece con su creador
+  `55ffd1c`, con `de840b9` de `origin/main` integrado. Implementado el CRUD
+  de eventos manuales, la lectura por rango con fechas civiles, las notas y
+  la asociación de cero o varios animales propios. En un traspaso, el evento
+  permanece con su creador
   y la asociación del período anterior deja de aparecer. Se reutilizan el
   ejecutor, la campanita y el transporte de vacunación con antelaciones de
   7, 1 y 0 días. Agenda usa un tipo de aviso y una referencia al evento
   propios. `calendar_events` y sus índices se preparan al arrancar. Compartir
   y los eventos automáticos de próximas dosis quedan fuera de esta entrega.
-  Pasaron compilación y lint. Se validaron 4.180 pruebas de Agenda,
-  transferencias, genealogía y documentos médicos en 175 suites locales,
-  con una repetición enfocada tras actualizar la aserción de la proyección
-  de campanita. Los flujos nuevos usaron dobles de Mongo y FCM.
+  Tras el merge pasaron compilación, lint de los archivos TypeScript del
+  bloque con los finales de línea locales y 4.221 pruebas en 179 suites.
+  Las ocho suites fallidas reproducen los mismos diagnósticos en `de840b9`.
+  Los flujos nuevos usaron dobles de Mongo y FCM.
   **Siguiente.** Validar con Flutter en el ambiente de integración, incluida
   la entrega de push en dispositivos. Cambios preparados para integración.
   [Instrucciones para la IA de frontend](./calendar-integration.md).
+
+- **Ramas de genealogía editables, 2026-12-05.** El commit `42b5dff` ya está
+  en `origin/main` por el merge `de840b9`. La primera solicitud de cría
+  puede crear una rama con el lugar de pareja vacío. El «+» conserva ese ID
+  y aplica las aprobaciones por tutor. Las filiaciones individuales
+  confirmadas se pueden asociar a la
+  rama. Retirar la pareja registrada conserva los progenitores por cría y
+  libera el lugar, incluidas las ramas activas con `partnershipEnded: true`.
+  El reemplazo conserva las filiaciones confirmadas y valida los nuevos
+  vínculos hasta dos progenitores por cría. La consulta de solicitudes
+  admite filtro por rama y los reintentos devuelven el resultado inicial.
+  Pasaron compilación, lint, formato y 3.971 pruebas de genealogía y
+  transferencias en 145 suites locales, con dobles para los flujos nuevos.
+  **Siguiente.** Integrar el contrato en Flutter y validar con dos cuentas
+  la primera cría, el «+», el reemplazo y la recarga en el ambiente de
+  integración. Despliegue y cambios de infraestructura pendientes de
+  autorización del ambiente.
+  [Instrucciones para Flutter](./frontend-genealogy-integration.md) ·
+  [Contrato HTTP](./animal-genealogy-strategy.md#ramas-con-segundo-progenitor-por-completar).
 
 - **Vistas de genealogía y aprobación de crías, 2026-12-05.** Rama
   `feature/genealogy-previews` desde `690a157` de `origin/main`. La búsqueda
