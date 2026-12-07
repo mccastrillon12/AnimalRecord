@@ -45,6 +45,7 @@ describe('Notification Mongo query contracts, no Mongo connection', () => {
       'genealogyRequestId',
       'itemIds',
       'readAt',
+      'responderName',
       'text',
       'title',
       'transferId',

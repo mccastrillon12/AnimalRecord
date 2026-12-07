@@ -94,6 +94,7 @@ export type GenealogyRequest = {
   createdAt: string;
   expiresAt: string;
   resolvedAt?: string;
+  responderName?: string | null;
   closureReason?: 'OWNER_CHANGED' | 'BRANCH_CHANGED';
   inboundPushRevision?: number;
   replayInitialStatus?: true;

@@ -168,6 +168,7 @@ export const TransferNoticeSchema = new Schema<TransferNotice>(
         );
       },
     },
+    responderName: String,
     vaccinationReminder: { type: Schema.Types.Mixed },
     calendarEventId: String,
     type: {

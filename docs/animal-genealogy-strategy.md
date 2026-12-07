@@ -322,6 +322,12 @@ solicitante. Devuelve `null` si falta el perfil o su nombre. El campo se usa al
 abrir el aviso dentro de la app. El push de parentesco mantiene su título y
 mensaje genéricos y sus referencias de aviso y solicitud.
 
+El detalle también devuelve `responderName`, guardado al tomar la última
+decisión de aceptación o rechazo. Una aprobación parcial puede incluir el
+nombre con estado `PENDING`. Si se cancela, vence o falta el dato guardado,
+devuelve `null`. Cada aviso de decisión al solicitante conserva su propia
+copia. [Instrucciones para Flutter](./frontend-genealogy-responder-name.md).
+
 Para agregar una madre registrada a una cría registrada que ya está en el
 árbol, tomar como origen a la cría y enviar su UUID en `animalId`, el UUID de
 la madre en `relativeAnimalId` y `relationship: "MOTHER"`. Cuando la cuenta
@@ -372,6 +378,7 @@ una decisión son operaciones separadas.
 | Solicitud nueva por otro tutor | Receptor | Sí | Sí | Abrir la decisión vigente. Al confirmar va a la genealogía del animal. Al rechazar conserva la vista. |
 | Agregar una cría a una pareja confirmada que requiere consentimiento | Los tutores externos de los animales involucrados | Sí | Sí | Revisar a la cría y aceptar o rechazar. La rama se confirma cuando se completan las aprobaciones. |
 | Completar el segundo progenitor de una rama | Tutor del progenitor propuesto | Sí | Sí | Revisar las crías de esa rama y aceptar o rechazar. La aceptación confirma los vínculos con esas crías. |
+| Un tutor aceptó y faltan otras aprobaciones | Solicitante | Sí | — | Abrir la solicitud para ver su estado vigente. |
 | El otro tutor aceptó | Solicitante | Sí | — | El aviso abre la genealogía del animal del solicitante. |
 | El otro tutor rechazó | Solicitante | Sí | — | Informativo. |
 | Confirmación de la propia respuesta | Receptor | Sí | — | Informativo, tanto para aceptación como para rechazo. |
@@ -405,6 +412,7 @@ opcionales y tipos nuevos. Los avisos de transferencia conservan
 | `type` | Uso |
 | --- | --- |
 | `ANIMAL_GENEALOGY_REQUEST_RECEIVED` | Consultar `GET /animal-genealogy/requests/{genealogyRequestId}` al abrir desde la campanita o el push. Ofrecer Confirmar y Rechazar si el detalle es entrante y sigue en `PENDING`. Tras confirmar, abrir la genealogía de `animalId`. |
+| `ANIMAL_GENEALOGY_APPROVAL_ACCEPTED` | Aprobación parcial para el solicitante. Incluye `responderName`. |
 | `ANIMAL_GENEALOGY_ACCEPTED` | El solicitante abre la genealogía de `animalId`. |
 | `ANIMAL_GENEALOGY_REJECTED` | Informativo para el solicitante. |
 | `ANIMAL_GENEALOGY_RESPONSE_ACCEPTED`, `ANIMAL_GENEALOGY_RESPONSE_REJECTED` | Confirmación informativa para el receptor. |

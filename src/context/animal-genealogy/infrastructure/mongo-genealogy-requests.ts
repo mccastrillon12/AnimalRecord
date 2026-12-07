@@ -22,6 +22,7 @@ import { ResourceNotFoundError } from '../../shared/domain/errors/ResourceNotFou
 import type { NotificationRecord } from '../../notification/domain/notification';
 import type { PushOutbox } from '../../notification/domain/notification-push';
 import {
+  genealogyPartialApprovalNotice,
   genealogyResolutionNotices,
   receivedGenealogyNotice,
 } from '../domain/genealogy-notices';
@@ -131,7 +132,10 @@ const duplicateKey = (error: unknown) =>
   error instanceof mongo.MongoServerError && error.code === 11000;
 type AnimalRow = GenealogyAnimal & { sex?: string };
 type OwnerRow = GenealogyOwnerStamp & { animalId: string };
-type Resolution = Pick<GenealogyRequest, 'status' | 'closureReason'>;
+type Resolution = Pick<
+  GenealogyRequest,
+  'status' | 'closureReason' | 'responderName'
+>;
 
 function participant(
   animal: AnimalRow,
@@ -796,18 +800,24 @@ export class MongoGenealogyRequests
     requestId: string,
   ): Promise<GenealogyRequest & { senderName: string | null }> {
     const row = await this.participantRequest(actorId, requestId);
-    const [[visible], sender] = await Promise.all([
+    const [[visible], senderName] = await Promise.all([
       this.readCurrentStates([row], new Date().toISOString()),
-      this.db()
-        .collection<{ id: string; name?: string }>('users')
-        .findOne(
-          { id: row.senderId },
-          { ...majority, projection: { _id: 0, name: 1 } },
-        ),
+      this.userName(row.senderId),
     ]);
-    const senderName =
-      typeof sender?.name === 'string' ? sender.name.trim() : '';
-    return { ...visible, senderName: senderName || null };
+    return { ...visible, senderName };
+  }
+
+  private async userName(userId: string, session?: ClientSession) {
+    const user = await this.db()
+      .collection<{ id: string; name?: string }>('users')
+      .findOne(
+        { id: userId },
+        {
+          ...(session ? { ...read, session } : majority),
+          projection: { _id: 0, name: 1 },
+        },
+      );
+    return (typeof user?.name === 'string' && user.name.trim()) || null;
   }
 
   async list(
@@ -891,28 +901,45 @@ export class MongoGenealogyRequests
       const decisionAt = new Date().toISOString();
       if (row.expiresAt <= decisionAt)
         return this.resolve(row, { status: 'EXPIRED' }, decisionAt, session);
+      if (approval?.decision && action !== 'CANCEL') {
+        if (approval.decision !== action)
+          throw new ConflictError('This tutor already recorded a decision');
+        return row;
+      }
+      const responderName =
+        action === 'CANCEL' ? null : await this.userName(actorId, session);
       if (familyChild && approvals && approval && action !== 'CANCEL') {
-        if (approval.decision) {
-          if (approval.decision !== action)
-            throw new ConflictError('This tutor already recorded a decision');
-          return row;
-        }
         const updated = approvals.map((entry) =>
           entry.ownerId === actorId ? { ...entry, decision: action } : entry,
         );
+        const partial =
+          action === 'ACCEPT' &&
+          updated.some(({ decision }) => decision !== 'ACCEPT');
         const result = await this.rows().updateOne(
           { _id: row._id, status: 'PENDING' },
-          { $set: { 'familyChild.approvals': updated } },
+          {
+            $set: {
+              'familyChild.approvals': updated,
+              ...(partial && { responderName }),
+            },
+          },
           { session },
         );
         if (result.modifiedCount !== 1)
           throw new ConflictError('The genealogy request was already resolved');
         familyChild.approvals = updated;
-        if (
-          action === 'ACCEPT' &&
-          updated.some(({ decision }) => decision !== 'ACCEPT')
-        )
-          return row;
+        if (partial) {
+          await this.notices().insertOne(
+            genealogyPartialApprovalNotice(
+              row,
+              actorId,
+              responderName,
+              decisionAt,
+            ),
+            { session },
+          );
+          return { ...row, responderName };
+        }
       }
       if (action === 'ACCEPT') {
         const source = animals.get(row.source.animalId)!;
@@ -959,7 +986,10 @@ export class MongoGenealogyRequests
       }
       return this.resolve(
         row,
-        { status: genealogyOutcome[action] },
+        {
+          status: genealogyOutcome[action],
+          ...(action !== 'CANCEL' && { responderName }),
+        },
         decisionAt,
         session,
       );
@@ -1516,9 +1546,10 @@ export class MongoGenealogyRequests
       throw new ConflictError('The genealogy request was already resolved');
     if (state.status !== 'ACCEPTED')
       await this.releaseFamilyPartner(row, session);
-    const notices = genealogyResolutionNotices(row, state.status, at);
+    const resolved = { ...row, ...state, resolvedAt: at };
+    const notices = genealogyResolutionNotices(resolved, state.status, at);
     if (notices.length) await this.notices().insertMany(notices, { session });
-    return { ...row, ...state, resolvedAt: at };
+    return resolved;
   }
 
   private async releaseFamilyPartner(

@@ -198,7 +198,14 @@ export class GenealogyRequests {
 
   async detail(actorId: string, requestId: string) {
     const row = await this.store.find(actorId, requestId);
-    return { ...view(actorId, row), senderName: row.senderName };
+    return {
+      ...view(actorId, row),
+      senderName: row.senderName,
+      responderName:
+        row.status === 'CANCELLED' || row.status === 'EXPIRED'
+          ? null
+          : (row.responderName ?? null),
+    };
   }
 
   async list(

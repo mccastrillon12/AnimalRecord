@@ -1,7 +1,8 @@
 import { v5 as uuidFromKey } from 'uuid';
-import type {
-  GenealogyNoticeType,
-  NotificationRecord,
+import {
+  GENEALOGY_PARTIAL_APPROVAL_NOTICE,
+  type GenealogyNoticeType,
+  type NotificationRecord,
 } from '../../notification/domain/notification';
 import {
   GENEALOGY_PUSH_PROTOCOL,
@@ -21,11 +22,11 @@ function notice(
   title: string,
   text: string,
   at: string,
-  distinctRecipient = false,
+  keySuffix = '',
 ): NotificationRecord {
   return {
     _id: uuidFromKey(
-      `https://animalrecord.app/genealogy/notice/${request._id}/${type}${distinctRecipient ? `/${participant.animalId}` : ''}`,
+      `https://animalrecord.app/genealogy/notice/${request._id}/${type}${keySuffix}`,
       uuidFromKey.URL,
     ),
     userId: participant.ownerId,
@@ -83,7 +84,9 @@ export function receivedGenealogyNotice(
         ? `¿Confirmas que ${child.name} es cría de ${proposedParents(request)}?`
         : `¿Confirmas que ${request.target.name} es ${roles[request.relationship]} de ${request.source.name}?`,
     request.createdAt,
-    recipient.animalId !== request.target.animalId,
+    recipient.animalId !== request.target.animalId
+      ? `/${recipient.animalId}`
+      : '',
   );
   const outbox: PushOutbox = {
     _id: uuidFromKey(
@@ -100,6 +103,26 @@ export function receivedGenealogyNotice(
     createdAt: received.createdAt,
   };
   return { received, outbox };
+}
+
+export function genealogyPartialApprovalNotice(
+  request: GenealogyRequest,
+  approverId: string,
+  responderName: string | null,
+  at: string,
+): NotificationRecord {
+  return {
+    ...notice(
+      request,
+      request.source,
+      GENEALOGY_PARTIAL_APPROVAL_NOTICE,
+      'Aprobación de parentesco recibida',
+      'Un tutor aceptó la propuesta. Todavía faltan aprobaciones.',
+      at,
+      `/${approverId}`,
+    ),
+    responderName,
+  };
 }
 
 export function genealogyResolutionNotices(
@@ -137,14 +160,17 @@ export function genealogyResolutionNotices(
       ? `Todos los tutores requeridos confirmaron la propuesta de ${subject}.`
       : `La propuesta de ${subject} fue rechazada.`;
     return [
-      notice(
-        request,
-        source,
-        accepted ? 'ANIMAL_GENEALOGY_ACCEPTED' : 'ANIMAL_GENEALOGY_REJECTED',
-        title,
-        text,
-        at,
-      ),
+      {
+        ...notice(
+          request,
+          source,
+          accepted ? 'ANIMAL_GENEALOGY_ACCEPTED' : 'ANIMAL_GENEALOGY_REJECTED',
+          title,
+          text,
+          at,
+        ),
+        responderName: request.responderName ?? null,
+      },
       ...approvers.map((recipient) =>
         notice(
           request,
@@ -155,24 +181,27 @@ export function genealogyResolutionNotices(
           title,
           text,
           at,
-          true,
+          `/${recipient.animalId}`,
         ),
       ),
     ];
   }
   return [
-    notice(
-      request,
-      source,
-      accepted ? 'ANIMAL_GENEALOGY_ACCEPTED' : 'ANIMAL_GENEALOGY_REJECTED',
-      `Solicitud de parentesco ${label}`,
-      partner
-        ? `El otro tutor ${accepted ? 'aceptó' : 'rechazó'} ${subject}.`
-        : child
-          ? `El otro tutor ${accepted ? 'aceptó' : 'rechazó'} agregar a ${child.name} a la rama.`
-          : `El otro tutor ${accepted ? 'aceptó' : 'rechazó'} el vínculo entre ${source.name} y ${target.name}.`,
-      at,
-    ),
+    {
+      ...notice(
+        request,
+        source,
+        accepted ? 'ANIMAL_GENEALOGY_ACCEPTED' : 'ANIMAL_GENEALOGY_REJECTED',
+        `Solicitud de parentesco ${label}`,
+        partner
+          ? `El otro tutor ${accepted ? 'aceptó' : 'rechazó'} ${subject}.`
+          : child
+            ? `El otro tutor ${accepted ? 'aceptó' : 'rechazó'} agregar a ${child.name} a la rama.`
+            : `El otro tutor ${accepted ? 'aceptó' : 'rechazó'} el vínculo entre ${source.name} y ${target.name}.`,
+        at,
+      ),
+      responderName: request.responderName ?? null,
+    },
     notice(
       request,
       target,

@@ -178,6 +178,60 @@ describe('Notification inbox HTTP with real service/adapter and simulated storag
       .set('Authorization', 'Bearer actor')
       .expect(200, { count: 2 });
   });
+  it('exposes the saved responder in the sender inbox, including after marking the notice read', async () => {
+    const id = f.id(215);
+    const historicalId = f.id(216);
+    const decision = {
+      userId: otpActor,
+      genealogyRequestId: f.id(217),
+      animalId: f.id(218),
+      itemIds: [],
+      title: 'Aprobación de parentesco',
+      text: 'Un tutor aceptó la propuesta.',
+      createdAt: '2026-10-30T14:00:00.000Z',
+    };
+    f.rows.push(
+      {
+        ...decision,
+        _id: id,
+        type: 'ANIMAL_GENEALOGY_APPROVAL_ACCEPTED',
+        responderName: 'María Ruiz',
+      },
+      { ...decision, _id: historicalId, type: 'ANIMAL_GENEALOGY_ACCEPTED' },
+    );
+    const client = request(app.getHttpServer());
+    const authorization = ['Authorization', 'Bearer actor'] as const;
+    const path = `/notifications/${id}`;
+    await client
+      .get('/notifications')
+      .set(...authorization)
+      .expect(200)
+      .expect(({ body }) => {
+        const { items } = body as { items: Record<string, unknown>[] };
+        expect(items.find((item) => item.id === id)).toMatchObject({
+          responderName: 'María Ruiz',
+        });
+        expect(items.find((item) => item.id === historicalId)).toMatchObject({
+          responderName: null,
+        });
+      });
+    await client.get(path).set('Authorization', 'Bearer other').expect(404);
+    await client
+      .get(path)
+      .set(...authorization)
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({ id, responderName: 'María Ruiz' });
+      });
+    await client
+      .patch(`${path}/read`)
+      .set(...authorization)
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({ id, responderName: 'María Ruiz' });
+      });
+  });
+
   it('loads the paginated inbox/count and marks only the notice read, preserving its first timestamp on replay', async () => {
     const count = await request(app.getHttpServer())
       .get('/notifications/unread-count')
