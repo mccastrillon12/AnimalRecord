@@ -73,6 +73,8 @@ La ficha devuelve `tutorName` y el tutor creador puede editar desde el
   usa «Otro tutor». En solicitudes con varias aprobaciones, el campo siempre
   identifica a quien la inició. Lee el nombre de la API al abrir la app desde
   el push y conserva el texto genérico de la notificación del teléfono.
+- Para mostrar quién respondió y distinguir una aprobación parcial de la
+  decisión final, usa la [guía de `responderName`](./frontend-genealogy-responder-name.md).
 - Ofrece **Aceptar** y **Rechazar** para una solicitud `PENDING` si `familyChild.approvals.canDecide` es `true`. Si `approvals` no viene, ofrece las acciones para una solicitud entrante `PENDING`. Para una solicitud saliente pendiente, ofrece cancelar.
 - Decide con `POST /animal-genealogy/requests/{requestId}/decision` y `{ "decision": "ACCEPT" }` o `{ "decision": "REJECT" }`. Usa `POST /animal-genealogy/requests/{requestId}/cancel` para cancelar.
 - Un `200` con `status: "PENDING"` y `approvals.viewerDecision: "ACCEPT"` registra la decisión de esta cuenta. Muestra «Pendiente de otra aprobación» y desactiva los botones de decisión. Solo `ACCEPTED` confirma la propuesta. Tras la decisión, recarga el detalle, la rama visible y sus pendientes según corresponda. `REJECTED`, `CANCELLED` y `EXPIRED` retiran el pendiente y conservan los integrantes confirmados.

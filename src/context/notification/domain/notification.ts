@@ -1,10 +1,16 @@
 import { validate as isUuid } from 'uuid';
 import { isCivilDate } from '../../shared/domain/civil-date';
 
-export const GENEALOGY_NOTICE_TYPES = [
-  'ANIMAL_GENEALOGY_REQUEST_RECEIVED',
+export const GENEALOGY_PARTIAL_APPROVAL_NOTICE =
+  'ANIMAL_GENEALOGY_APPROVAL_ACCEPTED' as const;
+export const GENEALOGY_SENDER_DECISION_NOTICES = [
+  GENEALOGY_PARTIAL_APPROVAL_NOTICE,
   'ANIMAL_GENEALOGY_ACCEPTED',
   'ANIMAL_GENEALOGY_REJECTED',
+] as const;
+export const GENEALOGY_NOTICE_TYPES = [
+  'ANIMAL_GENEALOGY_REQUEST_RECEIVED',
+  ...GENEALOGY_SENDER_DECISION_NOTICES,
   'ANIMAL_GENEALOGY_RESPONSE_ACCEPTED',
   'ANIMAL_GENEALOGY_RESPONSE_REJECTED',
   'ANIMAL_GENEALOGY_EXPIRED',
@@ -61,6 +67,7 @@ export type NotificationRecord = {
   userId: string;
   transferId?: string;
   genealogyRequestId?: string;
+  responderName?: string | null;
   animalId?: string;
   vaccinationReminder?: VaccinationReminderReference;
   calendarEventId?: string;

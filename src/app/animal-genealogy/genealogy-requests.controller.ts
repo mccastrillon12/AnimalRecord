@@ -147,7 +147,7 @@ export class GenealogyRequestsController {
   @ApiOperation({ summary: 'Read a genealogy request as a participant' })
   @ApiOkResponse({
     description:
-      'Authorized request detail with senderName (null if unavailable)',
+      'Authorized request detail with senderName and responderName (null if unavailable)',
   })
   detail(
     @Request() req: AuthenticatedRequest,

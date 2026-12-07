@@ -173,7 +173,10 @@ function fixture() {
   const requestRows = collection(rows);
   const ownerRows = collection(controls);
   const animalRows = collection(animals);
-  const users = [{ id: actor, name: '  Lorena Villa  ' }];
+  const users = [
+    { id: actor, name: '  Lorena Villa  ' },
+    { id: recipient, name: '  María Ruiz  ' },
+  ];
   const indexes: Row[] = [];
   const session = { inTransaction: () => true } as ClientSession;
   const connection = {
@@ -905,6 +908,7 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
     'requires both external tutors and honors the child tutor decision %s',
     async (childDecision) => {
       const childTutor = 'child-tutor';
+      f.users.push({ id: childTutor, name: 'Camila Ríos' });
       f.controls[2].ownerId = childTutor;
       f.animals[2].ownerId = childTutor;
       const input = {
@@ -936,7 +940,11 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
       await get('other', id).expect(404);
       for (const tutor of [recipient, childTutor]) {
         const details = await get(tutor, id).expect(200);
-        expect(details.body).toMatchObject({ id, senderName: 'Lorena Villa' });
+        expect(details.body).toMatchObject({
+          id,
+          senderName: 'Lorena Villa',
+          responderName: null,
+        });
       }
       expect(JSON.stringify(f.outbox)).not.toContain('Lorena Villa');
       const inbox = await get(childTutor)
@@ -964,6 +972,15 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
           },
         },
       });
+      await get(actor, id)
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({
+            status: 'PENDING',
+            responderName: 'María Ruiz',
+          });
+        });
+      f.users[1].name = 'María cambió su nombre';
       await decide(id, recipient, 'ACCEPT').expect(200, partial.body);
       await expect(pushFor(recipient, target)).resolves.toBe(false);
       expect(f.appendApprovedChild).not.toHaveBeenCalled();
@@ -979,13 +996,29 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
       });
       expect(f.notices.filter(({ userId }) => userId === actor)).toEqual([
         expect.objectContaining({
+          type: 'ANIMAL_GENEALOGY_APPROVAL_ACCEPTED',
+          responderName: 'María Ruiz',
+        }),
+        expect.objectContaining({
           type: accepted
             ? 'ANIMAL_GENEALOGY_ACCEPTED'
             : 'ANIMAL_GENEALOGY_REJECTED',
+          responderName: 'Camila Ríos',
         }),
       ]);
+      f.users[2].name = 'Camila cambió su nombre';
+      await get(actor, id)
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({
+            senderName: 'Lorena Villa',
+            responderName: 'Camila Ríos',
+          });
+        });
       await decide(id, childTutor, childDecision).expect(200, final.body);
-      expect(f.notices).toHaveLength(5);
+      expect(f.notices).toHaveLength(6);
+      expect(f.outbox).toHaveLength(2);
+      expect(JSON.stringify(f.outbox)).not.toMatch(/María Ruiz|Camila Ríos/);
     },
   );
 
@@ -1268,7 +1301,12 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
     await decide(id, recipient, 'REJECT').expect(409);
     expect(f.saveLink).toHaveBeenCalledTimes(2);
     expect(f.notices.slice(1)).toMatchObject([
-      { userId: actor, animalId: source, type: 'ANIMAL_GENEALOGY_ACCEPTED' },
+      {
+        userId: actor,
+        animalId: source,
+        type: 'ANIMAL_GENEALOGY_ACCEPTED',
+        responderName: 'María Ruiz',
+      },
       {
         userId: recipient,
         animalId: target,
@@ -1276,6 +1314,25 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
       },
     ]);
     expect(f.outbox).toHaveLength(1);
+    await get(actor, id)
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({ responderName: 'María Ruiz' });
+      });
+  });
+
+  it('keeps resolved requests readable when no decision name was saved', async () => {
+    const id = idOf(await send(10).expect(201));
+    await decide(id, recipient, 'ACCEPT').expect(200);
+    delete f.stored(id).responderName;
+    await get(actor, id)
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          status: 'ACCEPTED',
+          responderName: null,
+        });
+      });
   });
 
   it('releases the pending slot on cancellation, rejection and expiry', async () => {
@@ -1313,6 +1370,7 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
         genealogyRequestId: next,
         userId: actor,
         type: 'ANIMAL_GENEALOGY_REJECTED',
+        responderName: 'María Ruiz',
       },
       {
         genealogyRequestId: next,

@@ -8,6 +8,17 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-06. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Nombre de quien respondió en Genealogía, 2026-12-06.** Implementado en
+  `feature/genealogy-responder-name` desde `e2faa71` de `origin/main`.
+  El detalle devuelve `responderName` y cada aviso de decisión al
+  solicitante conserva el nombre guardado al responder. Una aprobación
+  parcial emite su propio aviso de campanita y deja la solicitud pendiente.
+  Los avisos anteriores sin nombre guardado devuelven `null`.
+  Pasaron la compilación, ESLint y 504 pruebas en 25 suites de genealogía,
+  notificaciones, traspasos y Agenda. **Siguiente.** Validar en Flutter
+  el aviso parcial y el final con dos tutores en integración tras el
+  despliegue autorizado. [Instrucción breve](./frontend-genealogy-responder-name.md).
+
 - **Filiación al completar un progenitor, 2026-12-06.** Implementada en
   `feature/genealogy-second-parent` desde `c96c531` de `origin/main`.
   Completar la rama guarda `parentIds` explícitos para las crías y crea

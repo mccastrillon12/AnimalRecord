@@ -8,6 +8,7 @@ import { InvalidArgumentError } from '../../shared/domain/errors/InvalidArgument
 import { ResourceNotFoundError } from '../../shared/domain/errors/ResourceNotFoundError';
 import {
   NOTIFICATION_TYPES,
+  GENEALOGY_SENDER_DECISION_NOTICES,
   genealogyNoticeType,
   validVaccinationReminder,
   CALENDAR_REMINDER_NOTICE,
@@ -76,6 +77,9 @@ function response(
   )
     throw corrupt();
   const genealogy = genealogyNoticeType(row.type);
+  const genealogyDecision = GENEALOGY_SENDER_DECISION_NOTICES.some(
+    (type) => type === row.type,
+  );
   const vaccination = row.type === VACCINATION_REMINDER_NOTICE;
   const calendar = row.type === CALENDAR_REMINDER_NOTICE;
   if (
@@ -100,6 +104,10 @@ function response(
   return {
     id: row._id,
     ...(genealogy && { genealogyRequestId: row.genealogyRequestId }),
+    ...(genealogyDecision && {
+      responderName:
+        typeof row.responderName === 'string' ? row.responderName : null,
+    }),
     ...(vaccination && { vaccinationReminder: row.vaccinationReminder }),
     ...(calendar && { calendarEventId: row.calendarEventId }),
     ...(genealogy || vaccination
