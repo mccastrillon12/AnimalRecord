@@ -1077,6 +1077,125 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       }
 
       it.each([
+        [athena, zeus],
+        [zeus, athena],
+      ])(
+        'replaces registered parent %s with a manual parent from the child tree',
+        async (removed, retained) => {
+          const branchId = await registeredFamily();
+          await unlink(pelos, 'third', branchId, removed, 'PARENT').expect(204);
+          const path = `${branches(pelos)}/${branchId}/partner`;
+          const body = {
+            type: 'MANUAL',
+            childAnimalId: pelos,
+            details: { name: 'Nuevo progenitor' },
+          };
+          const completed = branchOf(
+            await post(path, 'third', 369).send(body).expect(201),
+          );
+          const manualId = completed.partner!.id;
+          expect(completed).toMatchObject({
+            id: branchId,
+            root: { id: retained },
+            partner: { id: manualId, type: 'MANUAL', treeAnimalId: pelos },
+            children: [{ id: pelos, parentIds: [retained, manualId] }],
+          });
+          await post(path, 'third', 369).send(body).expect(200, completed);
+          const after = await readFamily(branchId);
+          const retainedIndex = retained === zeus ? 0 : 1;
+          expect(after.familyBranches[2].items).toEqual([completed]);
+          expect(after.familyBranches[retainedIndex].items).toEqual([
+            completed,
+          ]);
+          expect(after.familyBranches[1 - retainedIndex].items).toEqual([]);
+          expect(
+            after.registeredLinks[2].items.map(
+              ({ relativeAnimalId }) => relativeAnimalId,
+            ),
+          ).toEqual([retained]);
+          expect(await f.manual.list(pelos, 10)).toHaveLength(1);
+        },
+      );
+
+      it.each(['OWNER_CHANGED', 'EDGE_CHANGED'])(
+        'keeps the slot open when retained consent is stale after %s',
+        async (change) => {
+          const branchId = await registeredFamily();
+          await unlink(pelos, 'third', branchId, zeus, 'PARENT').expect(204);
+          if (change === 'OWNER_CHANGED') {
+            f.animals[1].ownerId = 'new-tutor';
+            owners[1] = 'new-tutor';
+          } else {
+            f.linkRows.find(
+              ({ kind, leftId, rightId }) =>
+                kind === 'PARENT' && leftId === athena && rightId === pelos,
+            )!.createdAt = '2026-01-01T00:00:00.000Z';
+          }
+          await post(`${branches(pelos)}/${branchId}/partner`, 'third', 369)
+            .send({
+              type: 'MANUAL',
+              childAnimalId: pelos,
+              details: { name: 'Nuevo progenitor' },
+            })
+            .expect(409);
+          const after = await readFamily(branchId);
+          expect(after.familyBranches[2].items).toMatchObject([
+            {
+              id: branchId,
+              root: { id: athena },
+              partner: null,
+              children: [{ id: pelos, parentIds: [athena] }],
+            },
+          ]);
+          expect(await f.manual.list(pelos, 10)).toEqual([]);
+        },
+      );
+
+      it('reuses an individually accepted parentage link that was associated with the branch', async () => {
+        useThreeOwners();
+        const initial = await post(requestsPath, 'third', 368)
+          .send({
+            animalId: pelos,
+            relativeAnimalId: zeus,
+            relationship: 'PARENT',
+          })
+          .expect(201);
+        await decide(requestIdOf(initial), 'owner').expect(200);
+        const associated = await post(
+          endpoint(zeus, 'family-child-requests'),
+          'owner',
+          369,
+        )
+          .send({ child: registered(pelos), associateConfirmed: true })
+          .expect(201);
+        const { familyBranchId } = (
+          associated.body as { familyChild: { familyBranchId: string } }
+        ).familyChild;
+        const pair = await selectPartner(zeus, 'owner', familyBranchId).expect(
+          201,
+        );
+        await decide(requestIdOf(pair), 'third').expect(200);
+        await decide(requestIdOf(pair), 'other').expect(200);
+        await unlink(pelos, 'third', familyBranchId, athena, 'PARENT').expect(
+          204,
+        );
+        await post(`${branches(pelos)}/${familyBranchId}/partner`, 'third', 370)
+          .send({
+            type: 'MANUAL',
+            childAnimalId: pelos,
+            details: { name: 'Nuevo progenitor' },
+          })
+          .expect(201)
+          .expect(({ body }) => {
+            expect(body).toMatchObject({
+              id: familyBranchId,
+              root: { id: zeus },
+              partner: { type: 'MANUAL' },
+            });
+          });
+      });
+
+      it.each([
         ['PARTNER', zeus, 'owner', athena, zeus, 'Tutor propio'],
         ['PARENT', pelos, 'third', athena, zeus, 'Tutor de Pelos'],
         ['PARENT', pelos, 'third', zeus, athena, 'Tutor de Pelos'],

@@ -60,3 +60,5 @@ POST /animals/{animalId}/genealogy/family-branches/{familyBranchId}/partner
 Un reintento con el mismo cuerpo y clave devuelve `200` con la misma
 rama y el mismo ID manual. Para invertir a Silvestre y Athena, conserva
 las rutas y cambia los UUID y los datos del registro.
+
+[Reemplazar un progenitor registrado desde la cría](./frontend-genealogy-manual-parent-replacement.md).

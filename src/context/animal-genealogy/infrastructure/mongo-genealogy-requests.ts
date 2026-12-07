@@ -60,6 +60,7 @@ import {
   registeredLink,
   registeredLinkId,
   type GenealogyAnimal,
+  type RegisteredGenealogyLink,
 } from '../domain/registered-genealogy';
 import { manualRelativeFields } from '../application/animal-genealogy';
 import {
@@ -441,18 +442,29 @@ export class MongoGenealogyRequests
           );
         const owners = await this.owners(ids, session);
         await this.fenceOwners(ids, animals, owners, session);
-        const parents = await this.graph.confirmedParentIds(childId, session);
-        if (parents.length !== 1 || parents[0] !== rootId)
+        const parents = await this.graph.confirmedParentLinks(childId, session);
+        const [retained] = parents;
+        if (parents.length !== 1 || retained.leftId !== rootId)
           throw new ConflictError(
             'The child must have the branch root as its only confirmed registered parent',
           );
+        if (root.ownerId === child.ownerId) return;
+        const rootStamp = participant(root, owners.get(rootId)!);
+        const childStamp = participant(child, owners.get(childId)!);
+        const initiallyApproved = await this.hasPriorFirstParentConsent(
+          rootStamp,
+          childStamp,
+          branchId,
+          initiatingId === childId,
+          session,
+        );
         if (
-          root.ownerId !== child.ownerId &&
-          !(await this.hasPriorFirstParentConsent(
-            participant(root, owners.get(rootId)!),
-            participant(child, owners.get(childId)!),
+          !initiallyApproved &&
+          !(await this.hasRetainedParentConsent(
+            rootStamp,
+            childStamp,
             branchId,
-            initiatingId === childId,
+            retained,
             session,
           ))
         )
@@ -805,6 +817,69 @@ export class MongoGenealogyRequests
             decision === 'ACCEPT',
         ))
     );
+  }
+
+  private async hasRetainedParentConsent(
+    root: GenealogyParticipant,
+    child: GenealogyParticipant,
+    branchId: string,
+    link: Pick<RegisteredGenealogyLink, '_id' | 'createdAt'>,
+    session: ClientSession,
+  ) {
+    if (!link.createdAt) return false;
+    // The parental edge and the decision that created it share their timestamp.
+    // An older acceptance cannot authorize a later re-created relationship.
+    const decisions = await this.rows()
+      .find(
+        {
+          status: 'ACCEPTED',
+          resolvedAt: link.createdAt,
+          $or: [
+            {
+              'familyChild.branchId': branchId,
+              'familyChild.registeredChild.animalId': child.animalId,
+            },
+            {
+              'familyPartner.branchId': branchId,
+              'familyPartner.registeredChildren.animalId': child.animalId,
+              'target.animalId': root.animalId,
+              'familyPartner.inviteChildrenSeparately': { $ne: true },
+            },
+            { 'source.animalId': root.animalId, 'link._id': link._id },
+            { 'source.animalId': child.animalId, 'link._id': link._id },
+          ],
+        },
+        { ...read, session },
+      )
+      .toArray();
+    return decisions.some((row) => {
+      const participants = genealogyParticipants(row);
+      if (
+        ![root, child].every((current) =>
+          participants.some(
+            (prior) =>
+              prior.animalId === current.animalId &&
+              prior.ownerId === current.ownerId &&
+              prior.ownershipVersion === current.ownershipVersion,
+          ),
+        )
+      )
+        return false;
+      const proposal = row.familyChild;
+      if (!proposal) return true;
+      if (
+        proposal.initiatedByChild ||
+        proposal.partnerRequestId ||
+        proposal.linkExistingChild
+      )
+        return row.target.animalId === root.animalId;
+      return (
+        row.source.animalId === root.animalId ||
+        (row.target.animalId === root.animalId &&
+          (proposal.fromRegisteredPair ||
+            proposal.partner?.type === 'REGISTERED'))
+      );
+    });
   }
 
   private async prepareFirstParent(

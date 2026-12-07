@@ -642,6 +642,13 @@ esa dirección de inicio. Guarda el pariente manual en el árbol de quien
 actúa y actualiza la rama y la filiación seleccionada en la misma
 transacción. [Llamados para Flutter](./frontend-genealogy-create-manual-parent.md).
 
+Tras retirar por ID a uno de los progenitores, el alta manual también
+reconoce la solicitud que creó el vínculo registrado del progenitor que
+permanece, con sus períodos de propiedad vigentes. La aceptación de la
+pareja por sí sola no sirve como evidencia cuando las crías requerían
+aceptaciones separadas.
+[Reemplazo manual desde la cría](./frontend-genealogy-manual-parent-replacement.md).
+
 La cría registrada puede iniciar su primera filiación con
 `POST /animals/{childAnimalId}/genealogy/first-parent-requests` y
 `{ parentAnimalId }`. La primera aceptación crea la rama con el
