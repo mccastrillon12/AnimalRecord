@@ -161,7 +161,7 @@ su copia.
   como fallecidos.
 - Para sugerencias, `GET /animals/{animalId}/genealogy/registered-animals?q=AR-F`
   acepta desde la letra de especie, con cero o más dígitos. Normaliza
-  mayúsculas y espacios exteriores. Devuelve `{ items }` con hasta 10 resultados
+  mayúsculas y espacios exteriores. Devuelve `{ items }` con todas las coincidencias
   ordenados por código y excluye al animal de origen. Sin coincidencias devuelve
   `200 { "items": [] }`. Enviar solo uno de `code` o `q`.
   Las sugerencias incluyen `isAlive` y `deathDate` de cada ficha registrada.
@@ -620,6 +620,15 @@ otras cuentas. Se confirma todo en la decisión final. El campo se limita
 a la cría seleccionada. `family-completion-requests` permite iniciar
 con los tres UUID cuando el cliente aún carece del ID de rama.
 [Flujo para Flutter](./frontend-genealogy-family-completion.md).
+
+La cría registrada puede iniciar su primera filiación con
+`POST /animals/{childAnimalId}/genealogy/first-parent-requests` y
+`{ parentAnimalId }`. La primera aceptación crea la rama con el
+progenitor en `root` y `partner: null`. Al proponer el segundo progenitor
+desde esa misma cría, el backend reutiliza la primera aceptación cuando la
+rama y ambos períodos de propiedad coinciden. El segundo progenitor
+decide sobre la propuesta conjunta que completa pareja y filiación.
+[Llamados para Flutter](./frontend-genealogy-child-first-and-search.md).
 
 | Acción | Contrato HTTP |
 | --- | --- |

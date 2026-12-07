@@ -8,6 +8,17 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-07. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Búsqueda y vinculación iniciada por la cría, 2026-12-07.** Base
+  `070af6e` de `origin/main` en `feature/genealogy-child-first-and-search`.
+  Buscar ID devuelve todas las coincidencias por prefijo en `items`.
+  La petición de primer progenitor desde la cría crea la rama al
+  aceptarse. La segunda completa esa rama cuando el nuevo progenitor
+  acepta y el consentimiento anterior sigue vigente. Pasaron compilación,
+  ESLint y 522 pruebas en 25 suites. Las pruebas HTTP con Mongo simulado
+  cubren 63 coincidencias, reintentos, rechazo, cancelación y traspaso.
+  **Siguiente.** Validar los llamados y el renderizado desde Flutter en
+  integración. [Guía breve](./frontend-genealogy-child-first-and-search.md).
+
 - **Solicitud conjunta de pareja y filiación, 2026-12-07.** Base verificada
   `80515d9` de `origin/main` en `feature/genealogy-family-consent-flow`.
   El flujo de Silvestre reutiliza la aceptación de Pelos en la misma rama

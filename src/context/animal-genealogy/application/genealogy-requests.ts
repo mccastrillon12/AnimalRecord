@@ -14,6 +14,7 @@ import {
   type GenealogyRequestInput,
   type GenealogyRequestFilter,
   type FamilyChildRequestInput,
+  type FirstParentRequestInput,
   type FamilyPartnerRequestInput,
   type GenealogyRequestCommand,
   type GenealogyRequestStore,
@@ -100,6 +101,7 @@ function view(actorId: string, row: GenealogyRequest) {
       familyChild: {
         familyBranchId: row.familyChild.branchId,
         child: row.familyChild.member,
+        ...(row.familyChild.initiatedByChild && { initiatedByChild: true }),
         ...(row.familyChild.partner !== undefined && {
           partner: row.familyChild.partner,
         }),
@@ -139,6 +141,16 @@ export class GenealogyRequests {
   async create(actorId: string, key: string, input: GenealogyRequestInput) {
     if (input.animalId === input.relativeAnimalId)
       throw new InvalidArgumentError('An animal cannot be its own relative');
+    return this.send(actorId, key, input);
+  }
+
+  createFirstParent(
+    actorId: string,
+    key: string,
+    input: FirstParentRequestInput,
+  ) {
+    if (input.animalId === input.parentAnimalId)
+      throw new InvalidArgumentError('An animal cannot be its own parent');
     return this.send(actorId, key, input);
   }
 

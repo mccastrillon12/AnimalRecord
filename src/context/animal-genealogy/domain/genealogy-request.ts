@@ -39,6 +39,10 @@ export type FamilyChildRequestInput = {
   associateConfirmed?: boolean;
   linkExistingChild?: boolean;
 };
+export type FirstParentRequestInput = {
+  animalId: string;
+  parentAnimalId: string;
+};
 export type FamilyPartnerRequestInput = {
   animalId: string;
   familyBranchId?: string;
@@ -49,6 +53,7 @@ export type FamilyPartnerRequestInput = {
 };
 export type GenealogyRequestCommand =
   | GenealogyRequestInput
+  | FirstParentRequestInput
   | FamilyChildRequestInput
   | FamilyPartnerRequestInput;
 export type GenealogyParticipant = {
@@ -80,6 +85,7 @@ export type GenealogyRequest = {
     partner?: FamilyMember | null;
     partnerEpoch?: string;
     linkExistingChild?: true;
+    initiatedByChild?: true;
     registeredChild?: GenealogyParticipant;
     approvals?: FamilyChildApproval[];
     manual?: ManualRelativeRecord;

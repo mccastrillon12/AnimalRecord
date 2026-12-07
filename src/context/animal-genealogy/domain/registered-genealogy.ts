@@ -90,7 +90,6 @@ export interface RegisteredGenealogyStore {
   findAnimalsByCodePrefix(
     prefix: string,
     excludeAnimalId: string,
-    limit: number,
   ): Promise<GenealogyAnimal[]>;
   saveLink(
     link: RegisteredGenealogyLink,

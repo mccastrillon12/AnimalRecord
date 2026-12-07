@@ -250,13 +250,13 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
   }
 
   async findByRegisteredChild(
-    rootId: string,
+    rootId: string | undefined,
     childId: string,
-    session: ClientSession,
+    session?: ClientSession,
   ) {
     const row = await this.rows().findOne(
-      { 'root.id': rootId, 'children.id': childId },
-      { ...readOptions, session },
+      { 'children.id': childId, ...(rootId && { 'root.id': rootId }) },
+      session ? { ...readOptions, session } : majority,
     );
     return row?.children?.some(
       ({ id, type }) => id === childId && type === 'REGISTERED',

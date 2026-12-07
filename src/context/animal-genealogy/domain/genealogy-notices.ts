@@ -52,7 +52,8 @@ const roles = {
 
 function proposedParents(request: GenealogyRequest) {
   const { source, target, familyChild } = request;
-  if (familyChild?.partner === null) return source.name;
+  if (familyChild?.partner === null)
+    return familyChild.initiatedByChild ? target.name : source.name;
   const second =
     familyChild?.partner?.type === 'MANUAL'
       ? familyChild.partner.name

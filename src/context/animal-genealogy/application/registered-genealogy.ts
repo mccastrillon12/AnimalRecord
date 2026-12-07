@@ -68,19 +68,22 @@ export class RegisteredGenealogy {
         'Enter an AnimalRecord code prefix starting with AR- and a species letter',
       );
     await this.access.findOwnedAnimal(animalId, actor);
-    const matches = await this.store.findAnimalsByCodePrefix(
-      prefix,
-      animalId,
-      10,
-    );
+    const matches = await this.store.findAnimalsByCodePrefix(prefix, animalId);
     const owners = await this.store.findOwnerPreviews(
       matches.map(({ ownerId }) => ownerId),
     );
-    const items = await Promise.all(
-      matches.map((match) =>
-        this.preview(actor, match, owners.get(match.ownerId)),
-      ),
-    );
+    const items: Awaited<ReturnType<RegisteredGenealogy['preview']>>[] = [];
+    const batchSize = 50;
+    for (let offset = 0; offset < matches.length; offset += batchSize) {
+      const batch = await Promise.all(
+        matches
+          .slice(offset, offset + batchSize)
+          .map((match) =>
+            this.preview(actor, match, owners.get(match.ownerId)),
+          ),
+      );
+      items.push(...batch);
+    }
     await this.access.findOwnedAnimal(animalId, actor);
     return { items };
   }
