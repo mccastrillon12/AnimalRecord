@@ -95,6 +95,7 @@ function view(row: BranchRow, includePending = true): FamilyBranch {
     confirmedPartnerRequestId,
     partnershipEnded,
     partnerEpoch,
+    partnerConfirmedAt,
   } = row;
   const branch: FamilyBranch = {
     id,
@@ -105,6 +106,7 @@ function view(row: BranchRow, includePending = true): FamilyBranch {
     ...(partnershipEnded && { partnershipEnded }),
     ...(includePending && pendingPartner && { pendingPartner }),
     ...(includePending && partnerEpoch && { partnerEpoch }),
+    ...(includePending && partnerConfirmedAt && { partnerConfirmedAt }),
     ...(includePending &&
       confirmedPartnerRequestId && { confirmedPartnerRequestId }),
   };

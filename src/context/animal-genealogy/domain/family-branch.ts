@@ -44,6 +44,7 @@ export type FamilyBranch = {
   pendingPartner?: PendingFamilyPartner;
   confirmedPartnerRequestId?: string;
   partnerEpoch?: string;
+  partnerConfirmedAt?: string;
   partnershipEnded?: true;
   children: FamilyMember[];
   revision: number;
@@ -78,6 +79,7 @@ export function openPartnerSlot(branch: FamilyBranch): FamilyBranch {
 export function familyBranchView(branch: FamilyBranch) {
   const view = { ...branch };
   delete view.partnerEpoch;
+  delete view.partnerConfirmedAt;
   return view;
 }
 

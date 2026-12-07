@@ -784,6 +784,10 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
     const completed = {
       ...branch,
       partner: candidate,
+      children: branch.children.map((child) => ({
+        ...child,
+        parentIds: [thor, luna],
+      })),
       revision: toConfirm.revision + 1,
     };
     await f.store.confirmPartner(toConfirm, completed, [], f.session);

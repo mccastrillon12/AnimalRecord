@@ -97,6 +97,7 @@ type BranchRow = Omit<FamilyBranch, 'children'> & {
   _id: string;
   children?: FamilyBranch['children'];
 };
+type ReadableLink = Parameters<typeof registeredLinkView>[1];
 
 function confirmedBranchPair(animalId: string, relativeId: string) {
   return {
@@ -330,6 +331,7 @@ export class MongoRegisteredGenealogy
             confirmedPartnerRequestId: '',
             partnershipEnded: '',
             partnerEpoch: '',
+            partnerConfirmedAt: '',
           },
           $inc: { revision: 1 },
         },
@@ -670,7 +672,7 @@ export class MongoRegisteredGenealogy
   ) {
     const db = this.db();
     const options = session ? { ...readOptions, session } : majorityRead;
-    const links = await db
+    const stored = await db
       .collection<RegisteredGenealogyLink>(registeredLinks.name)
       .find(
         {
@@ -682,6 +684,44 @@ export class MongoRegisteredGenealogy
       .sort({ _id: 1 })
       .limit(limit)
       .toArray();
+    const page = new Map<string, ReadableLink>(
+      stored.map((link) => [link._id, link]),
+    );
+    const storedIds = new Set(page.keys());
+    // A confirmed pair can live in several branches or also have an individual
+    // link. Merge by the canonical pair ID before applying the shared cursor.
+    const pairs = db.collection<BranchRow>(FAMILY_BRANCH_COLLECTION).find(
+      {
+        'root.type': 'REGISTERED',
+        'partner.type': 'REGISTERED',
+        partnershipEnded: { $ne: true },
+        $or: [{ 'root.id': animalId }, { 'partner.id': animalId }],
+      },
+      {
+        ...options,
+        projection: { root: 1, partner: 1, partnerConfirmedAt: 1 },
+      },
+    );
+    for await (const { root, partner, partnerConfirmedAt } of pairs) {
+      if (!partner || root.id === partner.id) continue;
+      const [leftId, rightId] = [root.id, partner.id].sort();
+      const id = registeredLinkId(leftId, rightId, 'PARTNER');
+      if ((after && id <= after) || storedIds.has(id)) continue;
+      const previousDate = page.get(id)?.createdAt;
+      if (
+        !previousDate ||
+        (partnerConfirmedAt && partnerConfirmedAt < previousDate)
+      )
+        page.set(id, {
+          _id: id,
+          leftId,
+          rightId,
+          kind: 'PARTNER',
+          ...(partnerConfirmedAt && { createdAt: partnerConfirmedAt }),
+        });
+      if (page.size > limit) page.delete([...page.keys()].sort().at(-1)!);
+    }
+    const links = [...page.keys()].sort().map((id) => page.get(id)!);
     if (!links.length) return [];
     const ids = links.map((link) =>
       link.leftId === animalId ? link.rightId : link.leftId,

@@ -1042,6 +1042,7 @@ export class MongoGenealogyRequests
       root: branch.root,
       children,
       partner: registeredMember(target),
+      partnerConfirmedAt: at,
       revision: branch.revision + 1,
       partnerEpoch: row._id,
       ...(separately && { confirmedPartnerRequestId: row._id }),
@@ -1179,16 +1180,21 @@ export class MongoGenealogyRequests
       throw new ConflictError('This animal is already in the family branch');
     const rootOnly = proposal.partner === null;
     const member = child ? registeredMember(child) : proposal.member;
+    const root = branch?.root ?? registeredMember(source);
+    const partner = branch ? branch.partner : registeredMember(target);
     const confirmed: FamilyBranch = {
       ...branch,
       id: proposal.branchId,
-      root: branch?.root ?? registeredMember(source),
-      partner: branch ? branch.partner : registeredMember(target),
+      root,
+      partner,
       children: [
         ...(branch?.children ?? []),
-        rootOnly && branch?.partner
-          ? { ...member, parentIds: [source.id] }
-          : member,
+        {
+          ...member,
+          parentIds: rootOnly
+            ? [source.id]
+            : [root.id, ...(partner ? [partner.id] : [])],
+        },
       ],
       revision: (branch?.revision ?? 0) + 1,
     };

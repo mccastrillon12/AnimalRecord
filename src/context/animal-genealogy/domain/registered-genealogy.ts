@@ -66,7 +66,7 @@ export type RegisteredGenealogyLinkView = {
   id: string;
   relativeAnimalId: string;
   relationship: RegisteredRelationship;
-  createdAt: string;
+  createdAt?: string;
   animal?: GenealogyAnimalSummary;
 };
 
@@ -198,7 +198,7 @@ export function registeredLinkId(
 
 export function registeredLinkView(
   animalId: string,
-  link: RegisteredGenealogyLink,
+  link: Omit<RegisteredGenealogyLink, 'createdAt'> & { createdAt?: string },
   relative?: GenealogyAnimalSummary,
 ): RegisteredGenealogyLinkView {
   const fromLeft = link.leftId === animalId;
@@ -211,7 +211,7 @@ export function registeredLinkView(
           ? 'CHILD'
           : (link.parentRole ?? 'PARENT')
         : link.kind,
-    createdAt: link.createdAt,
+    ...(link.createdAt && { createdAt: link.createdAt }),
     ...(relative && {
       animal: genealogyAnimalSummary(relative),
     }),
