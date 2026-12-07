@@ -94,10 +94,18 @@ export class ManualRelativeDetails {
         throw this.missing();
       await this.assertPhotoOwner(origin, photo.ownerId);
     }
+    const creatorId = await this.relatives.creatorId(latest.relative);
+    const tutorName = creatorId
+      ? await this.relatives.tutorName(creatorId)
+      : null;
     return {
       ...manualRelativeView(latest.relative),
       treeAnimalId: origin,
-      readOnly: Boolean(authorizeConnectedPath) || origin !== animalId,
+      tutorName,
+      readOnly:
+        Boolean(authorizeConnectedPath) ||
+        origin !== animalId ||
+        creatorId !== actor,
       ...(signed && {
         photoUrl: signed.downloadUrl,
         photoExpiresIn: signed.expiresIn,

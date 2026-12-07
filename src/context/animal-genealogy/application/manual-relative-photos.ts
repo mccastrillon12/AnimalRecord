@@ -4,6 +4,7 @@ import { validate as isUuid, v5 as uuidFromKey } from 'uuid';
 import { AnimalAccessPolicy } from '../../animal/application/animal-access-policy';
 import { AnimalWriteCoordinator } from '../../animal-transfer/application/animal-write-coordinator';
 import { ConflictError } from '../../shared/domain/errors/ConflictError';
+import { ForbiddenError } from '../../shared/domain/errors/ForbiddenError';
 import { InvalidArgumentError } from '../../shared/domain/errors/InvalidArgumentError';
 import { ResourceNotFoundError } from '../../shared/domain/errors/ResourceNotFoundError';
 import {
@@ -77,7 +78,12 @@ export class ManualRelativePhotos {
       [animalId],
       actorId,
       async () => {
-        const current = (await this.relative(animalId, relativeId)).photo;
+        const relative = await this.relative(animalId, relativeId);
+        if ((await this.relatives.creatorId(relative)) !== actorId)
+          throw new ForbiddenError(
+            'Only the creator may edit this manual relative photo',
+          );
+        const current = relative.photo;
         if (current && current.ownerId !== actorId)
           throw new ConflictError(
             'The photo has not been prepared for the current owner',

@@ -515,6 +515,7 @@ export class MongoGenealogyRequests
             }),
             _id: uuidFromKey('manual-child', requestId),
             animalId: sourceId,
+            createdByUserId: actorId,
             fingerprint,
             createdAt: at,
           }
@@ -1042,7 +1043,11 @@ export class MongoGenealogyRequests
       await this.branches.appendApprovedChild(
         branch,
         confirmed,
-        proposal.manual && { ...proposal.manual, createdAt: at },
+        proposal.manual && {
+          ...proposal.manual,
+          createdAt: at,
+          createdByUserId: request.senderId,
+        },
         links,
         session,
       );

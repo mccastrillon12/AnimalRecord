@@ -44,14 +44,36 @@ export type ManualRelativeRecord = Omit<
   _id: string;
   animalId: string;
   fingerprint: string;
+  createdByUserId?: string;
+  detailsRevision?: number;
   photo?: ManualRelativePhoto;
   removedAt?: string;
 };
+
+export type EditManualRelative = {
+  name?: string;
+  sex?: ManualRelativeSex | null;
+  birthDate?: string | null;
+  isAlive?: boolean;
+  deathDate?: string | null;
+};
+
+export type ManualRelativeProfile = Pick<
+  ManualRelativeRecord,
+  'name' | 'sex' | 'birthDate' | 'isAlive' | 'deathDate'
+>;
 
 export const MANUAL_RELATIVE_STORE = Symbol('ManualRelativeStore');
 
 export interface ManualRelativeStore {
   find(animalId: string, id: string): Promise<ManualRelativeRecord | null>;
+  creatorId(relative: ManualRelativeRecord): Promise<string | null>;
+  tutorName(creatorId: string): Promise<string | null>;
+  updateProfile(
+    current: ManualRelativeRecord,
+    profile: ManualRelativeProfile,
+    creatorId: string,
+  ): Promise<ManualRelativeRecord | null>;
   list(
     animalId: string,
     limit: number,

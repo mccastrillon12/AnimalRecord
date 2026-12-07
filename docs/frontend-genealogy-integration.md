@@ -60,30 +60,11 @@ Aplica la matriz desde el animal propio que inicia el alta. Si se inicia desde l
 
 ## Fecha y ficha de parientes manuales
 
-Envía `birthDate` en `details` para las altas en una rama. En
-`POST /manual-relatives` va directamente en el cuerpo. Usa `YYYY-MM-DD`.
-Muestra `birthDate` debajo del nombre si llega en el nodo manual de
-`family-branches` o en la lectura conectada. Los registros existentes
-obtienen el dato del árbol de origen.
+Integra `birthDate` en los nodos manuales y abre su ficha con los permisos
+de la rama seleccionada. [Instrucción breve para Flutter](./frontend-manual-relative-details.md).
 
-| Desde dónde se abre la ficha | Ruta relativa a `/animals/{animalId}/genealogy` |
-| --- | --- |
-| Pariente del árbol propio | `GET /manual-relatives/{manualId}` |
-| Miembro de una rama vista desde un animal propio | `GET /manual-relatives/{manualId}?familyBranchId={id}` |
-| Miembro de una rama abierta por un camino confirmado | `GET /connected/{relativeAnimalId}/manual-relatives/{manualId}?familyBranchId={id}`. Conserva el mismo `via` de la rama, si se usó. |
-
-Usa el `id` manual del nodo y el `id` de la rama para el parámetro
-`familyBranchId`. Conserva el animal propio en `animalId` al consultar una
-rama compartida. La ficha devuelve `name`, `birthDate`, `sex`, `isAlive`,
-`deathDate` cuando fue registrada, y `photoUrl` y `photoExpiresIn` si
-hay foto. Renueva el enlace consultando la ficha otra vez cuando venza.
-Oculta **Guardar cambios** y **Editar foto** si `readOnly` es `true`.
-Para operar desde un árbol propio usa `treeAnimalId` de la ficha.
-Trata las fechas como días civiles sin conversión horaria.
-
-Para comprobarlo, crea una cría con fecha, sexo y foto desde la cuenta A.
-Después de confirmar la rama compartida, ábrela con la cuenta B y comprueba
-que el árbol y la ficha de solo lectura muestran la misma fecha y la foto.
+La ficha devuelve `tutorName` y el tutor creador puede editar desde el
+árbol de origen. [Edición y tutor creador](./frontend-manual-relative-edit.md).
 
 ## Bandeja y decisiones
 

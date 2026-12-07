@@ -69,6 +69,14 @@ describe('Manual genealogy HTTP and ownership', () => {
         const row = rows.get(id);
         return Promise.resolve(row?.animalId === animalId ? row : null);
       },
+      creatorId: (row) => Promise.resolve(row.createdByUserId ?? null),
+      tutorName: (id) =>
+        Promise.resolve(id === 'owner' ? 'Tutor inicial' : null),
+      updateProfile(current, profile, createdByUserId) {
+        const saved = { ...current, ...profile, createdByUserId };
+        rows.set(saved._id, saved);
+        return Promise.resolve(saved);
+      },
       list(animalId, limit, after) {
         const page = [...rows.values()]
           .filter((r) => r.animalId === animalId && (!after || r._id > after))
@@ -183,6 +191,59 @@ describe('Manual genealogy HTTP and ownership', () => {
       .post(`${url(id)}/manual-relatives`)
       .set('Authorization', `Bearer ${actor}`)
       .set('Idempotency-Key', key(index));
+
+  it('edits only profile fields, clears optional data and retains the creator after transfer', async () => {
+    const created = await post(91)
+      .send({
+        relationship: 'MOTHER',
+        name: 'Lila',
+        birthDate: '2019-01-01',
+        sex: 'FEMALE',
+        isAlive: false,
+        deathDate: '2023-01-01',
+      })
+      .expect(201);
+    const { id } = created.body as ManualRelative;
+    const relativeUrl = `${url()}/manual-relatives/${id}`;
+    const edit = (actor = 'owner') =>
+      request(app.getHttpServer())
+        .patch(relativeUrl)
+        .set('Authorization', `Bearer ${actor}`);
+    await edit().send({ birthDate: '2020-02-30' }).expect(400);
+    await edit().send({ deathDate: '2018-01-01' }).expect(400);
+    await edit().send({ anchorId: otherAnimal }).expect(400);
+    await edit().send({ isAlive: true, deathDate: '2024-01-01' }).expect(400);
+    transferReserved = true;
+    await edit().send({ name: 'Lila mayor' }).expect(409);
+    transferReserved = false;
+    const edited = await edit()
+      .send({ name: ' Lila mayor ', birthDate: null, sex: null, isAlive: true })
+      .expect(200);
+    expect(edited.body).toMatchObject({
+      id,
+      name: 'Lila mayor',
+      relationship: 'MOTHER',
+      anchorId: animal,
+      isAlive: true,
+    });
+    expect(edited.body).not.toHaveProperty('birthDate');
+    expect(edited.body).not.toHaveProperty('deathDate');
+    expect(edited.body).not.toHaveProperty('sex');
+    expect(edited.body).not.toHaveProperty('createdByUserId');
+    owner = 'newOwner';
+    await edit().send({ name: 'Otro nombre' }).expect(403);
+    await edit('newOwner').send({ name: 'Otro nombre' }).expect(403);
+    await photo(id, 92, '"0"', 'newOwner').expect(403);
+    const detail = await request(app.getHttpServer())
+      .get(relativeUrl)
+      .set('Authorization', 'Bearer newOwner')
+      .expect(200);
+    expect(detail.body).toMatchObject({
+      readOnly: true,
+      tutorName: 'Tutor inicial',
+      name: 'Lila mayor',
+    });
+  });
 
   const photo = (
     relativeId: string,

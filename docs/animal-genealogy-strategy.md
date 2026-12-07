@@ -50,13 +50,30 @@ agregar una madre manual a una cría manual ya creada, usar `MOTHER` con
 La integración con Flutter incluye la [campanita compartida](#contrato-de-avisos-para-flutter)
 y el push de solicitudes entrantes.
 
+## Edición del pariente y tutor creador
+
+`PATCH /animals/{animalId}/genealogy/manual-relatives/{manualId}` edita
+nombre, sexo, nacimiento, estado de vida y fallecimiento. La cuenta debe
+ser la creadora del registro y tener permiso sobre el árbol de origen.
+El ID y la filiación se conservan. La rama activa consulta el nombre y la
+fecha vigentes y las copias históricas conservan el contenido del corte.
+
+La ficha activa muestra el nombre visible del creador como `tutorName`.
+Las altas guardan su identidad, incluso cuando otro tutor confirma una
+solicitud. Para un registro anterior, la identidad se toma del remitente
+de una solicitud aceptada que identifica al mismo registro o de un
+período de propiedad verificable en la fecha de alta. Si la evidencia
+falta o es ambigua, la ficha queda en solo lectura y devuelve
+`tutorName: null`. [Edición en Flutter](./frontend-manual-relative-edit.md).
+
 ## Fotos de parientes manuales
 
 El tutor crea primero el pariente. Si tiene una foto, la envía al backend
 con `PUT /animals/{animalId}/genealogy/manual-relatives/{relativeId}/photo`.
 La petición multipart usa el campo `file` para JPEG, PNG o WebP de hasta
 2 MiB, con formato comprobado por la cabecera del archivo. Requiere sesión
-del dueño, `Idempotency-Key` UUID e `If-Match: "0"` para la primera foto.
+del creador con propiedad vigente del árbol, `Idempotency-Key` UUID e
+`If-Match: "0"` para la primera foto.
 Para reemplazar una existente, usar la revisión entre comillas que devuelve
 el árbol en `items[].photoRevision`. Un **200** devuelve `{ photoRevision }`.
 Tras un fallo de red, **502** o **503**, repetir la misma clave, archivo y

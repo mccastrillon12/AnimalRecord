@@ -8,6 +8,18 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-06. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Edición y tutor creador del pariente manual, 2026-12-06.** Base
+  `d599c09` de `origin/main` en `feature/genealogy-manual-relative-edit`.
+  El creador puede editar los datos y la foto mientras sea propietario del
+  árbol de origen. La ficha devuelve `tutorName` y la rama activa refleja
+  los cambios con el mismo ID y filiación. La atribución anterior usa
+  una solicitud aceptada o un período de propiedad verificable. Sin
+  evidencia suficiente, el registro se mantiene en solo lectura.
+  Pasaron compilación, ESLint y 285 pruebas en 10 suites, incluida la
+  lectura del dato actualizado desde el árbol de otro tutor.
+  **Siguiente.** Validar el PATCH y la lectura compartida desde Flutter en
+  integración. [Instrucción breve](./frontend-manual-relative-edit.md).
+
 - **Fecha y ficha de parientes manuales, 2026-12-06.** Implementada en
   `feature/genealogy-manual-relative-details` desde `9296421` de `origin/main`.
   Las ramas activas y conectadas recuperan `birthDate` de los registros
