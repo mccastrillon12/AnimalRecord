@@ -593,14 +593,20 @@ para el círculo azul como para el «+» central. La rama devuelve
 reserva. Los integrantes registrados incluyen la fecha de nacimiento cuando
 está disponible. `children[].parentIds`, cuando aparece, enumera los
 progenitores de esa cría aunque alguno ocupara anteriormente el lugar de
-pareja. Cuando el campo está ausente, la filiación se representa con la
-raíz y la pareja de la rama.
+pareja. Las altas nuevas guardan ese campo. Cuando una rama antigua lo
+omite, la filiación se representa con la raíz y la pareja de la rama.
 
 Al completar el progenitor, la API guarda los `parentIds` explícitos de
 cada cría. Si el alta directa incluye una cría registrada de otro tutor
 con espacio parental, la rama y la solicitud se escriben en la misma
 transacción. La aprobación agrega la filiación y los árboles relacionados
 leen la misma rama.
+
+Los árboles de ambos progenitores y de la cría registrada consultan la
+misma rama por su ID. Las parejas registradas confirmadas también aparecen
+en `registered-links` directo y conectado. El ID canónico deduplica
+varias ramas de una pareja y su vínculo independiente, si existe.
+Las parejas de ramas antiguas pueden carecer de `createdAt`.
 
 | Acción | Contrato HTTP |
 | --- | --- |

@@ -80,7 +80,7 @@ class ConnectedRegisteredLinkDto {
   @ApiProperty({ format: 'uuid' }) relativeAnimalId: string;
   @ApiProperty({ enum: REGISTERED_RELATIONSHIPS })
   relationship: RegisteredRelationship;
-  @ApiProperty({ format: 'date-time' }) createdAt: string;
+  @ApiPropertyOptional({ format: 'date-time' }) createdAt?: string;
   @ApiPropertyOptional({ type: ConnectedAnimalDto })
   animal?: ConnectedAnimalDto;
 }

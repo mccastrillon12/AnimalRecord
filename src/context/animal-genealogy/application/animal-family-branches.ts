@@ -262,13 +262,14 @@ export class AnimalFamilyBranches {
               ...(manual.birthDate && { birthDate: manual.birthDate }),
               ...(rootId !== branchRootId && { treeAnimalId: rootId }),
             };
+        const partner =
+          action === 'COMPLETE_PARTNER' ? member! : (previous?.partner ?? null);
+        const partnerConfirmedAt =
+          action === 'COMPLETE_PARTNER' ? at : previous?.partnerConfirmedAt;
         const branch: FamilyBranch = {
           id: branchId ?? uuidFromKey('branch', operationId),
           root: registered(branchRootId),
-          partner:
-            action === 'COMPLETE_PARTNER'
-              ? member!
-              : (previous?.partner ?? null),
+          partner,
           children: [
             ...(previous?.children.map((child) => {
               if (action !== 'COMPLETE_PARTNER') return child;
@@ -280,7 +281,14 @@ export class AnimalFamilyBranches {
                   : parentIds,
               };
             }) ?? []),
-            ...(member && action !== 'COMPLETE_PARTNER' ? [member] : []),
+            ...(member && action !== 'COMPLETE_PARTNER'
+              ? [
+                  {
+                    ...member,
+                    parentIds: [branchRootId, ...(partner ? [partner.id] : [])],
+                  },
+                ]
+              : []),
           ],
           revision: (previous?.revision ?? 0) + 1,
           ...((action === 'COMPLETE_PARTNER' || previous?.partnerEpoch) && {
@@ -289,6 +297,8 @@ export class AnimalFamilyBranches {
                 ? operationId
                 : previous?.partnerEpoch,
           }),
+          ...(partner?.type === 'REGISTERED' &&
+            partnerConfirmedAt && { partnerConfirmedAt }),
           ...(previous?.pendingPartner && {
             pendingPartner: previous.pendingPartner,
           }),

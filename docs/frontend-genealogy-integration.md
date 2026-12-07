@@ -12,6 +12,8 @@ Implementa el círculo azul y el «+» central sobre la misma rama persistida. R
 
 El miembro de una rama trae `{ id, type, name, code?, birthDate?, treeAnimalId?, parentIds? }`. Para editar un registro manual desde su árbol propio, usa `treeAnimalId` cuando esté disponible. Ver una rama desde la ficha de una cría o un antiguo progenitor no habilita su edición. Para completar el lugar o asociar una filiación previa se actúa desde la raíz propia. La pareja registrada vigente puede proponer nuevas crías desde su propio animal con el mismo `familyBranchId`.
 
+[Consistencia entre los árboles de la pareja y la cría](./frontend-genealogy-family-consistency.md).
+
 ## Elegir la ruta al guardar
 
 Las rutas de esta tabla son relativas a `/animals/{animalId}/genealogy`. Usa el Bearer de la sesión. En las altas y las solicitudes de rama envía `Idempotency-Key` con un UUID por intención de guardado.

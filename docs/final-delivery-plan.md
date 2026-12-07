@@ -8,6 +8,17 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-06. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Consistencia entre los tres árboles, 2026-12-06.** Implementada en
+  `feature/genealogy-consistent-family` desde `c45479e` de `origin/main`.
+  Las altas de crías guardan `parentIds` explícitos. Los vínculos directos
+  y conectados devuelven las parejas confirmadas de ramas con el ID
+  canónico, sin duplicados. Una pareja de rama antigua puede omitir
+  `createdAt`. Compilación, ESLint y 511 pruebas en 25 suites pasaron.
+  La prueba HTTP con Mongo simulado verificó los dos órdenes de alta,
+  reintentos, aprobaciones separadas, rechazo y cancelación.
+  **Siguiente.** Validar el renderizado de los tres árboles en Flutter
+  tras un despliegue autorizado. [Guía breve](./frontend-genealogy-family-consistency.md).
+
 - **Nombre de quien respondió en Genealogía, 2026-12-06.** Implementado en
   `feature/genealogy-responder-name` desde `e2faa71` de `origin/main`.
   El detalle devuelve `responderName` y cada aviso de decisión al
