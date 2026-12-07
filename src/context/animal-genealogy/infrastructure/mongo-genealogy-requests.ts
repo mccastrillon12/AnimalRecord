@@ -452,7 +452,8 @@ export class MongoGenealogyRequests
     input: FamilyPartnerRequestInput,
     session: ClientSession,
   ): Promise<GenealogyRequest> {
-    const { animalId, candidateAnimalId, childAnimalId } = input;
+    const { animalId, candidateAnimalId, childAnimalId, manualChildId } = input;
+    const selectedChildId = childAnimalId ?? manualChildId;
     if (input.rootAnimalId) {
       if (
         ![input.rootAnimalId, candidateAnimalId, childAnimalId].includes(
@@ -493,12 +494,17 @@ export class MongoGenealogyRequests
       const parents = familyChildParentIds(branch, child);
       return parents.length === 1 && parents[0] === branch.root.id;
     });
-    const children = childAnimalId
+    const children = selectedChildId
       ? eligible.filter(
-          ({ id, type }) => id === childAnimalId && type === 'REGISTERED',
+          (child) =>
+            child.id === selectedChildId &&
+            (manualChildId
+              ? child.type === 'MANUAL' &&
+                (child.treeAnimalId ?? branch.root.id) === branch.root.id
+              : child.type === 'REGISTERED'),
         )
       : eligible;
-    if (childAnimalId && !children.length)
+    if (selectedChildId && !children.length)
       throw new ConflictError(
         'Select a confirmed child with only the branch root as parent',
       );
@@ -518,11 +524,11 @@ export class MongoGenealogyRequests
         'The initiating animal must belong to the requester',
       );
     const separately =
-      !childAnimalId &&
+      !selectedChildId &&
       (input.inviteChildrenSeparately ||
         eligible.length !== branch.children.length ||
         childIds.some((id) => animals.get(id)!.ownerId !== actorId));
-    if (!childAnimalId && target.ownerId === actorId)
+    if (!selectedChildId && target.ownerId === actorId)
       throw new ConflictError(
         'Use the direct family branch operation for animals of the same owner',
       );
@@ -534,7 +540,22 @@ export class MongoGenealogyRequests
       participant(animals.get(id)!, owners.get(id)!),
     );
     let approvals: NonNullable<GenealogyRequest['familyPartner']>['approvals'];
-    if (childAnimalId) {
+    if (manualChildId) {
+      if (
+        !(await this.branches.hasRootManualChild(
+          root.animalId,
+          manualChildId,
+          session,
+        ))
+      )
+        throw new ResourceNotFoundError(
+          'The manual child was not found in the originating tree',
+        );
+      approvals =
+        candidate.ownerId === actorId
+          ? []
+          : [{ ownerId: candidate.ownerId, animalId: candidate.animalId }];
+    } else if (childAnimalId) {
       const [child] = registeredChildren;
       const parents = await this.graph.confirmedParentIds(
         child.animalId,
@@ -1222,7 +1243,10 @@ export class MongoGenealogyRequests
       throw new ConflictError(
         'The proposed family branch changed while pending',
       );
-    if (proposal.initiatorAnimalId) {
+    if (
+      proposal.initiatorAnimalId &&
+      proposal.children[0].type === 'REGISTERED'
+    ) {
       const childId = proposal.children[0].id;
       const parents = await this.graph.confirmedParentIds(childId, session);
       if (parents.length !== 1 || parents[0] !== branch.root.id)
@@ -1643,6 +1667,9 @@ export class MongoGenealogyRequests
     input: GenealogyRequestCommand,
     session?: ClientSession,
   ) {
+    const selectedChild = row.familyPartner?.initiatorAnimalId
+      ? row.familyPartner.children[0]
+      : undefined;
     const same =
       'candidateAnimalId' in input
         ? !!row.familyPartner &&
@@ -1652,9 +1679,10 @@ export class MongoGenealogyRequests
           (row.familyPartner.initiatorAnimalId ?? row.source.animalId) ===
             input.animalId &&
           row.target.animalId === input.candidateAnimalId &&
-          (row.familyPartner.initiatorAnimalId
-            ? row.familyPartner.children[0].id
-            : undefined) === input.childAnimalId &&
+          selectedChild?.id === (input.childAnimalId ?? input.manualChildId) &&
+          (!selectedChild ||
+            selectedChild.type ===
+              (input.manualChildId ? 'MANUAL' : 'REGISTERED')) &&
           Boolean(
             row.familyPartner.separateRequested ??
             row.familyPartner.inviteChildrenSeparately,

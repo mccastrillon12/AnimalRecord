@@ -16,7 +16,7 @@ import { ManualGenealogyHistoryReader } from '../../src/context/animal-genealogy
 import { MongoRegisteredGenealogy } from '../../src/context/animal-genealogy/infrastructure/mongo-registered-genealogy';
 import { MongoFamilyBranches } from '../../src/context/animal-genealogy/infrastructure/mongo-family-branches';
 import { MongoGenealogyRequests } from '../../src/context/animal-genealogy/infrastructure/mongo-genealogy-requests';
-import type { MongoManualRelatives } from '../../src/context/animal-genealogy/infrastructure/mongo-manual-relatives';
+import { MongoManualRelatives } from '../../src/context/animal-genealogy/infrastructure/mongo-manual-relatives';
 import { GENEALOGY_REQUESTS } from '../../src/context/animal-genealogy/domain/genealogy-request';
 import {
   REGISTERED_GENEALOGY,
@@ -293,7 +293,12 @@ function fixture() {
       collection: (name: string) => {
         if (name === 'animals') return animalRows;
         if (name === 'users') return ownerRows;
-        if (name === 'animal_genealogy_history') return history;
+        if (name === 'animal_genealogy_history')
+          return {
+            ...history,
+            listIndexes: () => ({ toArray: () => Promise.resolve([]) }),
+            createIndex: () => Promise.resolve('index'),
+          };
         if (name === 'animal_ownership_periods')
           return collection(ownershipPeriods);
         if (name === 'animal_ownership_controls')
@@ -327,6 +332,17 @@ function fixture() {
             ...collection(rows),
             updateOne: (filter: Row, update: Parameters<typeof updateOne>[2]) =>
               updateOne(rows, filter, update),
+            updateMany: async (
+              filter: Row,
+              update: Parameters<typeof updateOne>[2],
+            ) => {
+              const matching = rows.filter((row) => matches(row, filter));
+              for (const row of matching) await updateOne([row], {}, update);
+              return {
+                matchedCount: matching.length,
+                modifiedCount: matching.length,
+              };
+            },
             listIndexes: () => ({ toArray: () => Promise.resolve([]) }),
             createIndex: () => Promise.resolve('index'),
           };
@@ -346,10 +362,8 @@ function fixture() {
     },
   } as unknown as Connection;
   const store = new MongoRegisteredGenealogy(connection);
-  const branches = new MongoFamilyBranches(connection, store, {
-    findSummaries: () => Promise.resolve([]),
-    linkFamilyChildren: () => Promise.resolve(),
-  } as unknown as MongoManualRelatives);
+  const manual = new MongoManualRelatives(connection, store);
+  const branches = new MongoFamilyBranches(connection, store, manual);
   const requests = new MongoGenealogyRequests(connection, store, branches);
   const owned = (animalId: string, actor: string) => {
     const animal = animals.find(
@@ -388,6 +402,7 @@ function fixture() {
   return {
     store,
     branches,
+    manual,
     requests,
     writes,
     historyStore,
@@ -435,6 +450,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
         { provide: REGISTERED_GENEALOGY, useValue: f.store },
         { provide: FAMILY_BRANCH_STORE, useValue: f.branches },
         { provide: GENEALOGY_REQUESTS, useValue: f.requests },
+        { provide: MongoManualRelatives, useValue: f.manual },
         { provide: MANUAL_RELATIVE_STORE, useValue: { list: f.manualList } },
         { provide: MANUAL_GENEALOGY_HISTORY, useValue: f.historyStore },
         { provide: 'IStorageService', useValue: f.photoStorage },
@@ -515,6 +531,186 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       f.animals[1].name = 'Athena';
       f.animals[1].sex = 'Hembra';
       f.animals[2].name = 'Pelos';
+    });
+
+    describe('a selected manual child in a shared branch', () => {
+      const [rootId, candidateId] = [zeus, athena];
+      const date = '2022-06-15';
+      const manual = (name: string) => ({
+        type: 'MANUAL',
+        details: { name, birthDate: date },
+      });
+      const createBranch = (key = 341, name = 'Pelos') =>
+        post(branches(rootId), 'owner', key).send({ child: manual(name) });
+      const ask = (branchId: string, manualChildId: string, owner = 'owner') =>
+        post(
+          `${branches(rootId)}/${branchId}/partner-requests`,
+          owner,
+          343,
+        ).send({ candidateAnimalId: candidateId, manualChildId });
+
+      beforeEach(() => {
+        f.animals[0].name = 'Athena';
+        f.animals[1].name = 'Silvestre';
+        f.animals[1].ownerId = 'other';
+      });
+
+      it('confirms only the selected manual child with the pair and preserves the branch on replay', async () => {
+        const first = branchOf(await createBranch().expect(201));
+        const manualId = first.children[0].id;
+        const url = `${branches(rootId)}/${first.id}`;
+        const withSibling = branchOf(
+          await post(`${url}/children`, 'owner', 342)
+            .send(manual('Luna'))
+            .expect(201),
+        );
+        const siblingId = withSibling.children[1].id;
+        const pending = await ask(first.id, manualId).expect(201);
+        const requestId = requestIdOf(pending);
+        expect(pending.body).toMatchObject({
+          source: { animalId: rootId, name: 'Athena' },
+          target: { animalId: candidateId, name: 'Silvestre' },
+          status: 'PENDING',
+          familyPartner: {
+            familyBranchId: first.id,
+            children: [{ id: manualId, type: 'MANUAL', name: 'Pelos' }],
+            approvals: { required: 1, canDecide: false },
+          },
+        });
+        await ask(first.id, manualId).expect(200, pending.body as object);
+        await ask(first.id, siblingId).expect(409);
+        await get(branches(rootId))
+          .expect(200)
+          .expect(({ body }) => {
+            expect(body).toMatchObject({
+              items: [
+                {
+                  id: first.id,
+                  partner: null,
+                  pendingPartner: { requestId },
+                  children: [
+                    { id: manualId, parentIds: [rootId] },
+                    { id: siblingId, parentIds: [rootId] },
+                  ],
+                },
+              ],
+            });
+          });
+        expect(await f.manual.find(rootId, manualId)).not.toHaveProperty(
+          'familyPartnerId',
+        );
+        await get(branches(candidateId), 'other').expect(200, { items: [] });
+        await decide(requestId, 'owner').expect(403);
+        const accepted = await decide(requestId, 'other').expect(200);
+        expect(accepted.body).toMatchObject({ status: 'ACCEPTED' });
+        expect(
+          (accepted.body as { familyPartner: object }).familyPartner,
+        ).not.toHaveProperty('childRequestIds');
+        await decide(requestId, 'other').expect(200, accepted.body as object);
+        await ask(first.id, manualId).expect(200, pending.body as object);
+
+        const { items } = (await get(branches(rootId)).expect(200)).body as {
+          items: FamilyBranch[];
+        };
+        expect(items).toHaveLength(1);
+        expect(items[0]).toMatchObject({
+          id: first.id,
+          partner: { id: candidateId },
+          children: [
+            {
+              id: manualId,
+              type: 'MANUAL',
+              birthDate: date,
+              parentIds: [rootId, candidateId],
+            },
+            { id: siblingId, parentIds: [rootId] },
+          ],
+        });
+        await get(branches(candidateId), 'other').expect(200, { items });
+        expect(await f.manual.find(rootId, manualId)).toMatchObject({
+          _id: manualId,
+          createdByUserId: 'owner',
+          familyPartnerId: candidateId,
+        });
+        expect(await f.manual.find(rootId, siblingId)).not.toHaveProperty(
+          'familyPartnerId',
+        );
+        expect(f.linkRows).toEqual([]);
+        for (const [id, other, owner] of [
+          [rootId, candidateId, 'owner'],
+          [candidateId, rootId, 'other'],
+        ]) {
+          await get(endpoint(id), owner)
+            .expect(200)
+            .expect(({ body }) => {
+              expect(body).toMatchObject({
+                items: [{ relationship: 'PARTNER', relativeAnimalId: other }],
+              });
+            });
+        }
+      });
+
+      it('requires a manual child from the branch and the root tutor', async () => {
+        const branch = branchOf(await createBranch().expect(201));
+        const other = branchOf(await createBranch(342, 'Luna').expect(201));
+        const id = branch.children[0].id;
+        await ask(branch.id, other.children[0].id).expect(409);
+        await ask(branch.id, id, 'other').expect(403);
+        await post(
+          `${branches(candidateId)}/${branch.id}/partner-requests`,
+          'other',
+          343,
+        )
+          .send({ candidateAnimalId: candidateId, manualChildId: id })
+          .expect(400);
+        const route = `${branches(rootId)}/${branch.id}/partner-requests`;
+        await post(route, 'owner', 343)
+          .send({
+            candidateAnimalId: candidateId,
+            manualChildId: id,
+            childAnimalId: id,
+          })
+          .expect(400);
+        await post(route, 'owner', 343)
+          .send({
+            candidateAnimalId: candidateId,
+            manualChildId: id,
+            inviteChildrenSeparately: true,
+          })
+          .expect(400);
+      });
+
+      it.each(['REJECT', 'CANCEL'])(
+        'preserves the manual child and frees the slot on %s',
+        async (outcome) => {
+          const branch = branchOf(await createBranch().expect(201));
+          const manualId = branch.children[0].id;
+          const response = await ask(branch.id, manualId).expect(201);
+          const id = requestIdOf(response);
+          if (outcome === 'REJECT')
+            await decide(id, 'other', 'REJECT').expect(200);
+          else await post(`${requestsPath}/${id}/cancel`, 'owner').expect(200);
+          await get(branches(rootId))
+            .expect(200)
+            .expect(({ body }) => {
+              expect(body).toMatchObject({
+                items: [
+                  {
+                    id: branch.id,
+                    partner: null,
+                    children: [{ id: manualId, parentIds: [rootId] }],
+                  },
+                ],
+              });
+              expect(
+                (body as { items: FamilyBranch[] }).items[0],
+              ).not.toHaveProperty('pendingPartner');
+            });
+          expect(await f.manual.find(rootId, manualId)).not.toHaveProperty(
+            'familyPartnerId',
+          );
+        },
+      );
     });
 
     async function readFamily(branchId: string) {

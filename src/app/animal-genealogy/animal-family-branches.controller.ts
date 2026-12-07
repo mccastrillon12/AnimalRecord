@@ -135,6 +135,15 @@ class FamilyPartnerApprovalInputDto {
   childAnimalId?: string;
 
   @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      'ID of a confirmed manual child in the originating family branch.',
+  })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsUUID()
+  manualChildId?: string;
+
+  @ApiPropertyOptional({
     description:
       'After accepting the replacement, invite the tutor to confirm each existing child separately.',
   })
@@ -303,6 +312,7 @@ export class FamilyPartnerRequestsController {
       familyBranchId,
       candidateAnimalId: body.candidateAnimalId,
       childAnimalId: body.childAnimalId,
+      manualChildId: body.manualChildId,
       inviteChildrenSeparately: body.inviteChildrenSeparately,
     });
     response.status(result.created ? 201 : 200);
