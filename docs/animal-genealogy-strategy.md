@@ -588,6 +588,12 @@ progenitores de esa cría aunque alguno ocupara anteriormente el lugar de
 pareja. Cuando el campo está ausente, la filiación se representa con la
 raíz y la pareja de la rama.
 
+Al completar el progenitor, la API guarda los `parentIds` explícitos de
+cada cría. Si el alta directa incluye una cría registrada de otro tutor
+con espacio parental, la rama y la solicitud se escriben en la misma
+transacción. La aprobación agrega la filiación y los árboles relacionados
+leen la misma rama.
+
 | Acción | Contrato HTTP |
 | --- | --- |
 | Abrir una rama con una cría manual o propia | `POST /animals/{animalId}/genealogy/family-branches` con `{ child }`. Enviar `{}` para abrir el lugar vacío. |
@@ -686,12 +692,17 @@ Al recibirla, refrescar el árbol manual y las ramas de la pantalla.
 
 Después del DELETE, conservar el `familyBranchId` y refrescar la rama.
 Se puede agregar una cría desde el «+» y completar el círculo azul desde
-el mismo ID. El alta directa puede vincular a la nueva pareja con las crías
-manuales y propias con espacio disponible. Si la cría registrada pertenece
-a otro tutor, primero completar el lugar y después usar
-`family-child-requests` con `{ familyBranchId, child, linkExistingChild: true }`
-para tramitar ese vínculo. La modalidad de invitaciones por cría de una
-pareja registrada de otro tutor genera sus solicitudes al aceptar la reserva.
+el mismo ID. El alta directa vincula a las crías manuales y propias con
+espacio disponible y solicita aprobación para las registradas de otro tutor.
+La modalidad de invitaciones por cría de una pareja registrada de otro tutor
+genera sus solicitudes al aceptar la reserva.
+
+La corrección de una rama existente es por cría, desde la raíz propia.
+Para una cría registrada, reutilizar `family-child-requests` con
+`{ familyBranchId, child, linkExistingChild: true }`. Para una cría
+manual del árbol de origen, usar
+`POST /animals/{rootId}/genealogy/family-branches/{familyBranchId}/manual-children/{manualId}/second-parent`.
+Conservar los progenitores confirmados y aplicar las aprobaciones vigentes.
 
 Cada aprobación conserva los progenitores que siguen registrados y agrega
 solo el vínculo autorizado, hasta dos por cría. Si una cría ya tiene dos,

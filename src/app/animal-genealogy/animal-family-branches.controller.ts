@@ -4,6 +4,7 @@ import {
   Get,
   Header,
   Headers,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Post,
@@ -341,6 +342,34 @@ export class FamilyChildRequestsController {
 @ApiBearerAuth('access-token')
 export class AnimalFamilyBranchesController {
   constructor(private readonly branches: AnimalFamilyBranches) {}
+
+  @Post(':familyBranchId/manual-children/:manualId/second-parent')
+  @HttpCode(204)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary:
+      'Confirm or request the missing parent of an existing manual child',
+  })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    schema: { type: 'string', format: 'uuid' },
+  })
+  repairManualChild(
+    @Request() req: AuthenticatedRequest,
+    @Param('animalId', ParseUUIDPipe) animalId: string,
+    @Param('familyBranchId', ParseUUIDPipe) branchId: string,
+    @Param('manualId', ParseUUIDPipe) childId: string,
+    @Headers('Idempotency-Key') key: string,
+  ) {
+    return this.branches.repairManualChild(
+      req.user.id,
+      animalId,
+      branchId,
+      childId,
+      key,
+    );
+  }
 
   @Get()
   @Header('Cache-Control', 'private, no-store')

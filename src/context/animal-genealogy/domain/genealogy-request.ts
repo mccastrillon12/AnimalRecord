@@ -1,6 +1,11 @@
 import type { RegisteredRelationship } from './registered-genealogy';
 import type { RegisteredGenealogyLink } from './registered-genealogy';
-import type { FamilyMember, FamilyMemberInput } from './family-branch';
+import type {
+  FamilyBranchChange,
+  FamilyBranchStore,
+  FamilyMember,
+  FamilyMemberInput,
+} from './family-branch';
 import type { ManualRelativeRecord } from './manual-relative';
 import { v5 as uuidFromKey } from 'uuid';
 
@@ -187,4 +192,19 @@ export interface GenealogyRequestStore {
     action: GenealogyAction,
   ): Promise<GenealogyRequest>;
   expireBatch(limit: number): Promise<void>;
+}
+
+export interface FamilyParentRequests {
+  applyCompletion(
+    actorId: string,
+    change: FamilyBranchChange,
+    childIds: readonly string[],
+  ): ReturnType<FamilyBranchStore['apply']>;
+  repairManualChild(
+    actorId: string,
+    animalId: string,
+    branchId: string,
+    childId: string,
+    requestId: string,
+  ): Promise<void>;
 }

@@ -8,6 +8,18 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-06. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Filiación al completar un progenitor, 2026-12-06.** Implementada en
+  `feature/genealogy-second-parent` desde `c96c531` de `origin/main`.
+  Completar la rama guarda `parentIds` explícitos para las crías y crea
+  solicitudes pendientes para las registradas de otro tutor en la misma
+  transacción. La aprobación conserva la rama y agrega el vínculo
+  confirmado. Se puede corregir por cría una rama existente con un
+  progenitor conocido y espacio disponible. Se conservan las filiaciones
+  completas y los históricos. Pasaron compilación, ESLint y 265 pruebas
+  en 9 suites de genealogía y traspaso.
+  **Siguiente.** Validar desde Flutter las vistas de ambos tutores tras
+  una aprobación. [Guía breve](./frontend-genealogy-second-parent.md).
+
 - **Edición y tutor creador del pariente manual, 2026-12-06.** Base
   `d599c09` de `origin/main` en `feature/genealogy-manual-relative-edit`.
   El creador puede editar los datos y la foto mientras sea propietario del

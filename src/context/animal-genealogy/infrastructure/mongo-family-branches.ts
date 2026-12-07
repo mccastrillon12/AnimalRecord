@@ -16,6 +16,7 @@ import { DomainError } from '../../shared/domain/DomainError';
 import { ConflictError } from '../../shared/domain/errors/ConflictError';
 import {
   FAMILY_BRANCH_COLLECTION,
+  familyChildParentIds,
   openPartnerSlot,
   type FamilyBranch,
   type FamilyBranchChange,
@@ -200,16 +201,12 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
             );
 
           const children = isPartner
-            ? branch.children.map((child) =>
-                child.parentIds
-                  ? {
-                      ...child,
-                      parentIds: child.parentIds.filter(
-                        (id) => id !== relativeId,
-                      ),
-                    }
-                  : child,
-              )
+            ? branch.children.map((child) => ({
+                ...child,
+                parentIds: familyChildParentIds(branch, child).filter(
+                  (id) => id !== relativeId,
+                ),
+              }))
             : branch.children.filter(({ id }) => id !== relativeId);
           const { partnershipEnded, ...otherFields } = branch;
           const reopen = partnershipEnded && !children.length;
@@ -260,6 +257,7 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     await this.writeBranch(previous, branch, session);
     if (manual) await this.manual.addFamilyRelative(manual, session);
     await this.writeRegisteredLinks(branch, links, session);
+    await this.assertManualParentCapacity(branch, previous, session);
   }
 
   async fenceChildProposal(branch: FamilyBranch, session: ClientSession) {
@@ -335,6 +333,7 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
       );
     }
     await this.writeRegisteredLinks(branch, links, session);
+    await this.assertManualParentCapacity(branch, previous, session);
   }
 
   async list(
@@ -471,6 +470,7 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
 
   async apply(
     change: FamilyBranchChange,
+    afterWrite?: (session: ClientSession) => Promise<void>,
   ): Promise<{ branch: FamilyBranch; created: boolean }> {
     const {
       branch,
@@ -495,11 +495,20 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
         if (manual) await this.manual.addFamilyRelative(manual, session);
         await this.linkManualChildren(branch, session);
         await this.writeRegisteredLinks(branch, registeredLinks, session);
+        await this.assertManualParentCapacity(branch, previous, session);
+        await afterWrite?.(session);
+        const saved = afterWrite
+          ? await this.findInTransaction(branch.id, session)
+          : branch;
+        if (!saved)
+          throw new ConflictError(
+            'The family branch changed before publishing',
+          );
         await this.receipts().insertOne(
-          { _id: operationId, rootId, fingerprint, branch },
+          { _id: operationId, rootId, fingerprint, branch: saved },
           { session },
         );
-        return { branch, created: true };
+        return { branch: saved, created: true };
       }, transactionOptions);
     } catch (error) {
       if (error instanceof mongo.MongoServerError && error.code === 11000) {
@@ -583,6 +592,38 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
       session,
       this.connection,
     );
+  }
+
+  private async assertManualParentCapacity(
+    branch: FamilyBranch,
+    previous: FamilyBranch | null,
+    session: ClientSession,
+  ) {
+    const partner = branch.partner;
+    if (partner?.type !== 'MANUAL') return;
+    const children = branch.children.filter((child) => {
+      if (
+        child.type !== 'REGISTERED' ||
+        !familyChildParentIds(branch, child).includes(partner.id)
+      )
+        return false;
+      const before = previous?.children.find(({ id }) => id === child.id);
+      return (
+        !before || !familyChildParentIds(previous!, before).includes(partner.id)
+      );
+    });
+    if (!children.length) return;
+    await this.registered.lockTopology(session, this.connection);
+    for (const child of children) {
+      const parents = await this.registered.confirmedParentIds(
+        child.id,
+        session,
+      );
+      if (parents.some((id) => id !== branch.root.id))
+        throw new ConflictError(
+          'A child has a parent outside the selected family branch',
+        );
+    }
   }
 
   async captureForPeriod(
