@@ -325,23 +325,76 @@ export class MongoGenealogyRequests
     change: FamilyBranchChange,
     childIds: readonly string[],
   ) {
-    return this.branches.apply(change, async (session) => {
-      for (const childId of childIds) {
-        const row = await this.prepareFamilyChild(
-          actorId,
-          replacementChildRequestId(change.operationId, childId),
-          {
-            animalId: change.branch.root.id,
-            familyBranchId: change.branch.id,
-            child: { type: 'REGISTERED', animalId: childId },
-            linkExistingChild: true,
-          },
-          session,
-        );
-        if (row.status === 'ACCEPTED')
-          await this.rows().insertOne(row, { session, ignoreUndefined: true });
-        else await this.publish([row], session);
-      }
+    return this.branches.apply(change, {
+      afterWrite: async (session) => {
+        for (const childId of childIds) {
+          const row = await this.prepareFamilyChild(
+            actorId,
+            replacementChildRequestId(change.operationId, childId),
+            {
+              animalId: change.branch.root.id,
+              familyBranchId: change.branch.id,
+              child: { type: 'REGISTERED', animalId: childId },
+              linkExistingChild: true,
+            },
+            session,
+          );
+          if (row.status === 'ACCEPTED')
+            await this.rows().insertOne(row, {
+              session,
+              ignoreUndefined: true,
+            });
+          else await this.publish([row], session);
+        }
+      },
+    });
+  }
+
+  applyManualParent(
+    actorId: string,
+    change: FamilyBranchChange,
+    childId: string,
+  ) {
+    const {
+      id: branchId,
+      root: { id: rootId },
+    } = change.branch;
+    const initiatingId = change.operationAnimalId ?? rootId;
+    const ids = [rootId, childId];
+    return this.branches.apply(change, {
+      beforeWrite: async (session) => {
+        const animals = await this.animals(ids, session);
+        const root = animals.get(rootId);
+        const child = animals.get(childId);
+        if (!root || !child)
+          throw new ResourceNotFoundError(
+            'One of the genealogy animals was not found',
+          );
+        if (animals.get(initiatingId)?.ownerId !== actorId)
+          throw new ForbiddenError(
+            'The initiating animal must belong to the requester',
+          );
+        const owners = await this.owners(ids, session);
+        await this.fenceOwners(ids, animals, owners, session);
+        const parents = await this.graph.confirmedParentIds(childId, session);
+        if (parents.length !== 1 || parents[0] !== rootId)
+          throw new ConflictError(
+            'The child must have the branch root as its only confirmed registered parent',
+          );
+        if (
+          root.ownerId !== child.ownerId &&
+          !(await this.hasPriorFirstParentConsent(
+            participant(root, owners.get(rootId)!),
+            participant(child, owners.get(childId)!),
+            branchId,
+            initiatingId === childId,
+            session,
+          ))
+        )
+          throw new ConflictError(
+            'The original parentage approval could not be verified for the current owners',
+          );
+      },
     });
   }
 

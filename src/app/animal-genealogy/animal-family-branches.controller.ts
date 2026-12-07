@@ -86,6 +86,17 @@ class FamilyMemberInputDto {
   details?: FamilyMemberDetailsDto;
 }
 
+class CompleteFamilyPartnerDto extends FamilyMemberInputDto {
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      'Registered child in the branch whose second parent is created manually.',
+  })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsUUID()
+  childAnimalId?: string;
+}
+
 class CreateFamilyBranchDto {
   @ApiPropertyOptional({ type: FamilyMemberInputDto })
   @ValidateIf((_, value: unknown) => value !== undefined)
@@ -564,7 +575,7 @@ export class AnimalFamilyBranchesController {
     @Param('animalId', ParseUUIDPipe) animalId: string,
     @Param('familyBranchId', ParseUUIDPipe) branchId: string,
     @Headers('Idempotency-Key') key: string,
-    @Body() body: FamilyMemberInputDto,
+    @Body() body: CompleteFamilyPartnerDto,
     @Res({ passthrough: true }) response: Response,
   ) {
     const result = await this.branches.completePartner(
@@ -573,6 +584,7 @@ export class AnimalFamilyBranchesController {
       key,
       branchId,
       member(body),
+      body.childAnimalId,
     );
     response.status(result.created ? 201 : 200);
     return familyBranchView(result.branch);

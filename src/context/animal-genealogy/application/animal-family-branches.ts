@@ -28,6 +28,20 @@ import {
 import { registeredLink } from '../domain/registered-genealogy';
 import { manualRelativeFields } from './animal-genealogy';
 
+function branchOperationId(actor: string, animalId: string, key: string) {
+  if (!isUuid(key))
+    throw new InvalidArgumentError('Idempotency-Key must be a UUID');
+  return uuidFromKey(
+    [
+      'https://animalrecord.app/genealogy/family',
+      animalId,
+      actor,
+      key.toLowerCase(),
+    ].join('/'),
+    uuidFromKey.URL,
+  );
+}
+
 @Injectable()
 export class AnimalFamilyBranches {
   constructor(
@@ -88,18 +102,135 @@ export class AnimalFamilyBranches {
 
   completePartner(
     actor: string,
-    rootId: string,
+    animalId: string,
     key: string,
     branchId: string,
     partner: FamilyMemberInput,
+    childAnimalId?: string,
   ) {
+    if (childAnimalId) {
+      if (partner.type !== 'MANUAL')
+        throw new InvalidArgumentError(
+          'A selected child requires a manual second parent',
+        );
+      return this.completeManualParent(
+        actor,
+        animalId,
+        key,
+        branchId,
+        childAnimalId,
+        partner.details,
+      );
+    }
     return this.mutate(
       actor,
-      rootId,
+      animalId,
       key,
       'COMPLETE_PARTNER',
       partner,
       branchId,
+    );
+  }
+
+  private async completeManualParent(
+    actor: string,
+    animalId: string,
+    key: string,
+    branchId: string,
+    childId: string,
+    details: Extract<FamilyMemberInput, { type: 'MANUAL' }>['details'],
+  ) {
+    const operationId = branchOperationId(actor, animalId, key);
+    const profile = manualRelativeFields(animalId, {
+      ...details,
+      relationship: 'PARTNER',
+    });
+    const fingerprint = createHash('sha256')
+      .update(
+        JSON.stringify(['COMPLETE_MANUAL_PARENT', branchId, childId, profile]),
+      )
+      .digest('hex');
+    await this.access.findOwnedAnimal(animalId, actor);
+    const replayed = await this.store.replay(
+      animalId,
+      operationId,
+      fingerprint,
+    );
+    if (replayed) {
+      await this.access.findOwnedAnimal(animalId, actor);
+      return { branch: replayed, created: false };
+    }
+    const previous = await this.store.findReadable(animalId, branchId);
+    if (!previous || ![previous.root.id, childId].includes(animalId))
+      throw new ResourceNotFoundError('Family branch was not found');
+    if (previous.partner || previous.pendingPartner) {
+      const concurrent = await this.store.replay(
+        animalId,
+        operationId,
+        fingerprint,
+      );
+      if (concurrent) {
+        await this.access.findOwnedAnimal(animalId, actor);
+        return { branch: concurrent, created: false };
+      }
+      throw new ConflictError('The partner slot is already filled or pending');
+    }
+    const child = previous.children.find(({ id }) => id === childId);
+    if (child?.type !== 'REGISTERED')
+      throw new ResourceNotFoundError(
+        'The registered child was not found in this branch',
+      );
+    const parents = familyChildParentIds(previous, child);
+    if (parents.length !== 1 || parents[0] !== previous.root.id)
+      throw new ConflictError(
+        'The child must have the branch root as its only confirmed parent',
+      );
+    const manual = {
+      ...profile,
+      anchorId: previous.root.id,
+      _id: uuidFromKey('manual-relative', operationId),
+      animalId,
+      createdByUserId: actor,
+      fingerprint,
+      createdAt: new Date().toISOString(),
+    };
+    const partner: FamilyMember = {
+      id: manual._id,
+      type: 'MANUAL',
+      name: manual.name,
+      ...(manual.birthDate && { birthDate: manual.birthDate }),
+      ...(animalId !== previous.root.id && { treeAnimalId: animalId }),
+    };
+    return this.writes.run(
+      [animalId],
+      actor,
+      () =>
+        this.parentRequests.applyManualParent(
+          actor,
+          {
+            operationId,
+            operationAnimalId: animalId,
+            fingerprint,
+            previous,
+            branch: {
+              ...previous,
+              partner,
+              partnerEpoch: operationId,
+              revision: previous.revision + 1,
+              children: previous.children.map((member) => ({
+                ...member,
+                parentIds:
+                  member.id === childId
+                    ? [...parents, partner.id]
+                    : familyChildParentIds(previous, member),
+              })),
+            },
+            manual,
+            registeredLinks: [],
+          },
+          childId,
+        ),
+      { kind: 'GENEALOGY_FAMILY_BRANCH' },
     );
   }
 
@@ -133,17 +264,7 @@ export class AnimalFamilyBranches {
     input?: FamilyMemberInput,
     branchId?: string,
   ) {
-    if (!isUuid(key))
-      throw new InvalidArgumentError('Idempotency-Key must be a UUID');
-    const operationId = uuidFromKey(
-      [
-        'https://animalrecord.app/genealogy/family',
-        rootId,
-        actor,
-        key.toLowerCase(),
-      ].join('/'),
-      uuidFromKey.URL,
-    );
+    const operationId = branchOperationId(actor, rootId, key);
     const manualFields =
       input?.type === 'MANUAL'
         ? manualRelativeFields(rootId, {

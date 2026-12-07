@@ -1027,6 +1027,93 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       f.animals[2].ownerId = 'third';
     }
 
+    describe('creating a manual second parent from the registered family', () => {
+      const manualAthena = {
+        type: 'MANUAL',
+        details: { name: 'Athena', sex: 'FEMALE', birthDate: '2022-05-06' },
+        childAnimalId: pelos,
+      };
+      const complete = (animalId: string, owner: string, branchId: string) =>
+        post(`${branches(animalId)}/${branchId}/partner`, owner, 351).send(
+          manualAthena,
+        );
+
+      it.each([false, true])(
+        'reuses the first acceptance without another request (started by child: %s)',
+        async (fromChild) => {
+          let branchId: string;
+          if (fromChild) {
+            useThreeOwners();
+            const first = await requestFirstParent().expect(201);
+            branchId = (
+              first.body as { familyChild: { familyBranchId: string } }
+            ).familyChild.familyBranchId;
+            await decide(requestIdOf(first), 'owner').expect(200);
+          } else branchId = await linkFirstChild();
+          const initiator = fromChild ? pelos : zeus;
+          const actor = fromChild ? 'third' : 'owner';
+          const before = await readFamily(branchId);
+          const firstLinks = before.registeredLinks;
+          await complete(initiator, 'stranger', branchId).expect(403);
+          const completed = branchOf(
+            await complete(initiator, actor, branchId).expect(201),
+          );
+          const manualId = completed.partner!.id;
+          expect(completed).toMatchObject({
+            id: branchId,
+            root: { id: zeus },
+            partner: {
+              id: manualId,
+              type: 'MANUAL',
+              name: 'Athena',
+              birthDate: '2022-05-06',
+              ...(fromChild && { treeAnimalId: pelos }),
+            },
+            children: [{ id: pelos, parentIds: [zeus, manualId] }],
+          });
+          await complete(initiator, actor, branchId).expect(200, completed);
+          const after = await readFamily(branchId);
+          expect(after.familyBranches[0].items).toEqual([completed]);
+          expect(after.familyBranches[2].items).toEqual([completed]);
+          expect(after.familyBranches[1].items).toEqual([]);
+          expect(after.registeredLinks).toEqual(firstLinks);
+          expect(after.requests).toEqual(before.requests);
+          expect(f.familyBranches).toHaveLength(1);
+          expect(await f.manual.find(initiator, manualId)).toMatchObject({
+            _id: manualId,
+            anchorId: zeus,
+            relationship: 'PARTNER',
+            createdByUserId: actor,
+          });
+          const otherPerspective = fromChild ? zeus : pelos;
+          expect(await f.manual.find(otherPerspective, manualId)).toBeNull();
+          await get(requestsPath, actor)
+            .query({ direction: 'OUTGOING', familyBranchId: branchId })
+            .expect(200)
+            .expect(({ body }) => {
+              expect(body).toMatchObject({ items: [{ status: 'ACCEPTED' }] });
+            });
+        },
+      );
+
+      it('keeps the branch open if it cannot verify consent of the current child tutor', async () => {
+        const branchId = await linkFirstChild();
+        f.animals[2].ownerId = 'new-tutor';
+        owners[2] = 'new-tutor';
+        await complete(zeus, 'owner', branchId).expect(409);
+        const after = await readFamily(branchId);
+        expect(after.familyBranches[0].items).toMatchObject([
+          {
+            id: branchId,
+            partner: null,
+            children: [{ id: pelos, parentIds: [zeus] }],
+          },
+        ]);
+        expect(after.requests.items).toMatchObject([{ status: 'ACCEPTED' }]);
+        expect(await f.manual.list(zeus, 10)).toEqual([]);
+      });
+    });
+
     it('lets Pelos get a decision from each parent once and completes their shared branch', async () => {
       useThreeOwners();
       await requestFirstParent(313, zeus, 'stranger').expect(403);

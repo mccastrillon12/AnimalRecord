@@ -497,7 +497,10 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
 
   async apply(
     change: FamilyBranchChange,
-    afterWrite?: (session: ClientSession) => Promise<void>,
+    hooks?: {
+      beforeWrite?: (session: ClientSession) => Promise<void>;
+      afterWrite?: (session: ClientSession) => Promise<void>;
+    },
   ): Promise<{ branch: FamilyBranch; created: boolean }> {
     const {
       branch,
@@ -518,13 +521,14 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
           session,
         );
         if (replayed) return { branch: replayed, created: false };
+        await hooks?.beforeWrite?.(session);
         await this.writeBranch(previous, branch, session);
         if (manual) await this.manual.addFamilyRelative(manual, session);
         await this.linkManualChildren(branch, session);
         await this.writeRegisteredLinks(branch, registeredLinks, session);
         await this.assertManualParentCapacity(branch, previous, session);
-        await afterWrite?.(session);
-        const saved = afterWrite
+        await hooks?.afterWrite?.(session);
+        const saved = hooks?.afterWrite
           ? await this.findInTransaction(branch.id, session)
           : branch;
         if (!saved)
