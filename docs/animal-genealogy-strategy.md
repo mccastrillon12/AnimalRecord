@@ -608,6 +608,19 @@ en `registered-links` directo y conectado. El ID canónico deduplica
 varias ramas de una pareja y su vínculo independiente, si existe.
 Las parejas de ramas antiguas pueden carecer de `createdAt`.
 
+Para completar una pareja y una cría registrada específica en una sola
+solicitud, incluye `childAnimalId` junto con `candidateAnimalId` al llamar
+`partner-requests`. La cría debe tener a la raíz como único progenitor
+confirmado en la rama y en el grafo. Si la raíz inicia, el backend
+puede reutilizar la aceptación anterior de la cría en esa misma rama y
+en los períodos vigentes. Si no hay evidencia de esa aceptación, se
+solicita a su tutor una decisión dentro de la misma propuesta. También
+pueden iniciar la cría o la pareja propuesta, con la aprobación de las
+otras cuentas. Se confirma todo en la decisión final. El campo se limita
+a la cría seleccionada. `family-completion-requests` permite iniciar
+con los tres UUID cuando el cliente aún carece del ID de rama.
+[Flujo para Flutter](./frontend-genealogy-family-completion.md).
+
 | Acción | Contrato HTTP |
 | --- | --- |
 | Abrir una rama con una cría manual o propia | `POST /animals/{animalId}/genealogy/family-branches` con `{ child }`. Enviar `{}` para abrir el lugar vacío. |

@@ -5,8 +5,20 @@ Una tarea propuesta no representa funcionalidad implementada.
 
 ## Punto de reanudación actual
 
-Actualizado 2026-12-06. Consultar el detalle técnico enlazado para decisiones o
+Actualizado 2026-12-07. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
+
+- **Solicitud conjunta de pareja y filiación, 2026-12-07.** Base verificada
+  `80515d9` de `origin/main` en `feature/genealogy-family-consent-flow`.
+  El flujo de Silvestre reutiliza la aceptación de Pelos en la misma rama
+  y los períodos vigentes. Athena confirma pareja y filiación en la
+  misma decisión. Si falta esa evidencia o inicia otro integrante, los
+  tutores requeridos deciden sobre la misma propuesta. Se conserva el
+  contrato de las solicitudes anteriores. Pasaron compilación, ESLint y
+  518 pruebas en 25 suites. La reproducción HTTP usa Mongo simulado e
+  incluye rechazo, cancelación, cambio de propietario y reintentos.
+  **Siguiente.** Validar la campanita y los tres árboles en Flutter tras
+  el despliegue autorizado. [Guía de llamados](./frontend-genealogy-family-completion.md).
 
 - **Consistencia entre los tres árboles, 2026-12-06.** Implementada en
   `feature/genealogy-consistent-family` desde `c45479e` de `origin/main`.

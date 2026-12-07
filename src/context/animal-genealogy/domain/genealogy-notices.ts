@@ -10,7 +10,8 @@ import {
   type PushOutbox,
 } from '../../notification/domain/notification-push';
 import {
-  familyChildApprovers,
+  genealogyApprovers,
+  genealogyInitiator,
   type GenealogyParticipant,
   type GenealogyRequest,
 } from './genealogy-request';
@@ -79,7 +80,9 @@ export function receivedGenealogyNotice(
     partner
       ? partner.inviteChildrenSeparately
         ? `¿Confirmas a ${request.target.name} como segundo progenitor en la rama de ${request.source.name}? Cada cría se confirmará con su propia solicitud.`
-        : `¿Confirmas a ${request.target.name} como segundo progenitor en la rama de ${request.source.name}? Consulta las crías en la solicitud.`
+        : partner.initiatorAnimalId
+          ? `¿Confirmas a ${request.target.name} como pareja de ${request.source.name} y como progenitor de ${partner.children[0].name}?`
+          : `¿Confirmas a ${request.target.name} como segundo progenitor en la rama de ${request.source.name}? Consulta las crías en la solicitud.`
       : child
         ? `¿Confirmas que ${child.name} es cría de ${proposedParents(request)}?`
         : `¿Confirmas que ${request.target.name} es ${roles[request.relationship]} de ${request.source.name}?`,
@@ -114,7 +117,7 @@ export function genealogyPartialApprovalNotice(
   return {
     ...notice(
       request,
-      request.source,
+      genealogyInitiator(request),
       GENEALOGY_PARTIAL_APPROVAL_NOTICE,
       'Aprobación de parentesco recibida',
       'Un tutor aceptó la propuesta. Todavía faltan aprobaciones.',
@@ -131,6 +134,7 @@ export function genealogyResolutionNotices(
   at: string,
 ): NotificationRecord[] {
   const { source, target } = request;
+  const initiator = genealogyInitiator(request);
   const child = request.familyChild?.member;
   const partner = request.familyPartner;
   const subject = partner
@@ -142,7 +146,7 @@ export function genealogyResolutionNotices(
     return [
       notice(
         request,
-        source,
+        initiator,
         'ANIMAL_GENEALOGY_EXPIRED',
         'Solicitud de parentesco vencida',
         `Venció el plazo para ${subject}. La solicitud quedó sin respuesta.`,
@@ -153,7 +157,7 @@ export function genealogyResolutionNotices(
 
   const accepted = status === 'ACCEPTED';
   const label = accepted ? 'aceptada' : 'rechazada';
-  const approvers = familyChildApprovers(request);
+  const approvers = genealogyApprovers(request);
   if (approvers) {
     const title = `Propuesta de parentesco ${label}`;
     const text = accepted
@@ -163,7 +167,7 @@ export function genealogyResolutionNotices(
       {
         ...notice(
           request,
-          source,
+          initiator,
           accepted ? 'ANIMAL_GENEALOGY_ACCEPTED' : 'ANIMAL_GENEALOGY_REJECTED',
           title,
           text,

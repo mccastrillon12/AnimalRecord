@@ -41,6 +41,7 @@ import { RegisteredGenealogyController } from '../../src/app/animal-genealogy/re
 import {
   AnimalFamilyBranchesController,
   FamilyChildRequestsController,
+  FamilyCompletionRequestsController,
   FamilyPartnerRequestsController,
 } from '../../src/app/animal-genealogy/animal-family-branches.controller';
 import { GenealogyRequestsController } from '../../src/app/animal-genealogy/genealogy-requests.controller';
@@ -222,8 +223,8 @@ function fixture() {
     const row = rows.find((entry) => matches(entry, filter));
     if (!row) return Promise.resolve({ modifiedCount: 0 });
     for (const [key, value] of Object.entries(update.$set ?? {})) {
-      if (key === 'familyChild.approvals')
-        (row.familyChild as Row).approvals = value;
+      if (key.endsWith('.approvals'))
+        (row[key.split('.')[0]] as Row).approvals = value;
       else row[key] = value;
     }
     for (const key of Object.keys(update.$unset ?? {})) delete row[key];
@@ -419,6 +420,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
         ManualGenealogyHistoryController,
         AnimalFamilyBranchesController,
         FamilyChildRequestsController,
+        FamilyCompletionRequestsController,
         FamilyPartnerRequestsController,
         GenealogyRequestsController,
       ],
@@ -752,6 +754,215 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
             outcome === 'CANCEL' ? 'CANCELLED' : 'REJECTED',
           ]);
         }
+      },
+    );
+
+    async function linkFirstChild(previousConsent = true) {
+      owners = ['owner', 'other', previousConsent ? 'third' : 'owner'];
+      f.animals[0].name = 'Silvestre';
+      f.animals[1].ownerId = 'other';
+      f.animals[2].ownerId = owners[2];
+      if (!previousConsent) {
+        const branch = await post(branches(zeus), 'owner', 311)
+          .send({ child: registered(pelos) })
+          .expect(201);
+        f.animals[2].ownerId = 'third';
+        owners[2] = 'third';
+        return branchOf(branch).id;
+      }
+      const response = await post(
+        endpoint(zeus, 'family-child-requests'),
+        'owner',
+        311,
+      )
+        .send({ child: registered(pelos) })
+        .expect(201);
+      const first = response.body as {
+        id: string;
+        familyChild: { familyBranchId: string };
+      };
+      const initial = await readFamily(first.familyChild.familyBranchId);
+      expect(initial.familyBranches[0].items[0]).toMatchObject({
+        partner: null,
+        children: [],
+      });
+      expect(initial.registeredLinks[2].items).toEqual([]);
+      await decide(first.id, 'third').expect(200);
+      return first.familyChild.familyBranchId;
+    }
+
+    const selectPartner = (
+      initiatorId: string,
+      owner: string,
+      branchId: string,
+    ) =>
+      post(
+        `${branches(initiatorId)}/${branchId}/partner-requests`,
+        owner,
+        312,
+      ).send({ candidateAnimalId: athena, childAnimalId: pelos });
+
+    const selectFamilyByAnimals = (
+      initiatorId: string,
+      owner: string,
+      rootAnimalId = zeus,
+    ) =>
+      post(
+        endpoint(initiatorId, 'family-completion-requests'),
+        owner,
+        312,
+      ).send({ rootAnimalId, candidateAnimalId: athena, childAnimalId: pelos });
+
+    it('completes the PDF flow when Athena accepts once, using the original consent of Pelos', async () => {
+      const branchId = await linkFirstChild();
+      const proposed = await selectPartner(zeus, 'owner', branchId).expect(201);
+      const requestId = requestIdOf(proposed);
+      expect(proposed.body).toMatchObject({
+        status: 'PENDING',
+        familyPartner: {
+          familyBranchId: branchId,
+          initiatorAnimalId: zeus,
+          children: [{ id: pelos }],
+          approvals: { required: 1, accepted: 0, canDecide: false },
+        },
+      });
+      const pending = await readFamily(branchId);
+      expect(pending.familyBranches[0].items[0]).toMatchObject({
+        id: branchId,
+        partner: null,
+        pendingPartner: { requestId, candidate: { id: athena } },
+        children: [{ id: pelos, parentIds: [zeus] }],
+      });
+      expect(pending.registeredLinks[1].items).toEqual([]);
+      await get(`${requestsPath}/${requestId}`, 'third')
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({
+            familyPartner: { approvals: { canDecide: false } },
+          });
+        });
+      await decide(requestId, 'third').expect(403);
+      await get(`${requestsPath}/${requestId}`, 'stranger').expect(404);
+      const resolved = await decide(requestId, 'other').expect(200);
+      expect(resolved.body).toMatchObject({ status: 'ACCEPTED' });
+      expect(
+        (resolved.body as { familyPartner: unknown }).familyPartner,
+      ).not.toHaveProperty('childRequestIds');
+      await decide(requestId, 'other').expect(200, resolved.body as object);
+      await selectPartner(zeus, 'owner', branchId).expect(
+        200,
+        proposed.body as object,
+      );
+      const after = await expectConfirmedFamily(branchId);
+      expect(after.requests.items.map(({ status }) => status)).toEqual([
+        'ACCEPTED',
+        'ACCEPTED',
+      ]);
+    });
+
+    it.each([
+      [pelos, 'third', 'owner', 'other'],
+      [athena, 'other', 'third', 'owner'],
+      [zeus, 'owner', 'other', 'third'],
+    ])(
+      'uses one request for all current approvals when %s initiates',
+      async (initiator, owner, firstApprover, lastApprover) => {
+        const hasPriorConsent = initiator !== zeus;
+        const branchId = await linkFirstChild(hasPriorConsent);
+        const send = () =>
+          initiator === athena
+            ? selectFamilyByAnimals(athena, owner)
+            : selectPartner(initiator, owner, branchId);
+        if (initiator === athena) {
+          await selectFamilyByAnimals(athena, 'stranger').expect(403);
+          await selectFamilyByAnimals(athena, owner, foreign).expect(404);
+        }
+        const proposed = await send().expect(201);
+        const requestId = requestIdOf(proposed);
+        expect(proposed.body).toMatchObject({
+          familyPartner: {
+            initiatorAnimalId: initiator,
+            approvals: { required: 2, accepted: 0 },
+          },
+        });
+        await get(requestsPath, lastApprover)
+          .query({
+            direction: 'INCOMING',
+            familyBranchId: branchId,
+            status: 'PENDING',
+          })
+          .expect(200)
+          .expect(({ body }) => {
+            expect(body).toMatchObject({
+              items: [
+                {
+                  id: requestId,
+                  familyPartner: { approvals: { canDecide: true } },
+                },
+              ],
+            });
+          });
+        await decide(requestId, firstApprover)
+          .expect(200)
+          .expect(({ body }) => {
+            expect(body).toMatchObject({
+              status: 'PENDING',
+              familyPartner: { approvals: { accepted: 1, canDecide: false } },
+            });
+          });
+        const partial = await readFamily(branchId);
+        expect(partial.familyBranches[0].items[0]).toMatchObject({
+          partner: null,
+          children: [{ id: pelos, parentIds: [zeus] }],
+        });
+        expect(partial.registeredLinks[1].items).toEqual([]);
+        await decide(requestId, lastApprover)
+          .expect(200)
+          .expect(({ body }) => {
+            expect(body).toMatchObject({ status: 'ACCEPTED' });
+          });
+        await send().expect(200, proposed.body as object);
+        const after = await expectConfirmedFamily(branchId);
+        expect(
+          new Set(after.requests.items.map(({ status }) => status)),
+        ).toEqual(new Set(['ACCEPTED']));
+      },
+    );
+
+    it.each(['REJECT', 'CANCEL', 'OWNER_CHANGED'])(
+      'leaves the original parent and releases the slot on %s',
+      async (outcome) => {
+        const branchId = await linkFirstChild();
+        const proposed = await selectPartner(pelos, 'third', branchId).expect(
+          201,
+        );
+        const requestId = requestIdOf(proposed);
+        await decide(requestId, 'owner').expect(200);
+        if (outcome === 'REJECT')
+          await decide(requestId, 'other', 'REJECT').expect(200);
+        if (outcome === 'CANCEL')
+          await post(`${requestsPath}/${requestId}/cancel`, 'third').expect(
+            200,
+          );
+        if (outcome === 'OWNER_CHANGED') {
+          f.animals[2].ownerId = 'new-tutor';
+          owners[2] = 'new-tutor';
+          await decide(requestId, 'other').expect(409);
+        }
+        const after = await readFamily(branchId);
+        const [branch] = after.familyBranches[0].items;
+        expect(branch).toMatchObject({
+          id: branchId,
+          partner: null,
+          children: [{ id: pelos, parentIds: [zeus] }],
+        });
+        expect(branch).not.toHaveProperty('pendingPartner');
+        expect(after.registeredLinks[1].items).toEqual([]);
+        expect(
+          after.registeredLinks[2].items.map(
+            ({ relationship }) => relationship,
+          ),
+        ).toEqual(['FATHER']);
       },
     );
 
