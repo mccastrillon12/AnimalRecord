@@ -484,19 +484,23 @@ export class MongoRegisteredGenealogy
   }
 
   async confirmedParentIds(childId: string, session?: ClientSession) {
-    const parents = await this.db()
+    const parents = await this.confirmedParentLinks(childId, session);
+    return parents.map(({ leftId }) => leftId);
+  }
+
+  confirmedParentLinks(childId: string, session?: ClientSession) {
+    return this.db()
       .collection<RegisteredGenealogyLink>(registeredLinks.name)
       .find(
         { kind: 'PARENT', rightId: childId },
         {
           ...(session ? { ...readOptions, session } : majorityRead),
-          projection: { leftId: 1 },
+          projection: { leftId: 1, createdAt: 1 },
         },
       )
       .sort({ _id: 1 })
       .limit(3)
       .toArray();
-    return parents.map(({ leftId }) => leftId);
   }
 
   async lockTopology(session: ClientSession, connection: Connection) {

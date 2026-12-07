@@ -8,6 +8,17 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-07. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Reemplazo manual tras eliminar un progenitor por ID, 2026-12-07.**
+  Base `b1b6378` de `origin/main` en
+  `fix/genealogy-manual-parent-replacement`. El alta manual reconoce la
+  decisión que confirmó el vínculo del progenitor que permanece, incluso
+  si pasa a ser la raíz. Comprueba los períodos de propiedad vigentes y
+  conserva el ID de la rama al guardar el reemplazo.
+  Se reprodujeron ambos 409 y se validaron los reemplazos por HTTP con
+  Mongo simulado. Pasaron compilación, ESLint y 544 pruebas en 25 suites.
+  **Siguiente.** Reintentar la operación reportada desde Flutter después
+  del despliegue. [Guía breve](./frontend-genealogy-manual-parent-replacement.md).
+
 - **Eliminación manual y por ID en Genealogía, 2026-12-07.** Base
   `5e70033` de `origin/main` en `feature/genealogy-family-unlink`.
   El DELETE de miembros aplica los seis casos documentados de pareja,
