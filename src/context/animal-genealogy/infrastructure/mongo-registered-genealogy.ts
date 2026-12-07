@@ -488,7 +488,10 @@ export class MongoRegisteredGenealogy
     return parents.map(({ leftId }) => leftId);
   }
 
-  confirmedParentLinks(childId: string, session?: ClientSession) {
+  confirmedParentLinks(
+    childId: string,
+    session?: ClientSession,
+  ): Promise<Pick<RegisteredGenealogyLink, '_id' | 'leftId' | 'createdAt'>[]> {
     return this.db()
       .collection<RegisteredGenealogyLink>(registeredLinks.name)
       .find(

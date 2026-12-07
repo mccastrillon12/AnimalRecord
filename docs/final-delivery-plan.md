@@ -8,6 +8,16 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-07. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Compilación de Deploy Backend #118, 2026-12-07.** Base `a46f1fb` de
+  `origin/main` en `fix/genealogy-deploy-build`. Se reprodujo en Docker
+  el `TS2742` de `confirmedParentLinks`. El tipo de retorno usa los campos
+  del dominio que ya proyectaba la consulta. La imagen corregida compiló con
+  el mismo Dockerfile y una instalación limpia de dependencias. ESLint pasó.
+  La regresión dejó 4.283 pruebas aprobadas, incluidas las de genealogía;
+  las ocho suites fallidas se reprodujeron en la base. No cambia el contrato
+  de Flutter. **Pendiente.** Integrar la corrección y verificar el nuevo
+  Action y la publicación de la imagen antes de reintentar en Flutter.
+
 - **Reemplazo manual tras eliminar un progenitor por ID, 2026-12-07.**
   Base `b1b6378` de `origin/main` en
   `fix/genealogy-manual-parent-replacement`. El alta manual reconoce la
