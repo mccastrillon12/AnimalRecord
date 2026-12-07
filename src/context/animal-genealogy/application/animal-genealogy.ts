@@ -4,6 +4,7 @@ import { validate as isUuid, v5 as uuidFromKey } from 'uuid';
 import { AnimalAccessPolicy } from '../../animal/application/animal-access-policy';
 import { AnimalWriteCoordinator } from '../../animal-transfer/application/animal-write-coordinator';
 import { ConflictError } from '../../shared/domain/errors/ConflictError';
+import { ForbiddenError } from '../../shared/domain/errors/ForbiddenError';
 import { InvalidArgumentError } from '../../shared/domain/errors/InvalidArgumentError';
 import { ResourceNotFoundError } from '../../shared/domain/errors/ResourceNotFoundError';
 import {
@@ -12,9 +13,11 @@ import {
 } from '../domain/family-branch';
 import {
   type AddManualRelative,
+  type EditManualRelative,
   MANUAL_RELATIVE_STORE,
   type ManualRelative,
   type ManualRelativeRecord,
+  type ManualRelativeProfile,
   type ManualRelativeStore,
 } from '../domain/manual-relative';
 import {
@@ -38,10 +41,7 @@ export function manualRelativeFields(
   animalId: string,
   input: AddManualRelative,
 ) {
-  const name = input.name.trim();
-  if (!name)
-    throw new InvalidArgumentError('A manual relative must have a name');
-  const { relationship, sex, birthDate, deathDate, familyPartnerId } = input;
+  const { relationship, familyPartnerId } = input;
   const anchorId = input.anchorId ?? animalId;
   if (
     familyPartnerId !== undefined &&
@@ -50,7 +50,21 @@ export function manualRelativeFields(
     throw new InvalidArgumentError(
       'A shared child requires two distinct parents',
     );
-  const isAlive = input.isAlive ?? true;
+  return {
+    anchorId,
+    relationship,
+    ...validateProfile({ ...input, isAlive: input.isAlive ?? true }),
+    ...(familyPartnerId && { familyPartnerId }),
+  };
+}
+
+function validateProfile(
+  profile: ManualRelativeProfile,
+): ManualRelativeProfile {
+  const name = profile.name.trim();
+  if (!name)
+    throw new InvalidArgumentError('A manual relative must have a name');
+  const { sex, birthDate, isAlive, deathDate } = profile;
   assertCalendarDate(birthDate);
   assertCalendarDate(deathDate);
   if (isAlive && deathDate)
@@ -59,16 +73,7 @@ export function manualRelativeFields(
     );
   if (birthDate && deathDate && deathDate < birthDate)
     throw new InvalidArgumentError('Death date cannot precede birth date');
-  return {
-    anchorId,
-    relationship,
-    name,
-    sex,
-    birthDate,
-    isAlive,
-    deathDate,
-    ...(familyPartnerId && { familyPartnerId }),
-  };
+  return { name, sex, birthDate, isAlive, deathDate };
 }
 
 export function manualRelativeView(
@@ -145,6 +150,57 @@ export class AnimalGenealogy {
     );
   }
 
+  editManual(
+    actorId: string,
+    animalId: string,
+    relativeId: string,
+    edit: EditManualRelative,
+  ) {
+    if (!Object.keys(edit).length)
+      throw new InvalidArgumentError('Send at least one editable field');
+    return this.writes.run(
+      [animalId],
+      actorId,
+      async () => {
+        const current = await this.relatives.find(animalId, relativeId);
+        if (!current)
+          throw new ResourceNotFoundError(
+            'Manual relative was not found in this tree',
+          );
+        if ((await this.relatives.creatorId(current)) !== actorId)
+          throw new ForbiddenError(
+            'Only the creator may edit this manual relative',
+          );
+        const profile = validateProfile({
+          name: edit.name ?? current.name,
+          sex: edit.sex === undefined ? current.sex : (edit.sex ?? undefined),
+          birthDate:
+            edit.birthDate === undefined
+              ? current.birthDate
+              : (edit.birthDate ?? undefined),
+          isAlive: edit.isAlive ?? current.isAlive,
+          deathDate:
+            edit.deathDate === undefined
+              ? edit.isAlive === true
+                ? undefined
+                : current.deathDate
+              : (edit.deathDate ?? undefined),
+        });
+        const saved = await this.relatives.updateProfile(
+          current,
+          profile,
+          actorId,
+        );
+        if (!saved)
+          throw new ConflictError(
+            'The manual relative changed; reload before editing',
+          );
+        return manualRelativeView(saved);
+      },
+      { kind: 'GENEALOGY_MANUAL_EDIT' },
+    );
+  }
+
   async addManual(
     actorId: string,
     animalId: string,
@@ -211,6 +267,7 @@ export class AnimalGenealogy {
             ...fields,
             _id: id,
             animalId,
+            createdByUserId: actorId,
             fingerprint,
             createdAt: new Date().toISOString(),
           },

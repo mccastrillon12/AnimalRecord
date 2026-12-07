@@ -8,6 +8,7 @@ import {
   HttpCode,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   Request,
@@ -30,6 +31,7 @@ import {
   AnimalGenealogyPageDto,
   AnimalGenealogyResponseDto,
   CreateManualRelativeDto,
+  EditManualRelativeDto,
   ManualRelativeDetailDto,
   ManualRelativeDetailQuery,
   ManualRelativeResponseDto,
@@ -81,6 +83,31 @@ export class AnimalGenealogyController {
       relativeId,
       query.familyBranchId,
     );
+  }
+
+  @Patch('manual-relatives/:relativeId')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary: 'Update the profile of a manual relative as its creator',
+  })
+  @ApiResponse({ status: 200, type: ManualRelativeResponseDto })
+  @ApiResponse({
+    status: 403,
+    description:
+      'The requester must own the tree and have created the relative',
+  })
+  @ApiResponse({
+    status: 409,
+    description:
+      'The relative changed during editing or the animal is reserved',
+  })
+  edit(
+    @Request() req: AuthenticatedRequest,
+    @Param('animalId', ParseUUIDPipe) animalId: string,
+    @Param('relativeId', ParseUUIDPipe) relativeId: string,
+    @Body() body: EditManualRelativeDto,
+  ) {
+    return this.genealogy.editManual(req.user.id, animalId, relativeId, body);
   }
 
   @Post('manual-relatives')

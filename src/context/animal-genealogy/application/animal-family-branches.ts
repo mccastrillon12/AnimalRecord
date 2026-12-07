@@ -220,6 +220,7 @@ export class AnimalFamilyBranches {
             }),
           _id: uuidFromKey('manual-relative', operationId),
           animalId: rootId,
+          createdByUserId: actor,
           fingerprint,
           createdAt: at,
         };

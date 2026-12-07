@@ -46,6 +46,10 @@ Para la ficha manual compartida, `AnimalGenealogyModule` usa el almacén de
 ramas, el árbol de origen y el firmador versionado de `ManualGenealogyStorageModule`.
 La foto se firma con la identidad del propietario vigente del árbol de origen
 después de validar el acceso del tutor al miembro de la rama.
+La edición separa el creador del pariente manual del propietario vigente
+del árbol. `MongoManualRelatives` lee el nombre del creador en `users`.
+Para registros anteriores comprueba solicitudes aceptadas o períodos de
+propiedad existentes para recuperar esa identidad.
 
 Bloque 57: `NotificationPushProcessor` se construye explícitamente con puerto de
 proveedor y política técnica de retry, no está registrado/activado. Outbox marcado

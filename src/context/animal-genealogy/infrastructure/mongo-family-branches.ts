@@ -392,7 +392,7 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
           },
         )
         .toArray(),
-      manualIds.size ? this.manual.findBirthDates([...manualIds], session) : [],
+      manualIds.size ? this.manual.findSummaries([...manualIds], session) : [],
     ]);
     const byId = new Map(animals.map((animal) => [animal.id, animal]));
     const manuals = new Map(
@@ -403,7 +403,7 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
         const relative = manuals.get(member.id);
         if (relative?.animalId !== (member.treeAnimalId ?? rootId))
           return member;
-        const result = { ...member };
+        const result = { ...member, name: relative.name };
         if (relative.birthDate) result.birthDate = relative.birthDate;
         else delete result.birthDate;
         return result;

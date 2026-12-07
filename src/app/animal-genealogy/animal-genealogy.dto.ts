@@ -15,6 +15,7 @@ import {
 import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import {
   type AddManualRelative,
+  type EditManualRelative,
   MANUAL_RELATIONSHIPS,
   MANUAL_RELATIVE_SEXES,
   type ManualRelationship,
@@ -105,9 +106,38 @@ export class AnimalGenealogyResponseDto {
 export class ManualRelativeDetailDto extends ManualRelativeResponseDto {
   @ApiProperty({ format: 'uuid' }) treeAnimalId: string;
   @ApiProperty() readOnly: boolean;
+  @ApiProperty({ type: String, nullable: true }) tutorName: string | null;
   @ApiPropertyOptional({ format: 'uri' }) photoUrl?: string;
   @ApiPropertyOptional({ description: 'Signed photo lifetime in seconds' })
   photoExpiresIn?: number;
+}
+
+export class EditManualRelativeDto implements EditManualRelative {
+  @ApiPropertyOptional({ maxLength: 100 })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsString()
+  @MaxLength(100)
+  name?: string;
+
+  @ApiPropertyOptional({ enum: MANUAL_RELATIVE_SEXES, nullable: true })
+  @IsOptional()
+  @IsIn(MANUAL_RELATIVE_SEXES)
+  sex?: ManualRelativeSex | null;
+
+  @ApiPropertyOptional({ type: String, format: 'date', nullable: true })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  birthDate?: string | null;
+
+  @ApiPropertyOptional()
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsBoolean()
+  isAlive?: boolean;
+
+  @ApiPropertyOptional({ type: String, format: 'date', nullable: true })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  deathDate?: string | null;
 }
 
 export class ManualRelativeDetailQuery {

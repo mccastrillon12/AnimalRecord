@@ -29,6 +29,7 @@ import {
 import { MANUAL_GENEALOGY_HISTORY } from '../../src/context/animal-genealogy/domain/manual-genealogy-history';
 import {
   MANUAL_RELATIVE_STORE,
+  type ManualRelativeProfile,
   type ManualRelativeRecord,
 } from '../../src/context/animal-genealogy/domain/manual-relative';
 import { MANUAL_PHOTO_STORAGE } from '../../src/context/animal-genealogy/domain/manual-relative-photo';
@@ -231,12 +232,23 @@ function fixture() {
         row?.animalId === animalId && !row.removedAt ? row : null,
       );
     },
-    findBirthDates: (ids: readonly string[]) =>
+    findSummaries: (ids: readonly string[]) =>
       Promise.resolve(
         [...manuals.values()].filter(
           (row) => ids.includes(row._id) && !row.removedAt,
         ),
       ),
+    creatorId: (row: ManualRelativeRecord) =>
+      Promise.resolve(row.createdByUserId ?? null),
+    tutorName: () => Promise.resolve('Tutor inicial'),
+    updateProfile: (
+      row: ManualRelativeRecord,
+      profile: ManualRelativeProfile,
+    ) => {
+      const saved = { ...row, ...profile };
+      manuals.set(row._id, saved);
+      return Promise.resolve(saved);
+    },
     replacePhoto: (
       animalId: string,
       id: string,
@@ -381,7 +393,7 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
   const branchOf = (response: request.Response) =>
     response.body as FamilyBranch;
 
-  it('loads a legacy manual child with its date and signed photo only through authorized trees', async () => {
+  it('shows a manual child’s edited profile and creator through authorized trees only', async () => {
     const birthDate = '2022-05-06';
     const branch = branchOf(
       await post(91)
@@ -437,21 +449,37 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
       [],
       f.session,
     );
+    const patch = (actor: string) =>
+      request(app.getHttpServer())
+        .patch(relativePath(thor))
+        .set('Authorization', `Bearer ${actor}`);
+    await patch('visitor').send({ name: 'Otro' }).expect(403);
+    const updated = { name: 'Lilo mayor', birthDate: '2022-05-12' };
+    await patch('owner')
+      .send(updated)
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({ ...updated, id: child.id });
+      });
     const directTree = await get(path(foreign), 'visitor').expect(200);
     expect(directTree.body).toMatchObject({
-      items: [{ children: [{ id: child.id, birthDate }] }],
+      items: [
+        {
+          children: [{ id: child.id, ...updated, parentIds: [thor, foreign] }],
+        },
+      ],
     });
     const connectedTree = await get(connected, 'visitor')
       .query({ section: 'family-branches' })
       .expect(200);
     expect(connectedTree.body).toMatchObject({
-      items: [{ children: [{ id: child.id, birthDate }] }],
+      items: [{ children: [{ id: child.id, ...updated }] }],
     });
 
     const details = {
       id: child.id,
-      name: 'Lilo',
-      birthDate,
+      ...updated,
+      tutorName: 'Tutor inicial',
       treeAnimalId: thor,
       sex: 'FEMALE',
       isAlive: false,

@@ -26,6 +26,7 @@ import {
   type ManualRelativePhoto,
 } from '../domain/manual-relative-photo';
 import {
+  type ManualRelativeProfile,
   type ManualRelativeRecord,
   type ManualRelativeStore,
 } from '../domain/manual-relative';
@@ -109,17 +110,107 @@ export class MongoManualRelatives
       .toArray();
   }
 
-  findBirthDates(ids: readonly string[], session?: ClientSession) {
+  findSummaries(ids: readonly string[], session?: ClientSession) {
     return this.collection()
       .find(
         { _id: { $in: [...ids] }, ...active },
         {
           ...readOptions,
           ...(session && { session }),
-          projection: { _id: 1, animalId: 1, birthDate: 1 },
+          projection: { _id: 1, animalId: 1, name: 1, birthDate: 1 },
         },
       )
       .toArray();
+  }
+
+  async creatorId(relative: ManualRelativeRecord): Promise<string | null> {
+    if (relative.createdByUserId) return relative.createdByUserId;
+    const { _id, animalId, relationship, createdAt } = relative;
+    if (relationship === 'CHILD') {
+      const requests = await this.database()
+        .collection<{ senderId: string }>('animal_genealogy_requests')
+        .find(
+          {
+            'source.animalId': animalId,
+            status: 'ACCEPTED',
+            'familyChild.manual._id': _id,
+            'familyChild.manual.animalId': animalId,
+          },
+          { ...readOptions, projection: { _id: 0, senderId: 1 } },
+        )
+        .limit(2)
+        .toArray();
+      if (requests.length)
+        return requests.length === 1 ? (requests[0].senderId ?? null) : null;
+    }
+    const timestamp = Date.parse(createdAt);
+    if (
+      !Number.isFinite(timestamp) ||
+      new Date(timestamp).toISOString() !== createdAt
+    )
+      return null;
+    const periods = await this.database()
+      .collection<{ ownerId: string }>('animal_ownership_periods')
+      .find(
+        {
+          animalId,
+          startedAtKnown: true,
+          startedAt: { $lt: createdAt },
+          $or: [
+            { status: 'ACTIVE', endedAt: { $exists: false } },
+            { status: 'CLOSED', endedAt: { $gt: createdAt } },
+          ],
+        },
+        { ...readOptions, projection: { _id: 0, ownerId: 1 } },
+      )
+      .limit(2)
+      .toArray();
+    return periods.length === 1 ? (periods[0].ownerId ?? null) : null;
+  }
+
+  async tutorName(creatorId: string): Promise<string | null> {
+    const tutor = await this.database()
+      .collection<{ id: string; name?: string }>('users')
+      .findOne(
+        { id: creatorId },
+        { ...readOptions, projection: { _id: 0, name: 1 } },
+      );
+    return typeof tutor?.name === 'string' ? tutor.name.trim() || null : null;
+  }
+
+  updateProfile(
+    current: ManualRelativeRecord,
+    profile: ManualRelativeProfile,
+    creatorId: string,
+  ) {
+    const fields = Object.entries(profile);
+    const present = Object.fromEntries(
+      fields.filter(([, value]) => value !== undefined),
+    );
+    const cleared = Object.fromEntries(
+      fields
+        .filter(([, value]) => value === undefined)
+        .map(([field]) => [field, ''] as const),
+    );
+    return this.collection().findOneAndUpdate(
+      {
+        _id: current._id,
+        animalId: current.animalId,
+        ...active,
+        createdByUserId: current.createdByUserId ?? { $exists: false },
+        detailsRevision: current.detailsRevision ?? { $exists: false },
+      },
+      {
+        $set: { ...present, createdByUserId: creatorId },
+        $inc: { detailsRevision: 1 },
+        ...(Object.keys(cleared).length && { $unset: cleared }),
+      },
+      {
+        writeConcern: { w: 'majority' },
+        collation: readOptions.collation,
+        returnDocument: 'after',
+      },
+    );
   }
 
   async save(
