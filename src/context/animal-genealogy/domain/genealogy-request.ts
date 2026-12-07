@@ -49,6 +49,7 @@ export type FamilyPartnerRequestInput = {
   rootAnimalId?: string;
   candidateAnimalId: string;
   childAnimalId?: string;
+  manualChildId?: string;
   inviteChildrenSeparately?: boolean;
 };
 export type GenealogyRequestCommand =

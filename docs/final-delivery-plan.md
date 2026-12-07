@@ -8,6 +8,17 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-07. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Solicitud de pareja con una cría manual, 2026-12-07.** Base
+  `8b6e28a` de `origin/main` en `feature/genealogy-manual-child-completion`.
+  `partner-requests` admite `manualChildId` desde el árbol de origen.
+  La aceptación guarda la pareja, actualiza `parentIds` de la cría
+  seleccionada y sincroniza la ficha manual sin cambiar sus IDs.
+  Pasaron compilación, ESLint y 526 pruebas en 25 suites. Las pruebas
+  HTTP con Mongo simulado cubren ambas lecturas, selección entre
+  hermanos, permisos, reintentos, rechazo y cancelación.
+  **Siguiente.** Validar el envío desde «Pareja 1» y la lectura de ambos
+  tutores en Flutter. [Guía breve](./frontend-genealogy-manual-child-completion.md).
+
 - **Búsqueda y vinculación iniciada por la cría, 2026-12-07.** Base
   `070af6e` de `origin/main` en `feature/genealogy-child-first-and-search`.
   Buscar ID devuelve todas las coincidencias por prefijo en `items`.

@@ -621,6 +621,12 @@ a la cría seleccionada. `family-completion-requests` permite iniciar
 con los tres UUID cuando el cliente aún carece del ID de rama.
 [Flujo para Flutter](./frontend-genealogy-family-completion.md).
 
+Para una cría manual, el tutor del árbol de origen usa `manualChildId`
+en `partner-requests` de la rama existente. La aceptación del candidato
+registrado agrega su ID a `parentIds` de la cría seleccionada y sincroniza
+la ficha manual con la pareja dentro de la misma transacción.
+[Instrucciones para Flutter](./frontend-genealogy-manual-child-completion.md).
+
 La cría registrada puede iniciar su primera filiación con
 `POST /animals/{childAnimalId}/genealogy/first-parent-requests` y
 `{ parentAnimalId }`. La primera aceptación crea la rama con el

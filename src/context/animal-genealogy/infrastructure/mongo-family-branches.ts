@@ -265,6 +265,15 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
       : null;
   }
 
+  async hasRootManualChild(
+    rootId: string,
+    childId: string,
+    session: ClientSession,
+  ) {
+    const child = await this.manual.find(rootId, childId, session);
+    return child?.anchorId === rootId && child.relationship === 'CHILD';
+  }
+
   async appendApprovedChild(
     previous: FamilyBranch | null,
     branch: FamilyBranch,

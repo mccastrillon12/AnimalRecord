@@ -196,7 +196,14 @@ export class GenealogyRequests {
       throw new InvalidArgumentError(
         'Provide the family branch or its root and confirmed child',
       );
-    if (input.childAnimalId && input.inviteChildrenSeparately)
+    if (input.manualChildId && input.childAnimalId)
+      throw new InvalidArgumentError(
+        'Choose either a registered child or a manual child',
+      );
+    if (
+      (input.childAnimalId || input.manualChildId) &&
+      input.inviteChildrenSeparately
+    )
       throw new InvalidArgumentError(
         'Choose either a selected child or separate invitations',
       );
