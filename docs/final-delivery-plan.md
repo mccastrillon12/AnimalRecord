@@ -8,6 +8,17 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-07. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Eliminación manual y por ID en Genealogía, 2026-12-07.** Base
+  `5e70033` de `origin/main` en `feature/genealogy-family-unlink`.
+  El DELETE de miembros aplica los seis casos documentados de pareja,
+  progenitor y cría. Conserva las fichas registradas y el ID de la rama.
+  Cada tutor afectado recibe un aviso con el nombre de quien eliminó.
+  Las escrituras y los avisos son transaccionales e idempotentes.
+  Pasaron compilación, ESLint y 539 pruebas en 25 suites.
+  **Siguiente.** Validar en Flutter los tres tipos de acción y la
+  navegación de la campanita tras el despliegue.
+  [Guía breve](./frontend-genealogy-family-removal.md).
+
 - **Crear manualmente el segundo progenitor, 2026-12-07.** Base
   `1d3634f` de `origin/main` en `feature/genealogy-manual-second-parent`.
   `/family-branches/{id}/partner` acepta `childAnimalId` con

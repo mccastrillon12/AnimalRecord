@@ -627,6 +627,13 @@ registrado agrega su ID a `parentIds` de la cría seleccionada y sincroniza
 la ficha manual con la pareja dentro de la misma transacción.
 [Instrucciones para Flutter](./frontend-genealogy-manual-child-completion.md).
 
+El DELETE de miembros con `familyBranchId` aplica las eliminaciones
+de pareja, progenitor y cría en la rama seleccionada. Guarda los cambios
+de filiación, el retiro manual cuando corresponde y un aviso por tutor
+en una transacción. La operación conserva el ID de la rama y las fichas
+registradas. El aviso informativo guarda el nombre visible de quien
+eliminó. [Contrato de eliminación para Flutter](./frontend-genealogy-family-removal.md).
+
 Para crear manualmente el segundo progenitor desde el primer progenitor
 o la cría registrada, usa `/family-branches/{id}/partner` con
 `type: "MANUAL"` y `childAnimalId`. La operación verifica la filiación

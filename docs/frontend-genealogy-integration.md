@@ -90,6 +90,10 @@ La ficha devuelve `tutorName` y el tutor creador puede editar desde el
 
 ## Retirar o reemplazar la pareja
 
+Para eliminar una pareja, un progenitor o una cría dentro de la rama con
+aviso a los tutores, usa la
+[guía de eliminación por rama](./frontend-genealogy-family-removal.md).
+
 Al completar el segundo progenitor, refresca `children[].parentIds` y la
 bandeja. [Guía breve de filiación y corrección](./frontend-genealogy-second-parent.md).
 

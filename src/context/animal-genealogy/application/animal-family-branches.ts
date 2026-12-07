@@ -27,6 +27,7 @@ import {
 } from '../domain/genealogy-request';
 import { registeredLink } from '../domain/registered-genealogy';
 import { manualRelativeFields } from './animal-genealogy';
+import type { FamilyRemoval } from '../domain/family-removal';
 
 function branchOperationId(actor: string, animalId: string, key: string) {
   if (!isUuid(key))
@@ -79,6 +80,36 @@ export class AnimalFamilyBranches {
       periodId,
       readOnly: true,
     };
+  }
+
+  removeMember(
+    actor: string,
+    animalId: string,
+    branchId: string,
+    memberId: string,
+    relationship: FamilyRemoval,
+    key: string,
+  ) {
+    const operationId = branchOperationId(actor, animalId, key);
+    const fingerprint = createHash('sha256')
+      .update(
+        JSON.stringify(['REMOVE_MEMBER', branchId, memberId, relationship]),
+      )
+      .digest('hex');
+    return this.writes.run(
+      [animalId],
+      actor,
+      () =>
+        this.parentRequests.removeFamilyMember(actor, {
+          animalId,
+          branchId,
+          memberId,
+          relationship,
+          operationId,
+          fingerprint,
+        }),
+      { kind: 'GENEALOGY_REGISTERED_UNLINK' },
+    );
   }
 
   create(

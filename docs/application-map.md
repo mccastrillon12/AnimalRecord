@@ -52,6 +52,10 @@ La solicitud conjunta consulta el vínculo registrado y el antecedente de
 consentimiento de la cría, y guarda la pareja y la filiación en la misma
 transacción. El índice de aprobadores de pareja se prepara en el arranque
 de genealogía.
+La eliminación por rama escribe sus cambios de vínculos y los avisos
+informativos en la misma transacción. La campanita guarda el nombre de
+quien eliminó y el animal propio desde el que cada tutor puede abrir
+su genealogía.
 La edición separa el creador del pariente manual del propietario vigente
 del árbol. `MongoManualRelatives` lee el nombre del creador en `users`.
 Para registros anteriores comprueba solicitudes aceptadas o períodos de

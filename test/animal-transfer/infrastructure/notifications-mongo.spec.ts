@@ -42,6 +42,7 @@ describe('Notification Mongo query contracts, no Mongo connection', () => {
       'animalId',
       'calendarEventId',
       'createdAt',
+      'genealogyRemoval',
       'genealogyRequestId',
       'itemIds',
       'readAt',

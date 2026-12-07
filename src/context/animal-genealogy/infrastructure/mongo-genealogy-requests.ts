@@ -19,7 +19,14 @@ import { ConflictError } from '../../shared/domain/errors/ConflictError';
 import { DomainError } from '../../shared/domain/DomainError';
 import { ForbiddenError } from '../../shared/domain/errors/ForbiddenError';
 import { ResourceNotFoundError } from '../../shared/domain/errors/ResourceNotFoundError';
-import type { NotificationRecord } from '../../notification/domain/notification';
+import {
+  GENEALOGY_REMOVAL_NOTICE,
+  type NotificationRecord,
+} from '../../notification/domain/notification';
+import {
+  planFamilyRemoval,
+  type FamilyRemovalCommand,
+} from '../domain/family-removal';
 import type { PushOutbox } from '../../notification/domain/notification-push';
 import {
   genealogyPartialApprovalNotice,
@@ -348,6 +355,64 @@ export class MongoGenealogyRequests
         }
       },
     });
+  }
+
+  async removeFamilyMember(actorId: string, command: FamilyRemovalCommand) {
+    const { animalId, branchId, operationId, fingerprint } = command;
+    const replay = (session?: ClientSession) =>
+      this.branches.replay(animalId, operationId, fingerprint, session);
+    try {
+      await this.transaction(async (session) => {
+        const actor = (await this.animals([animalId], session)).get(animalId);
+        if (actor?.ownerId !== actorId)
+          throw new ForbiddenError(
+            'The initiating animal must belong to the requester',
+          );
+        if (await replay(session)) return;
+        const previous = await this.branches.findInTransaction(
+          branchId,
+          session,
+        );
+        if (!previous)
+          throw new ResourceNotFoundError('Family branch was not found');
+        const plan = planFamilyRemoval(previous, command);
+        const animals = await this.animals(
+          [...new Set([...plan.affected, ...plan.manualOrigins])],
+          session,
+        );
+        if (plan.manualOrigins.some((id) => !animals.has(id)))
+          throw unavailable();
+        const ids = [...animals.keys()];
+        const owners = await this.owners(ids, session);
+        await this.fenceOwners(ids, animals, owners, session);
+        const actorName = await this.userName(actorId, session);
+        await this.branches.saveRemoval(previous, plan, command, session);
+
+        // One inbox item per account. For the initiator, keep the animal used in the request.
+        const recipients = new Map([[actorId, animalId]]);
+        for (const id of plan.affected) {
+          const ownerId = owners.get(id)?.ownerId;
+          if (ownerId && !recipients.has(ownerId)) recipients.set(ownerId, id);
+        }
+        const createdAt = new Date().toISOString();
+        await this.notices().insertMany(
+          Array.from(recipients, ([userId, recipientAnimalId]) => ({
+            _id: uuidFromKey(`genealogy-removal/${userId}`, operationId),
+            userId,
+            animalId: recipientAnimalId,
+            genealogyRemoval: { familyBranchId: branchId, actorName },
+            type: GENEALOGY_REMOVAL_NOTICE,
+            itemIds: [],
+            title: 'Vínculo de genealogía eliminado',
+            text: `${actorName ?? 'Un tutor'} eliminó un vínculo de genealogía.`,
+            createdAt,
+          })),
+          { session },
+        );
+      });
+    } catch (error) {
+      if (!duplicateKey(error) || !(await replay())) throw error;
+    }
   }
 
   applyManualParent(
@@ -1871,6 +1936,11 @@ export class MongoGenealogyRequests
       session,
     );
     if (!branch || branch.partnershipEnded) return false;
+    if (
+      proposal.linkExistingChild &&
+      !branch.children.some(({ id }) => id === proposal.member.id)
+    )
+      return false;
     if (proposal.partnerRequestId)
       return branch.confirmedPartnerRequestId === proposal.partnerRequestId;
     if (proposal.partner === null)

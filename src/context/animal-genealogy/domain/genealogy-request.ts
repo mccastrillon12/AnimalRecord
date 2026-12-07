@@ -7,6 +7,7 @@ import type {
   FamilyMemberInput,
 } from './family-branch';
 import type { ManualRelativeRecord } from './manual-relative';
+import type { FamilyRemovalCommand } from './family-removal';
 import { v5 as uuidFromKey } from 'uuid';
 
 export const GENEALOGY_REQUESTS = Symbol('GenealogyRequests');
@@ -221,6 +222,10 @@ export interface GenealogyRequestStore {
 }
 
 export interface FamilyParentRequests {
+  removeFamilyMember(
+    actorId: string,
+    command: FamilyRemovalCommand,
+  ): Promise<void>;
   applyCompletion(
     actorId: string,
     change: FamilyBranchChange,

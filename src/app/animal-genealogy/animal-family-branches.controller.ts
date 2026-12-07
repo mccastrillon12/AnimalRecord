@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Header,
   Headers,
@@ -18,6 +19,7 @@ import {
   ApiCreatedResponse,
   ApiHeader,
   ApiOkResponse,
+  ApiNoContentResponse,
   ApiOperation,
   ApiProperty,
   ApiPropertyOptional,
@@ -42,6 +44,10 @@ import {
   type FamilyMemberInput,
 } from '../../context/animal-genealogy/domain/family-branch';
 import { InvalidArgumentError } from '../../context/shared/domain/errors/InvalidArgumentError';
+import {
+  FAMILY_REMOVALS,
+  type FamilyRemoval,
+} from '../../context/animal-genealogy/domain/family-removal';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import type { AuthenticatedRequest } from '../shared/authenticated-request';
 import {
@@ -50,6 +56,11 @@ import {
 } from './animal-genealogy.dto';
 
 const memberTypes = ['MANUAL', 'REGISTERED'] as const;
+class FamilyRemovalQuery {
+  @ApiProperty({ enum: FAMILY_REMOVALS })
+  @IsIn(FAMILY_REMOVALS)
+  relationship: FamilyRemoval;
+}
 class FamilyMemberDetailsDto extends OmitType(CreateManualRelativeDto, [
   'anchorId',
   'familyPartnerId',
@@ -457,6 +468,36 @@ export class FamilyChildRequestsController {
 @ApiBearerAuth('access-token')
 export class AnimalFamilyBranchesController {
   constructor(private readonly branches: AnimalFamilyBranches) {}
+
+  @Delete(':familyBranchId/members/:memberId')
+  @HttpCode(204)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary: 'Remove a confirmed relationship in this family branch',
+  })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    schema: { type: 'string', format: 'uuid' },
+  })
+  @ApiNoContentResponse()
+  removeMember(
+    @Request() req: AuthenticatedRequest,
+    @Param('animalId', ParseUUIDPipe) animalId: string,
+    @Param('familyBranchId', ParseUUIDPipe) branchId: string,
+    @Param('memberId', ParseUUIDPipe) memberId: string,
+    @Query() query: FamilyRemovalQuery,
+    @Headers('Idempotency-Key') key: string,
+  ) {
+    return this.branches.removeMember(
+      req.user.id,
+      animalId,
+      branchId,
+      memberId,
+      query.relationship,
+      key,
+    );
+  }
 
   @Post(':familyBranchId/manual-children/:manualId/second-parent')
   @HttpCode(204)

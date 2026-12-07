@@ -10,6 +10,7 @@ import {
   NOTIFICATION_TYPES,
   GENEALOGY_SENDER_DECISION_NOTICES,
   genealogyNoticeType,
+  GENEALOGY_REMOVAL_NOTICE,
   validVaccinationReminder,
   CALENDAR_REMINDER_NOTICE,
   VACCINATION_REMINDER_NOTICE,
@@ -77,6 +78,7 @@ function response(
   )
     throw corrupt();
   const genealogy = genealogyNoticeType(row.type);
+  const removal = row.type === GENEALOGY_REMOVAL_NOTICE;
   const genealogyDecision = GENEALOGY_SENDER_DECISION_NOTICES.some(
     (type) => type === row.type,
   );
@@ -90,7 +92,12 @@ function response(
       : row.calendarEventId !== undefined) ||
     genealogy !== isUuid(row.genealogyRequestId ?? '') ||
     (!genealogy && row.genealogyRequestId !== undefined) ||
-    (genealogy || vaccination
+    (removal
+      ? !isUuid(row.genealogyRemoval?.familyBranchId ?? '') ||
+        (row.genealogyRemoval?.actorName !== null &&
+          typeof row.genealogyRemoval?.actorName !== 'string')
+      : row.genealogyRemoval !== undefined) ||
+    (genealogy || vaccination || removal
       ? !isUuid(row.animalId ?? '') ||
         row.transferId !== undefined ||
         row.itemIds.length !== 0
@@ -104,13 +111,19 @@ function response(
   return {
     id: row._id,
     ...(genealogy && { genealogyRequestId: row.genealogyRequestId }),
+    ...(removal && {
+      genealogyRemoval: {
+        familyBranchId: row.genealogyRemoval!.familyBranchId,
+        actorName: row.genealogyRemoval!.actorName,
+      },
+    }),
     ...(genealogyDecision && {
       responderName:
         typeof row.responderName === 'string' ? row.responderName : null,
     }),
     ...(vaccination && { vaccinationReminder: row.vaccinationReminder }),
     ...(calendar && { calendarEventId: row.calendarEventId }),
-    ...(genealogy || vaccination
+    ...(genealogy || vaccination || removal
       ? { animalId: row.animalId }
       : !calendar && { transferId: row.transferId }),
     type: row.type,

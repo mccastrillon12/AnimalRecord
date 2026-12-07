@@ -288,6 +288,14 @@ export class MongoRegisteredGenealogy
     }
   }
 
+  async deleteFamilyLinks(linkIds: string[], session: ClientSession) {
+    await this.lockTopology(session, this.connection);
+    if (linkIds.length)
+      await this.db()
+        .collection<RegisteredGenealogyLink>(registeredLinks.name)
+        .deleteMany({ _id: { $in: linkIds } }, { session });
+  }
+
   private async fenceRelatedAnimal(animalId: string, session: ClientSession) {
     const controls = this.db().collection<AnimalOwnershipControlEntity>(
       'animal_ownership_controls',
