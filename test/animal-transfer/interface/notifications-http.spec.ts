@@ -132,6 +132,54 @@ describe('Notification inbox HTTP with real service/adapter and simulated storag
       .set('Authorization', 'Bearer other')
       .expect(404);
   });
+  it('returns the genealogy deletion notice and the name saved with the action', async () => {
+    const id = f.id(222);
+    const animalId = f.id(223);
+    const genealogyRemoval = {
+      familyBranchId: f.id(224),
+      actorName: 'María Ruiz',
+    };
+    f.rows.push({
+      _id: id,
+      userId: otpActor,
+      type: 'ANIMAL_GENEALOGY_LINK_REMOVED',
+      animalId,
+      genealogyRemoval,
+      itemIds: [],
+      title: 'Vínculo de genealogía eliminado',
+      text: 'María Ruiz eliminó un vínculo de genealogía.',
+      createdAt: '2026-10-30T14:00:00.000Z',
+    });
+    const client = request(app.getHttpServer());
+    await client
+      .get('/notifications')
+      .set('Authorization', 'Bearer actor')
+      .expect(200)
+      .expect(({ body }) => {
+        const { items } = body as { items: Record<string, unknown>[] };
+        expect(items.find((item) => item.id === id)).toMatchObject({
+          genealogyRemoval,
+          animalId,
+        });
+      });
+    await client
+      .get(`/notifications/${id}`)
+      .set('Authorization', 'Bearer other')
+      .expect(404);
+    await client
+      .patch(`/notifications/${id}/read`)
+      .set('Authorization', 'Bearer actor')
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          genealogyRemoval,
+          animalId,
+          readAt: expect.any(String) as unknown,
+        });
+        expect(body).not.toHaveProperty('genealogyRequestId');
+      });
+  });
+
   it('shares the inbox and unread count with genealogy while keeping its public references separate', async () => {
     const id = f.id(200);
     f.rows.push({

@@ -83,6 +83,8 @@ function matches(row: Row, filter: Row): boolean {
       return (value as Row[]).some((clause) => matches(row, clause));
     if (field === '$and')
       return (value as Row[]).every((clause) => matches(row, clause));
+    if (field === '$nor')
+      return !(value as Row[]).some((clause) => matches(row, clause));
     return values(row, field.split('.')).some((actual) => {
       if (value && typeof value === 'object') {
         const predicate = value as {
@@ -156,6 +158,12 @@ function collection(rows: Row[]) {
       if (index !== -1) rows.splice(index, 1);
       return Promise.resolve({ deletedCount: Number(index !== -1) });
     },
+    deleteMany: (filter: Row) => {
+      const retained = rows.filter((row) => !matches(row, filter));
+      const deletedCount = rows.length - retained.length;
+      rows.splice(0, rows.length, ...retained);
+      return Promise.resolve({ deletedCount });
+    },
   };
 }
 
@@ -202,6 +210,7 @@ function fixture() {
   const animalRows = collection(animals);
   const ownerRows = collection([
     { id: 'owner', name: 'Tutor propio' },
+    { id: 'third', name: 'Tutor de Pelos' },
     {
       id: 'other',
       name: 'Lorena Villa',
@@ -221,7 +230,7 @@ function fixture() {
     update: { $set?: Row; $unset?: Row; $inc?: Record<string, number> },
   ) => {
     const row = rows.find((entry) => matches(entry, filter));
-    if (!row) return Promise.resolve({ modifiedCount: 0 });
+    if (!row) return Promise.resolve({ matchedCount: 0, modifiedCount: 0 });
     for (const [key, value] of Object.entries(update.$set ?? {})) {
       if (key.endsWith('.approvals'))
         (row[key.split('.')[0]] as Row).approvals = value;
@@ -230,7 +239,7 @@ function fixture() {
     for (const key of Object.keys(update.$unset ?? {})) delete row[key];
     for (const [key, step] of Object.entries(update.$inc ?? {}))
       row[key] = Number(row[key] ?? 0) + step;
-    return Promise.resolve({ modifiedCount: 1 });
+    return Promise.resolve({ matchedCount: 1, modifiedCount: 1 });
   };
   const updateBranches = (
     filter: Row,
@@ -415,6 +424,7 @@ function fixture() {
     photoStorage,
     linkRows,
     familyBranches,
+    noticeRows: () => otherCollections.get('notifications') ?? [],
     ownershipPeriods,
     branchList,
     manualList,
@@ -1026,6 +1036,273 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       f.animals[1].ownerId = 'other';
       f.animals[2].ownerId = 'third';
     }
+
+    describe('removes family links and sends one notice per affected tutor', () => {
+      function unlink(
+        animalId: string,
+        owner: string,
+        branchId: string,
+        memberId: string,
+        relationship: string,
+      ) {
+        return request(app.getHttpServer())
+          .delete(`${branches(animalId)}/${branchId}/members/${memberId}`)
+          .set('Authorization', `Bearer ${owner}`)
+          .set('Idempotency-Key', uuid(361))
+          .query({ relationship });
+      }
+
+      function notices(
+        branchId: string,
+        expected: [string, string][],
+        actorName: string,
+      ) {
+        const items = f
+          .noticeRows()
+          .filter(({ type }) => type === 'ANIMAL_GENEALOGY_LINK_REMOVED');
+        expect(
+          items.map(({ userId, animalId }) => [userId, animalId]).sort(),
+        ).toEqual(expected.sort());
+        for (const item of items)
+          expect(item).toMatchObject({
+            genealogyRemoval: { familyBranchId: branchId, actorName },
+          });
+      }
+
+      async function registeredFamily() {
+        const branchId = await linkFirstChild();
+        const pair = await selectPartner(zeus, 'owner', branchId).expect(201);
+        await decide(requestIdOf(pair), 'other').expect(200);
+        return branchId;
+      }
+
+      it.each([
+        ['PARTNER', zeus, 'owner', athena, zeus, 'Tutor propio'],
+        ['PARENT', pelos, 'third', athena, zeus, 'Tutor de Pelos'],
+        ['PARENT', pelos, 'third', zeus, athena, 'Tutor de Pelos'],
+        ['CHILD', athena, 'other', pelos, zeus, 'Lorena Villa'],
+      ])(
+        'removes a registered %s from the family and preserves the other links',
+        async (
+          relationship,
+          initiator,
+          actor,
+          member,
+          retainedParent,
+          actorName,
+        ) => {
+          const branchId = await registeredFamily();
+          await unlink(
+            initiator,
+            'stranger',
+            branchId,
+            member,
+            relationship,
+          ).expect(403);
+          const deleted = await unlink(
+            initiator,
+            actor,
+            branchId,
+            member,
+            relationship,
+          );
+          expect({
+            status: deleted.status,
+            body: deleted.body as unknown,
+          }).toEqual({ status: 204, body: {} });
+          await unlink(initiator, actor, branchId, member, relationship).expect(
+            204,
+          );
+          const after = await readFamily(branchId);
+          const retainedIndex = retainedParent === zeus ? 0 : 1;
+          if (relationship === 'CHILD') {
+            expect(after.familyBranches[0].items[0]).toMatchObject({
+              id: branchId,
+              partner: { id: athena },
+              children: [],
+            });
+            expect(after.familyBranches[1]).toEqual(after.familyBranches[0]);
+            expect(after.familyBranches[2].items).toEqual([]);
+            expect(after.registeredLinks[2].items).toEqual([]);
+            expect(
+              after.registeredLinks[0].items.map(
+                ({ relationship }) => relationship,
+              ),
+            ).toEqual(['PARTNER']);
+          } else {
+            expect(after.familyBranches[retainedIndex].items[0]).toMatchObject({
+              id: branchId,
+              root: { id: retainedParent },
+              partner: null,
+              children: [{ id: pelos, parentIds: [retainedParent] }],
+            });
+            expect(after.familyBranches[2]).toEqual(
+              after.familyBranches[retainedIndex],
+            );
+            expect(after.familyBranches[1 - retainedIndex].items).toEqual([]);
+            expect(
+              after.registeredLinks[2].items.map(
+                ({ relativeAnimalId }) => relativeAnimalId,
+              ),
+            ).toEqual([retainedParent]);
+            expect(after.registeredLinks[1 - retainedIndex].items).toEqual([]);
+          }
+          expect(f.animals.map(({ id }) => id)).toEqual([
+            zeus,
+            athena,
+            pelos,
+            foreign,
+          ]);
+          notices(
+            branchId,
+            [
+              ['owner', zeus],
+              ['other', athena],
+              ['third', pelos],
+            ],
+            actorName,
+          );
+        },
+      );
+
+      it.each([
+        ['PARTNER', zeus, 'owner', 'Tutor propio'],
+        ['PARENT', pelos, 'third', 'Tutor de Pelos'],
+      ])(
+        'removes a manual %s and retains the registered parent and child',
+        async (relationship, initiator, actor, actorName) => {
+          const branchId = await linkFirstChild();
+          const filled = branchOf(
+            await post(`${branches(zeus)}/${branchId}/partner`, 'owner', 362)
+              .send({
+                type: 'MANUAL',
+                childAnimalId: pelos,
+                details: { name: 'Athena' },
+              })
+              .expect(201),
+          );
+          const manualId = filled.partner!.id;
+          await unlink(
+            initiator,
+            actor,
+            branchId,
+            manualId,
+            relationship,
+          ).expect(204);
+          await unlink(
+            initiator,
+            actor,
+            branchId,
+            manualId,
+            relationship,
+          ).expect(204);
+          const after = await readFamily(branchId);
+          expect(after.familyBranches[0].items[0]).toMatchObject({
+            id: branchId,
+            partner: null,
+            children: [{ id: pelos, parentIds: [zeus] }],
+          });
+          expect(after.familyBranches[2]).toEqual(after.familyBranches[0]);
+          expect(await f.manual.find(zeus, manualId)).toBeNull();
+          expect(
+            after.registeredLinks[2].items.map(
+              ({ relativeAnimalId }) => relativeAnimalId,
+            ),
+          ).toEqual([zeus]);
+          notices(
+            branchId,
+            [
+              ['owner', zeus],
+              ['third', pelos],
+            ],
+            actorName,
+          );
+        },
+      );
+
+      it('removes a manual child from both parents while preserving the pair', async () => {
+        useThreeOwners();
+        const branch = branchOf(
+          await post(branches(zeus), 'owner', 362)
+            .send({ child: { type: 'MANUAL', details: { name: 'Pelos' } } })
+            .expect(201),
+        );
+        const manualId = branch.children[0].id;
+        const pair = await post(
+          `${branches(zeus)}/${branch.id}/partner-requests`,
+          'owner',
+          363,
+        )
+          .send({ candidateAnimalId: athena, manualChildId: manualId })
+          .expect(201);
+        await decide(requestIdOf(pair), 'other').expect(200);
+        await unlink(zeus, 'owner', branch.id, manualId, 'CHILD').expect(204);
+        const after = await readFamily(branch.id);
+        expect(after.familyBranches[0].items[0]).toMatchObject({
+          id: branch.id,
+          partner: { id: athena },
+          children: [],
+        });
+        expect(after.familyBranches[1]).toEqual(after.familyBranches[0]);
+        expect(await f.manual.find(zeus, manualId)).toBeNull();
+        notices(
+          branch.id,
+          [
+            ['owner', zeus],
+            ['other', athena],
+          ],
+          'Tutor propio',
+        );
+      });
+
+      it('deduplicates affected animals of the same tutor', async () => {
+        const branch = branchOf(
+          await post(branches(zeus), 'owner', 362)
+            .send({ child: registered(pelos) })
+            .expect(201),
+        );
+        await post(`${branches(zeus)}/${branch.id}/partner`, 'owner', 363)
+          .send(registered(athena))
+          .expect(201);
+        await unlink(zeus, 'owner', branch.id, athena, 'PARTNER').expect(204);
+        notices(branch.id, [['owner', zeus]], 'Tutor propio');
+      });
+
+      it('keeps the same registered pair where it remains confirmed in another branch', async () => {
+        const first = branchOf(
+          await post(branches(zeus), 'owner', 364)
+            .send({ child: registered(pelos) })
+            .expect(201),
+        );
+        const second = branchOf(
+          await post(branches(zeus), 'owner', 365).send({}).expect(201),
+        );
+        for (const [index, branch] of [first, second].entries())
+          await post(
+            `${branches(zeus)}/${branch.id}/partner`,
+            'owner',
+            366 + index,
+          )
+            .send(registered(athena))
+            .expect(201);
+        const pair = registeredLink(
+          { id: zeus, sex: '' },
+          { id: athena, sex: '' },
+          'PARTNER',
+          at,
+        );
+        f.linkRows.push(pair);
+        await unlink(zeus, 'owner', first.id, athena, 'PARTNER').expect(204);
+        expect(f.linkRows).toContainEqual(pair);
+        await get(branches(athena), 'owner')
+          .expect(200)
+          .expect(({ body }) => {
+            expect(body).toMatchObject({
+              items: [{ id: second.id, partner: { id: athena } }],
+            });
+          });
+      });
+    });
 
     describe('creating a manual second parent from the registered family', () => {
       const manualAthena = {

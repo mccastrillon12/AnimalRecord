@@ -25,6 +25,10 @@ import {
   type PendingFamilyPartner,
 } from '../domain/family-branch';
 import { MongoManualRelatives } from './mongo-manual-relatives';
+import type {
+  FamilyRemovalCommand,
+  planFamilyRemoval,
+} from '../domain/family-removal';
 import {
   animalLifeProjection,
   MongoRegisteredGenealogy,
@@ -495,6 +499,67 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     return receipt.branch;
   }
 
+  async saveRemoval(
+    previous: FamilyBranch,
+    plan: ReturnType<typeof planFamilyRemoval>,
+    command: FamilyRemovalCommand,
+    session: ClientSession,
+  ) {
+    const partner = previous.partner;
+    const preservedPair =
+      plan.pairLinkId &&
+      partner &&
+      (await this.rows().findOne(
+        {
+          _id: { $ne: previous.id },
+          'root.type': 'REGISTERED',
+          'partner.type': 'REGISTERED',
+          partnershipEnded: { $ne: true },
+          $or: [
+            { 'root.id': previous.root.id, 'partner.id': partner.id },
+            { 'root.id': partner.id, 'partner.id': previous.root.id },
+          ],
+        },
+        { ...readOptions, session, projection: { _id: 1 } },
+      ));
+    await this.registered.deleteFamilyLinks(
+      preservedPair
+        ? plan.linkIds.filter((id) => id !== plan.pairLinkId)
+        : plan.linkIds,
+      session,
+    );
+    await this.writeBranch(previous, plan.branch, session);
+    for (const { child, parentIds } of plan.changedManualChildren) {
+      const relative = await this.manual.find(
+        child.treeAnimalId ?? previous.root.id,
+        child.id,
+        session,
+      );
+      if (!relative)
+        throw new ConflictError(
+          'A manual child in the family branch is missing',
+        );
+      await this.manual.setFamilyParents(relative, parentIds, session);
+    }
+    for (const member of plan.retired) {
+      const relative = await this.manual.find(
+        member.treeAnimalId ?? previous.root.id,
+        member.id,
+        session,
+      );
+      if (relative) await this.manual.retire(relative, session);
+    }
+    await this.receipts().insertOne(
+      {
+        _id: command.operationId,
+        rootId: command.animalId,
+        fingerprint: command.fingerprint,
+        branch: plan.branch,
+      },
+      { session },
+    );
+  }
+
   async apply(
     change: FamilyBranchChange,
     hooks?: {
@@ -597,7 +662,7 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     const result = await this.rows().replaceOne(
       {
         _id: branch.id,
-        'root.id': branch.root.id,
+        'root.id': previous.root.id,
         revision: previous.revision,
       },
       row,

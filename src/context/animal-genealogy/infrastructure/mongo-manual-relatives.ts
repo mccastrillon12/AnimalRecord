@@ -348,6 +348,32 @@ export class MongoManualRelatives
     });
   }
 
+  async setFamilyParents(
+    relative: ManualRelativeRecord,
+    parentIds: readonly string[],
+    session: ClientSession,
+  ) {
+    const anchorId = parentIds.includes(relative.anchorId)
+      ? relative.anchorId
+      : parentIds[0];
+    const other = parentIds.find((id) => id !== anchorId);
+    const result = await this.collection().updateOne(
+      {
+        _id: relative._id,
+        animalId: relative.animalId,
+        relationship: 'CHILD',
+        ...active,
+      },
+      {
+        $set: { anchorId, ...(other && { familyPartnerId: other }) },
+        ...(!other && { $unset: { familyPartnerId: '' } }),
+      },
+      { session },
+    );
+    if (!result.matchedCount)
+      throw new ConflictError('A manual child in the family branch is missing');
+  }
+
   async linkFamilyChildren(
     animalId: string,
     childIds: string[],

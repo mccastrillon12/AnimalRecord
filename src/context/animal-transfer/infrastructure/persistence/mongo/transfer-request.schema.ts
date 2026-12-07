@@ -9,6 +9,7 @@ import {
 import {
   NOTIFICATION_TYPES,
   genealogyNoticeType,
+  GENEALOGY_REMOVAL_NOTICE,
   NotificationRecord,
   VACCINATION_REMINDER_NOTICE,
   CALENDAR_REMINDER_NOTICE,
@@ -148,6 +149,7 @@ export const TransferNoticeSchema = new Schema<TransferNotice>(
       required: function (this: TransferNotice) {
         return (
           !genealogyNoticeType(this.type) &&
+          this.type !== GENEALOGY_REMOVAL_NOTICE &&
           this.type !== VACCINATION_REMINDER_NOTICE &&
           this.type !== CALENDAR_REMINDER_NOTICE
         );
@@ -164,11 +166,13 @@ export const TransferNoticeSchema = new Schema<TransferNotice>(
       required: function (this: TransferNotice) {
         return (
           genealogyNoticeType(this.type) ||
+          this.type === GENEALOGY_REMOVAL_NOTICE ||
           this.type === VACCINATION_REMINDER_NOTICE
         );
       },
     },
     responderName: String,
+    genealogyRemoval: { type: Schema.Types.Mixed },
     vaccinationReminder: { type: Schema.Types.Mixed },
     calendarEventId: String,
     type: {
