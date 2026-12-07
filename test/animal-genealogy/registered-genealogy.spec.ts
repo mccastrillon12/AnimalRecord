@@ -43,6 +43,7 @@ import {
   FamilyChildRequestsController,
   FamilyCompletionRequestsController,
   FamilyPartnerRequestsController,
+  FirstParentRequestsController,
 } from '../../src/app/animal-genealogy/animal-family-branches.controller';
 import { GenealogyRequestsController } from '../../src/app/animal-genealogy/genealogy-requests.controller';
 import { ConnectedGenealogyController } from '../../src/app/animal-genealogy/connected-genealogy.controller';
@@ -119,19 +120,18 @@ function collection(rows: Row[]) {
   const find = (filter: Row) => {
     const results = rows.filter((row) => matches(row, filter));
     return {
-      sort: (order: { code?: 1 }) => ({
-        limit: (limit: number) => ({
-          toArray: () =>
-            Promise.resolve(
-              results
-                .sort((a, b) => {
-                  const field = order.code ? 'code' : '_id';
-                  return String(a[field]).localeCompare(String(b[field]));
-                })
-                .slice(0, limit),
-            ),
-        }),
-      }),
+      sort: (order: { code?: 1 }) => {
+        const field = order.code ? 'code' : '_id';
+        const ordered = results.sort((a, b) =>
+          String(a[field]).localeCompare(String(b[field])),
+        );
+        return {
+          toArray: () => Promise.resolve(ordered),
+          limit: (limit: number) => ({
+            toArray: () => Promise.resolve(ordered.slice(0, limit)),
+          }),
+        };
+      },
       toArray: () => Promise.resolve(results),
       [Symbol.asyncIterator]: () => {
         const iterator = results[Symbol.iterator]();
@@ -422,6 +422,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
         FamilyChildRequestsController,
         FamilyCompletionRequestsController,
         FamilyPartnerRequestsController,
+        FirstParentRequestsController,
         GenealogyRequestsController,
       ],
       providers: [
@@ -813,6 +814,162 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
         312,
       ).send({ rootAnimalId, candidateAnimalId: athena, childAnimalId: pelos });
 
+    function requestFirstParent(
+      key = 313,
+      parentAnimalId = zeus,
+      owner = 'third',
+    ) {
+      return post(endpoint(pelos, 'first-parent-requests'), owner, key).send({
+        parentAnimalId,
+      });
+    }
+
+    function useThreeOwners() {
+      owners = ['owner', 'other', 'third'];
+      f.animals[0].name = 'Silvestre';
+      f.animals[1].ownerId = 'other';
+      f.animals[2].ownerId = 'third';
+    }
+
+    it('lets Pelos get a decision from each parent once and completes their shared branch', async () => {
+      useThreeOwners();
+      await requestFirstParent(313, zeus, 'stranger').expect(403);
+      const response = await requestFirstParent().expect(201);
+      const first = response.body as {
+        id: string;
+        familyChild: { familyBranchId: string };
+      };
+      expect(first).toMatchObject({
+        status: 'PENDING',
+        source: { animalId: pelos },
+        target: { animalId: zeus },
+        familyChild: {
+          initiatedByChild: true,
+          child: { id: pelos },
+          partner: null,
+        },
+      });
+      const branchId = first.familyChild.familyBranchId;
+      const pendingFirst = await readFamily(branchId);
+      expect(
+        pendingFirst.familyBranches.every(({ items }) => !items.length),
+      ).toBe(true);
+      expect(
+        pendingFirst.registeredLinks.every(({ items }) => !items.length),
+      ).toBe(true);
+      await requestFirstParent(314, athena).expect(409);
+      await requestFirstParent().expect(200, first);
+      await decide(first.id, 'third').expect(403);
+      const firstAccepted = await decide(first.id, 'owner').expect(200);
+      await decide(first.id, 'owner').expect(200, firstAccepted.body as object);
+      await requestFirstParent().expect(200, first);
+      await requestFirstParent(314, athena).expect(409);
+
+      const afterFirst = await readFamily(branchId);
+      const [branch] = afterFirst.familyBranches[0].items;
+      expect(branch).toMatchObject({
+        id: branchId,
+        root: { id: zeus },
+        partner: null,
+        children: [{ id: pelos, parentIds: [zeus] }],
+      });
+      expect(afterFirst.familyBranches[2].items).toEqual([branch]);
+
+      const second = await selectPartner(pelos, 'third', branchId).expect(201);
+      const secondId = requestIdOf(second);
+      await get(`${requestsPath}/${secondId}`, 'owner')
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({
+            status: 'PENDING',
+            familyPartner: { approvals: { required: 1, canDecide: false } },
+          });
+        });
+      await decide(secondId, 'owner').expect(403);
+      const pendingSecond = await readFamily(branchId);
+      expect(pendingSecond.familyBranches[0].items[0]).toMatchObject({
+        partner: null,
+        pendingPartner: { requestId: secondId, candidate: { id: athena } },
+        children: [{ id: pelos, parentIds: [zeus] }],
+      });
+      const secondAccepted = await decide(secondId, 'other').expect(200);
+      expect(secondAccepted.body).toMatchObject({
+        status: 'ACCEPTED',
+        familyPartner: { familyBranchId: branchId, approvals: { accepted: 1 } },
+      });
+      expect(
+        (secondAccepted.body as { familyPartner: unknown }).familyPartner,
+      ).not.toHaveProperty('childRequestIds');
+      await decide(secondId, 'other').expect(
+        200,
+        secondAccepted.body as object,
+      );
+      await selectPartner(pelos, 'third', branchId).expect(
+        200,
+        second.body as object,
+      );
+      await expectConfirmedFamily(branchId);
+      await get(requestsPath, 'third')
+        .query({ direction: 'OUTGOING', familyBranchId: branchId })
+        .expect(200)
+        .expect(({ body }) => {
+          expect((body as { items: unknown[] }).items).toHaveLength(2);
+          expect(body).toMatchObject({
+            items: [
+              expect.objectContaining({ status: 'ACCEPTED' }),
+              expect.objectContaining({ status: 'ACCEPTED' }),
+            ],
+          });
+        });
+    });
+
+    it.each(['REJECT', 'CANCEL'])(
+      'leaves no branch after a first-parent %s',
+      async (outcome) => {
+        useThreeOwners();
+        const pending = await requestFirstParent().expect(201);
+        const id = requestIdOf(pending);
+        if (outcome === 'REJECT')
+          await decide(id, 'owner', 'REJECT').expect(200);
+        else await post(`${requestsPath}/${id}/cancel`, 'third').expect(200);
+        const { items } = (await get(branches(pelos), 'third').expect(200))
+          .body as { items: unknown[] };
+        expect(items).toEqual([]);
+        expect(f.familyBranches).toEqual([]);
+        expect(f.linkRows).toEqual([]);
+        await requestFirstParent(314).expect(201);
+      },
+    );
+
+    it('requires the current first parent tutor if Silvestre was transferred after accepting Pelos', async () => {
+      useThreeOwners();
+      const pending = await requestFirstParent().expect(201);
+      const { id, familyChild } = pending.body as {
+        id: string;
+        familyChild: { familyBranchId: string };
+      };
+      await decide(id, 'owner').expect(200);
+      f.animals[0].ownerId = 'new-owner';
+      const second = await selectPartner(
+        pelos,
+        'third',
+        familyChild.familyBranchId,
+      ).expect(201);
+      expect(second.body).toMatchObject({
+        familyPartner: { approvals: { required: 2 } },
+      });
+      await decide(requestIdOf(second), 'other')
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({ status: 'PENDING' });
+        });
+      await decide(requestIdOf(second), 'new-owner')
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({ status: 'ACCEPTED' });
+        });
+    });
+
     it('completes the PDF flow when Athena accepts once, using the original consent of Pelos', async () => {
       const branchId = await linkFirstChild();
       const proposed = await selectPartner(zeus, 'owner', branchId).expect(201);
@@ -1174,12 +1331,16 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
     ).toMatchObject({ animal: expected });
   });
 
-  it('suggests an ordered and bounded list by partial code without including the source animal', async () => {
+  it('returns every match in code order without including the source animal', async () => {
     const path = endpoint(child, 'registered-animals');
-    for (let index = 16; index >= 0; index--)
+    const matchingCodes = Array.from(
+      { length: 63 },
+      (_, index) => `AR-F01${String(index).padStart(2, '0')}`,
+    );
+    for (const [index, code] of [...matchingCodes].reverse().entries())
       f.animals.push({
         id: uuid(100 + index),
-        code: `AR-F01${String(index).padStart(2, '0')}`,
+        code,
         name: 'Familiar',
         sex: 'Hembra',
         ownerId: 'other',
@@ -1197,13 +1358,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
             'AR-F001',
             'AR-F003',
             'AR-F004',
-            'AR-F0100',
-            'AR-F0101',
-            'AR-F0102',
-            'AR-F0103',
-            'AR-F0104',
-            'AR-F0105',
-            'AR-F0106',
+            ...matchingCodes,
           ]);
         });
     }
@@ -1238,9 +1393,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       .expect(200)
       .expect(({ body }) => {
         const { items } = body as { items: Array<{ code: string }> };
-        expect(items.map((item) => item.code)).toEqual(
-          Array.from({ length: 10 }, (_, index) => `AR-F010${index}`),
-        );
+        expect(items.map((item) => item.code)).toEqual(matchingCodes);
       });
   });
 

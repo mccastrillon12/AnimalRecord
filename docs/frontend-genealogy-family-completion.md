@@ -80,9 +80,13 @@ POST /animals/{animalId}/genealogy/family-completion-requests
 
 Usa en la ruta el UUID del animal propio desde el que se inicia. La API
 ubica la rama ya confirmada de Silvestre y Pelos y devuelve
-`familyPartner.familyBranchId`. Si Pelos inicia, aprueban Silvestre y Athena.
-Si Athena inicia, aprueban Silvestre y Pelos. Si dos animales tienen el
-mismo tutor, este decide una sola vez. Para cargar los pendientes, usa
+`familyPartner.familyBranchId`. Si Pelos inicia y Silvestre ya dio su
+consentimiento en esa rama mediante `first-parent-requests`, solo decide
+Athena. En los demás casos la API determina si también requiere a
+Silvestre. Si Athena inicia, aprueban Silvestre y Pelos. Si dos animales
+tienen el mismo tutor, este decide una sola vez.
+[Flujo completo desde Pelos](./frontend-genealogy-child-first-and-search.md).
+Para cargar los pendientes, usa
 `GET /animal-genealogy/requests?direction=INCOMING&status=PENDING&familyBranchId={id}`
 o `direction=OUTGOING` para las propuestas enviadas.
 

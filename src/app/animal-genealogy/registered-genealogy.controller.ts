@@ -99,7 +99,7 @@ class RegisteredAnimalPreviewDto {
 }
 
 class RegisteredAnimalSearchDto {
-  @ApiProperty({ type: [RegisteredAnimalPreviewDto], maxItems: 10 })
+  @ApiProperty({ type: [RegisteredAnimalPreviewDto] })
   items: RegisteredAnimalPreviewDto[];
 }
 

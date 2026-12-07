@@ -213,6 +213,7 @@ class FamilyChildApprovalDto {
 class RequestedFamilyChildDto {
   @ApiProperty({ format: 'uuid' }) familyBranchId: string;
   @ApiProperty({ type: FamilyMemberDto }) child: FamilyMemberDto;
+  @ApiPropertyOptional({ example: true }) initiatedByChild?: true;
   @ApiPropertyOptional({ format: 'uuid' }) partnerRequestId?: string;
   @ApiPropertyOptional({ type: FamilyApprovalProgressDto })
   approvals?: FamilyApprovalProgressDto;
@@ -344,6 +345,45 @@ export class FamilyCompletionRequestsController {
     const result = await this.requests.createFamilyPartner(req.user.id, key, {
       animalId,
       ...body,
+    });
+    response.status(result.created ? 201 : 200);
+    return result.request;
+  }
+}
+
+class FirstParentInputDto {
+  @ApiProperty({ format: 'uuid' }) @IsUUID() parentAnimalId: string;
+}
+
+@ApiTags('animal-genealogy')
+@Controller('animals/:animalId/genealogy/first-parent-requests')
+@UseGuards(JwtAuthGuard)
+@ApiBearerAuth('access-token')
+export class FirstParentRequestsController {
+  constructor(private readonly requests: GenealogyRequests) {}
+
+  @Post()
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary: 'Ask a registered animal to confirm first parentage',
+  })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    schema: { type: 'string', format: 'uuid' },
+  })
+  @ApiCreatedResponse({ type: FamilyChildRequestDto })
+  @ApiOkResponse({ type: FamilyChildRequestDto })
+  async create(
+    @Request() req: AuthenticatedRequest,
+    @Param('animalId', ParseUUIDPipe) animalId: string,
+    @Headers('Idempotency-Key') key: string,
+    @Body() body: FirstParentInputDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.requests.createFirstParent(req.user.id, key, {
+      animalId,
+      parentAnimalId: body.parentAnimalId,
     });
     response.status(result.created ? 201 : 200);
     return result.request;

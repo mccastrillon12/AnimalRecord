@@ -193,7 +193,6 @@ export class MongoRegisteredGenealogy
   findAnimalsByCodePrefix(
     prefix: string,
     excludeAnimalId: string,
-    limit: number,
   ): Promise<GenealogyAnimal[]> {
     // In simple collation, ':' sorts immediately after the final ASCII digit.
     return this.db()
@@ -206,7 +205,6 @@ export class MongoRegisteredGenealogy
         { ...majorityRead, projection: lookupProjection },
       )
       .sort({ code: 1 })
-      .limit(limit)
       .toArray();
   }
 
@@ -477,12 +475,15 @@ export class MongoRegisteredGenealogy
       await this.saveLinkWithTopologyLock(link, session);
   }
 
-  async confirmedParentIds(childId: string, session: ClientSession) {
+  async confirmedParentIds(childId: string, session?: ClientSession) {
     const parents = await this.db()
       .collection<RegisteredGenealogyLink>(registeredLinks.name)
       .find(
         { kind: 'PARENT', rightId: childId },
-        { ...readOptions, session, projection: { leftId: 1 } },
+        {
+          ...(session ? { ...readOptions, session } : majorityRead),
+          projection: { leftId: 1 },
+        },
       )
       .sort({ _id: 1 })
       .limit(3)

@@ -41,6 +41,9 @@ Las sustituciones `<cría>` y `<pareja>` toman una de estas formas:
 
 En **Buscar ID**, usa `GET /registered-animals?code=...` para el código exacto o `GET /registered-animals?q=...` para sugerencias. Usa `id` devuelto como UUID y `sameOwner` para decidir el tipo de alta. Para una pareja registrada ya presente en la rama, determina si es propia con los IDs de los animales de la sesión o con la búsqueda por su código. Usa el nombre y el correo enmascarado solo para la vista previa. El servidor revalida la propiedad al escribir.
 
+La búsqueda por prefijo entrega todas las coincidencias en `items`.
+[Búsqueda y flujo desde la cría](./frontend-genealogy-child-first-and-search.md).
+
 ### Fallecimiento en Buscar ID
 
 Al confirmar «Fallecimiento del paciente» en la ficha, el backend guarda la
