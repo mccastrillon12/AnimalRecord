@@ -249,6 +249,22 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     return row ? view(row) : null;
   }
 
+  async findByRegisteredChild(
+    rootId: string,
+    childId: string,
+    session: ClientSession,
+  ) {
+    const row = await this.rows().findOne(
+      { 'root.id': rootId, 'children.id': childId },
+      { ...readOptions, session },
+    );
+    return row?.children?.some(
+      ({ id, type }) => id === childId && type === 'REGISTERED',
+    )
+      ? view(row)
+      : null;
+  }
+
   async appendApprovedChild(
     previous: FamilyBranch | null,
     branch: FamilyBranch,

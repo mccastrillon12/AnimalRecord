@@ -126,6 +126,15 @@ class FamilyPartnerApprovalInputDto {
   candidateAnimalId: string;
 
   @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      'Confirmed child in the selected branch. Requests the pair and parentage together.',
+  })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsUUID()
+  childAnimalId?: string;
+
+  @ApiPropertyOptional({
     description:
       'After accepting the replacement, invite the tutor to confirm each existing child separately.',
   })
@@ -134,11 +143,22 @@ class FamilyPartnerApprovalInputDto {
   inviteChildrenSeparately?: boolean;
 }
 
+class FamilyApprovalProgressDto {
+  @ApiProperty({ minimum: 0 }) required: number;
+  @ApiProperty({ minimum: 0 }) accepted: number;
+  @ApiProperty() canDecide: boolean;
+  @ApiPropertyOptional({ enum: ['ACCEPT', 'REJECT'] })
+  viewerDecision?: 'ACCEPT' | 'REJECT';
+}
+
 class RequestedFamilyPartnerDto {
   @ApiProperty({ format: 'uuid' }) familyBranchId: string;
   @ApiProperty({ type: [FamilyMemberDto] }) children: FamilyMemberDto[];
   @ApiPropertyOptional({ example: true }) inviteChildrenSeparately?: true;
   @ApiPropertyOptional({ type: [String] }) childRequestIds?: string[];
+  @ApiPropertyOptional({ format: 'uuid' }) initiatorAnimalId?: string;
+  @ApiPropertyOptional({ type: FamilyApprovalProgressDto })
+  approvals?: FamilyApprovalProgressDto;
 }
 
 class FamilyPartnerRequestDto {
@@ -190,20 +210,12 @@ class FamilyChildApprovalDto {
   linkExistingChild?: boolean;
 }
 
-class FamilyChildApprovalProgressDto {
-  @ApiProperty({ minimum: 1 }) required: number;
-  @ApiProperty({ minimum: 0 }) accepted: number;
-  @ApiProperty() canDecide: boolean;
-  @ApiPropertyOptional({ enum: ['ACCEPT', 'REJECT'] })
-  viewerDecision?: 'ACCEPT' | 'REJECT';
-}
-
 class RequestedFamilyChildDto {
   @ApiProperty({ format: 'uuid' }) familyBranchId: string;
   @ApiProperty({ type: FamilyMemberDto }) child: FamilyMemberDto;
   @ApiPropertyOptional({ format: 'uuid' }) partnerRequestId?: string;
-  @ApiPropertyOptional({ type: FamilyChildApprovalProgressDto })
-  approvals?: FamilyChildApprovalProgressDto;
+  @ApiPropertyOptional({ type: FamilyApprovalProgressDto })
+  approvals?: FamilyApprovalProgressDto;
   @ApiPropertyOptional({ type: FamilyMemberDto, nullable: true })
   partner?: FamilyMemberDto | null;
 }
@@ -289,7 +301,49 @@ export class FamilyPartnerRequestsController {
       animalId,
       familyBranchId,
       candidateAnimalId: body.candidateAnimalId,
+      childAnimalId: body.childAnimalId,
       inviteChildrenSeparately: body.inviteChildrenSeparately,
+    });
+    response.status(result.created ? 201 : 200);
+    return result.request;
+  }
+}
+
+class FamilyCompletionInputDto {
+  @ApiProperty({ format: 'uuid' }) @IsUUID() rootAnimalId: string;
+  @ApiProperty({ format: 'uuid' }) @IsUUID() candidateAnimalId: string;
+  @ApiProperty({ format: 'uuid' }) @IsUUID() childAnimalId: string;
+}
+
+@ApiTags('animal-genealogy')
+@Controller('animals/:animalId/genealogy/family-completion-requests')
+@UseGuards(JwtAuthGuard)
+@ApiBearerAuth('access-token')
+export class FamilyCompletionRequestsController {
+  constructor(private readonly requests: GenealogyRequests) {}
+
+  @Post()
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary: 'Request family completion by the three registered animals',
+  })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    schema: { type: 'string', format: 'uuid' },
+  })
+  @ApiCreatedResponse({ type: FamilyPartnerRequestDto })
+  @ApiOkResponse({ type: FamilyPartnerRequestDto })
+  async create(
+    @Request() req: AuthenticatedRequest,
+    @Param('animalId', ParseUUIDPipe) animalId: string,
+    @Headers('Idempotency-Key') key: string,
+    @Body() body: FamilyCompletionInputDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.requests.createFamilyPartner(req.user.id, key, {
+      animalId,
+      ...body,
     });
     response.status(result.created ? 201 : 200);
     return result.request;

@@ -4,6 +4,7 @@ import { ConflictError } from '../../shared/domain/errors/ConflictError';
 import { InvalidArgumentError } from '../../shared/domain/errors/InvalidArgumentError';
 import {
   GENEALOGY_REQUESTS,
+  genealogyApprovals,
   genealogyOutcome,
   replacementChildRequestId,
   type GenealogyAction,
@@ -71,8 +72,17 @@ function animalPreview({ animalId, name, code }: GenealogyParticipant) {
 }
 
 function view(actorId: string, row: GenealogyRequest) {
-  const approvals = row.familyChild?.approvals;
+  const approvals = genealogyApprovals(row);
   const viewerApproval = approvals?.find(({ ownerId }) => ownerId === actorId);
+  const progress = approvals && {
+    required: approvals.length,
+    accepted: approvals.filter(({ decision }) => decision === 'ACCEPT').length,
+    canDecide:
+      row.status === 'PENDING' && !!viewerApproval && !viewerApproval.decision,
+    ...(viewerApproval?.decision && {
+      viewerDecision: viewerApproval.decision,
+    }),
+  };
   return {
     id: row._id,
     direction:
@@ -93,20 +103,7 @@ function view(actorId: string, row: GenealogyRequest) {
         ...(row.familyChild.partner !== undefined && {
           partner: row.familyChild.partner,
         }),
-        ...(approvals && {
-          approvals: {
-            required: approvals.length,
-            accepted: approvals.filter(({ decision }) => decision === 'ACCEPT')
-              .length,
-            canDecide:
-              row.status === 'PENDING' &&
-              !!viewerApproval &&
-              !viewerApproval.decision,
-            ...(viewerApproval?.decision && {
-              viewerDecision: viewerApproval.decision,
-            }),
-          },
-        }),
+        ...(progress && { approvals: progress }),
         ...(row.familyChild.partnerRequestId && {
           partnerRequestId: row.familyChild.partnerRequestId,
         }),
@@ -116,6 +113,10 @@ function view(actorId: string, row: GenealogyRequest) {
       familyPartner: {
         familyBranchId: row.familyPartner.branchId,
         children: row.familyPartner.children,
+        ...(row.familyPartner.initiatorAnimalId && {
+          initiatorAnimalId: row.familyPartner.initiatorAnimalId,
+          approvals: progress,
+        }),
         ...(row.familyPartner.inviteChildrenSeparately && {
           inviteChildrenSeparately: true,
           ...(row.status === 'ACCEPTED' && {
@@ -176,7 +177,18 @@ export class GenealogyRequests {
     key: string,
     input: FamilyPartnerRequestInput,
   ) {
-    if (input.animalId === input.candidateAnimalId)
+    if (
+      Boolean(input.familyBranchId) === Boolean(input.rootAnimalId) ||
+      (input.rootAnimalId && !input.childAnimalId)
+    )
+      throw new InvalidArgumentError(
+        'Provide the family branch or its root and confirmed child',
+      );
+    if (input.childAnimalId && input.inviteChildrenSeparately)
+      throw new InvalidArgumentError(
+        'Choose either a selected child or separate invitations',
+      );
+    if (!input.childAnimalId && input.animalId === input.candidateAnimalId)
       throw new InvalidArgumentError('An animal cannot be its own partner');
     return this.send(actorId, key, input);
   }
@@ -252,7 +264,7 @@ export class GenealogyRequests {
     const acceptedWhilePending =
       action === 'ACCEPT' &&
       row.status === 'PENDING' &&
-      row.familyChild?.approvals?.some(
+      genealogyApprovals(row)?.some(
         ({ ownerId, decision }) => ownerId === actorId && decision === 'ACCEPT',
       );
     if (row.status !== genealogyOutcome[action] && !acceptedWhilePending)

@@ -41,8 +41,10 @@ export type FamilyChildRequestInput = {
 };
 export type FamilyPartnerRequestInput = {
   animalId: string;
-  familyBranchId: string;
+  familyBranchId?: string;
+  rootAnimalId?: string;
   candidateAnimalId: string;
+  childAnimalId?: string;
   inviteChildrenSeparately?: boolean;
 };
 export type GenealogyRequestCommand =
@@ -86,6 +88,8 @@ export type GenealogyRequest = {
     branchId: string;
     children: FamilyMember[];
     registeredChildren: GenealogyParticipant[];
+    initiatorAnimalId?: string;
+    approvals?: FamilyChildApproval[];
     inviteChildrenSeparately?: true;
     separateRequested?: boolean;
   };
@@ -100,11 +104,25 @@ export type GenealogyRequest = {
   replayInitialStatus?: true;
 };
 
-export function familyChildApprovers(row: GenealogyRequest) {
-  const approvals = row.familyChild?.approvals;
-  const child = row.familyChild?.registeredChild;
-  return approvals?.map(({ animalId }) =>
-    child?.animalId === animalId ? child : row.target,
+export function genealogyApprovals(row: GenealogyRequest) {
+  return row.familyPartner?.approvals ?? row.familyChild?.approvals;
+}
+
+export function genealogyApprovers(row: GenealogyRequest) {
+  const approvals = genealogyApprovals(row);
+  if (!approvals) return;
+  const participants = genealogyParticipants(row);
+  return approvals.map(
+    ({ animalId }) =>
+      participants.find((animal) => animal.animalId === animalId)!,
+  );
+}
+
+export function genealogyInitiator(row: GenealogyRequest) {
+  const animalId = row.familyPartner?.initiatorAnimalId;
+  return (
+    genealogyParticipants(row).find((animal) => animal.animalId === animalId) ??
+    row.source
   );
 }
 export type GenealogyRequestCursor = { at: string; id: string };

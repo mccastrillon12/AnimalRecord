@@ -27,7 +27,8 @@ import {
   receivedGenealogyNotice,
 } from '../domain/genealogy-notices';
 import {
-  familyChildApprovers,
+  genealogyApprovals,
+  genealogyApprovers,
   genealogyExpiresAt,
   genealogyOutcome,
   genealogyParticipants,
@@ -80,6 +81,10 @@ const requests: FlowCollection = {
     {
       id: 'GENEALOGY_REQUEST_CHILD_APPROVER',
       key: { 'familyChild.approvals.ownerId': 1, createdAt: -1, _id: -1 },
+    },
+    {
+      id: 'GENEALOGY_REQUEST_PARTNER_APPROVER',
+      key: { 'familyPartner.approvals.ownerId': 1, createdAt: -1, _id: -1 },
     },
     {
       id: 'GENEALOGY_REQUEST_EXPIRY',
@@ -243,7 +248,9 @@ export class MongoGenealogyRequests
             input,
             session,
           );
-          await this.publish([row], session);
+          if (row.status === 'ACCEPTED')
+            await rows.insertOne(row, { session, ignoreUndefined: true });
+          else await this.publish([row], session);
           return { row, created: true };
         }
         const ids = [input.animalId, input.relativeAnimalId];
@@ -436,15 +443,38 @@ export class MongoGenealogyRequests
     input: FamilyPartnerRequestInput,
     session: ClientSession,
   ): Promise<GenealogyRequest> {
-    const { animalId, familyBranchId, candidateAnimalId } = input;
-    const branch = await this.branches.findInTransaction(
-      familyBranchId,
-      session,
-    );
-    if (!branch || branch.root.id !== animalId)
+    const { animalId, candidateAnimalId, childAnimalId } = input;
+    if (input.rootAnimalId) {
+      if (
+        ![input.rootAnimalId, candidateAnimalId, childAnimalId].includes(
+          animalId,
+        )
+      )
+        throw new ResourceNotFoundError('Family branch was not found');
+      const initiator = (await this.animals([animalId], session)).get(animalId);
+      if (initiator?.ownerId !== actorId)
+        throw new ForbiddenError(
+          'The initiating animal must belong to the requester',
+        );
+    }
+    const branch = input.familyBranchId
+      ? await this.branches.findInTransaction(input.familyBranchId, session)
+      : await this.branches.findByRegisteredChild(
+          input.rootAnimalId!,
+          childAnimalId!,
+          session,
+        );
+    if (
+      !branch ||
+      (childAnimalId
+        ? ![branch.root.id, candidateAnimalId, childAnimalId].includes(animalId)
+        : branch.root.id !== animalId)
+    )
       throw new ResourceNotFoundError('Family branch was not found');
+    const familyBranchId = branch.id;
     if (
       branch.partner ||
+      branch.root.id === candidateAnimalId ||
       branch.children.some(({ id }) => id === candidateAnimalId)
     )
       throw new ConflictError(
@@ -452,36 +482,86 @@ export class MongoGenealogyRequests
       );
     const eligible = branch.children.filter((child) => {
       const parents = familyChildParentIds(branch, child);
-      return parents.length === 1 && parents[0] === animalId;
+      return parents.length === 1 && parents[0] === branch.root.id;
     });
-    const childIds = eligible
+    const children = childAnimalId
+      ? eligible.filter(
+          ({ id, type }) => id === childAnimalId && type === 'REGISTERED',
+        )
+      : eligible;
+    if (childAnimalId && !children.length)
+      throw new ConflictError(
+        'Select a confirmed child with only the branch root as parent',
+      );
+    const childIds = children
       .filter(({ type }) => type === 'REGISTERED')
       .map(({ id }) => id);
-    const ids = [animalId, candidateAnimalId, ...childIds];
+    const ids = [branch.root.id, candidateAnimalId, ...childIds];
     const animals = await this.animals(ids, session);
-    const source = animals.get(animalId);
+    const source = animals.get(branch.root.id);
     const target = animals.get(candidateAnimalId);
     if (!source || !target || childIds.some((id) => !animals.has(id)))
       throw new ResourceNotFoundError(
         'One of the genealogy animals was not found',
       );
-    if (source.ownerId !== actorId)
-      throw new ForbiddenError('The branch root must belong to the requester');
+    if (animals.get(animalId)?.ownerId !== actorId)
+      throw new ForbiddenError(
+        'The initiating animal must belong to the requester',
+      );
     const separately =
-      input.inviteChildrenSeparately ||
-      eligible.length !== branch.children.length ||
-      childIds.some((id) => animals.get(id)!.ownerId !== actorId);
-    if (target.ownerId === actorId)
+      !childAnimalId &&
+      (input.inviteChildrenSeparately ||
+        eligible.length !== branch.children.length ||
+        childIds.some((id) => animals.get(id)!.ownerId !== actorId));
+    if (!childAnimalId && target.ownerId === actorId)
       throw new ConflictError(
         'Use the direct family branch operation for animals of the same owner',
       );
     const owners = await this.owners(ids, session);
     await this.fenceOwners(ids, animals, owners, session);
+    const root = participant(source, owners.get(source.id)!);
+    const candidate = participant(target, owners.get(target.id)!);
+    const registeredChildren = childIds.map((id) =>
+      participant(animals.get(id)!, owners.get(id)!),
+    );
+    let approvals: NonNullable<GenealogyRequest['familyPartner']>['approvals'];
+    if (childAnimalId) {
+      const [child] = registeredChildren;
+      const parents = await this.graph.confirmedParentIds(
+        child.animalId,
+        session,
+      );
+      if (parents.length !== 1 || parents[0] !== source.id)
+        throw new ConflictError(
+          'The child must have one confirmed registered parent in this branch',
+        );
+      const priorConsent =
+        animalId === source.id &&
+        child.ownerId !== actorId &&
+        child.ownerId !== candidate.ownerId &&
+        (await this.hasPriorChildConsent(root, child, familyBranchId, session));
+      const voters = priorConsent
+        ? [root, candidate]
+        : [root, candidate, child];
+      approvals = [
+        ...new Map(
+          voters
+            .filter(({ ownerId }) => ownerId !== actorId)
+            .map(({ ownerId, animalId }) => [ownerId, { ownerId, animalId }]),
+        ).values(),
+      ];
+    }
     const now = new Date();
     const at = now.toISOString();
     const expiresAt = genealogyExpiresAt(now);
     const activeLinkId = 'family-partner:' + familyBranchId;
     await this.ensureRequestSlotIsFree(activeLinkId, at, session);
+    if (childAnimalId)
+      await this.ensureRequestSlotIsFree(
+        registeredLinkId(candidateAnimalId, childAnimalId, 'PARENT'),
+        at,
+        session,
+      );
     // The previous reservation may have been released by the expiry check.
     const available = await this.branches.findInTransaction(
       familyBranchId,
@@ -499,30 +579,65 @@ export class MongoGenealogyRequests
       },
       session,
     );
-    return {
+    const needsDecision = approvals?.length !== 0;
+    const row: GenealogyRequest = {
       _id: requestId,
       senderId: actorId,
-      recipientId: target.ownerId,
-      source: participant(source, owners.get(animalId)!),
-      target: participant(target, owners.get(candidateAnimalId)!),
+      recipientId: approvals?.[0]?.ownerId ?? target.ownerId,
+      source: root,
+      target: candidate,
       relationship: 'PARTNER',
-      activeLinkId,
       familyPartner: {
         branchId: familyBranchId,
-        children: eligible,
-        registeredChildren: childIds.map((id) =>
-          participant(animals.get(id)!, owners.get(id)!),
-        ),
+        children,
+        registeredChildren,
+        ...(approvals && { initiatorAnimalId: animalId, approvals }),
         ...(separately && {
           inviteChildrenSeparately: true,
         }),
         separateRequested: !!input.inviteChildrenSeparately,
       },
-      replayInitialStatus: true,
-      status: 'PENDING',
+      ...(needsDecision
+        ? { activeLinkId, replayInitialStatus: true, status: 'PENDING' }
+        : { status: 'ACCEPTED', resolvedAt: at }),
       createdAt: at,
       expiresAt,
     };
+    if (!needsDecision)
+      await this.acceptFamilyPartner(row, target, animals, at, session);
+    return row;
+  }
+
+  private async hasPriorChildConsent(
+    root: GenealogyParticipant,
+    child: GenealogyParticipant,
+    branchId: string,
+    session: ClientSession,
+  ) {
+    const options = { ...read, session };
+    const prior = await this.rows().findOne(
+      {
+        status: 'ACCEPTED',
+        'familyChild.branchId': branchId,
+        'familyChild.partner': null,
+        'source.animalId': root.animalId,
+        'source.ownershipVersion': root.ownershipVersion,
+        senderId: root.ownerId,
+        recipientId: child.ownerId,
+        'familyChild.registeredChild.animalId': child.animalId,
+        'familyChild.registeredChild.ownershipVersion': child.ownershipVersion,
+      },
+      options,
+    );
+    return (
+      prior?.familyChild?.partner === null &&
+      !!prior.familyChild.approvals?.some(
+        ({ ownerId, animalId, decision }) =>
+          ownerId === child.ownerId &&
+          animalId === child.animalId &&
+          decision === 'ACCEPT',
+      )
+    );
   }
 
   private async prepareFamilyChild(
@@ -779,7 +894,7 @@ export class MongoGenealogyRequests
     if (!rows.length) return;
     await this.rows().insertMany(rows, { session, ignoreUndefined: true });
     const notices = rows.flatMap((row) =>
-      (familyChildApprovers(row) ?? [row.target]).map((recipient) =>
+      (genealogyApprovers(row) ?? [row.target]).map((recipient) =>
         receivedGenealogyNotice(row, recipient),
       ),
     );
@@ -834,6 +949,7 @@ export class MongoGenealogyRequests
             $or: [
               { recipientId: actorId },
               { 'familyChild.approvals.ownerId': actorId },
+              { 'familyPartner.approvals.ownerId': actorId },
             ],
           };
     const pageAfter = after && {
@@ -868,8 +984,7 @@ export class MongoGenealogyRequests
   async act(actorId: string, requestId: string, action: GenealogyAction) {
     return this.transaction(async (session) => {
       const row = await this.participantRequest(actorId, requestId, session);
-      const familyChild = row.familyChild;
-      const approvals = familyChild?.approvals;
+      const approvals = genealogyApprovals(row);
       const approval = approvals?.find(({ ownerId }) => ownerId === actorId);
       const authorized =
         action === 'CANCEL'
@@ -888,7 +1003,7 @@ export class MongoGenealogyRequests
       const state = genealogyRequestState(row, at, owners);
       if (state.status !== 'PENDING')
         return this.resolve(row, state, at, session);
-      if (!(await this.hasCurrentChildProposal(row, session)))
+      if (!(await this.hasCurrentProposal(row, session)))
         return this.resolve(
           row,
           { status: 'CANCELLED', closureReason: 'BRANCH_CHANGED' },
@@ -908,7 +1023,7 @@ export class MongoGenealogyRequests
       }
       const responderName =
         action === 'CANCEL' ? null : await this.userName(actorId, session);
-      if (familyChild && approvals && approval && action !== 'CANCEL') {
+      if (approvals && approval && action !== 'CANCEL') {
         const updated = approvals.map((entry) =>
           entry.ownerId === actorId ? { ...entry, decision: action } : entry,
         );
@@ -919,7 +1034,9 @@ export class MongoGenealogyRequests
           { _id: row._id, status: 'PENDING' },
           {
             $set: {
-              'familyChild.approvals': updated,
+              [row.familyPartner
+                ? 'familyPartner.approvals'
+                : 'familyChild.approvals']: updated,
               ...(partial && { responderName }),
             },
           },
@@ -927,7 +1044,8 @@ export class MongoGenealogyRequests
         );
         if (result.modifiedCount !== 1)
           throw new ConflictError('The genealogy request was already resolved');
-        familyChild.approvals = updated;
+        if (row.familyPartner) row.familyPartner.approvals = updated;
+        else row.familyChild!.approvals = updated;
         if (partial) {
           await this.notices().insertOne(
             genealogyPartialApprovalNotice(
@@ -1008,22 +1126,23 @@ export class MongoGenealogyRequests
       proposal.branchId,
       session,
     );
-    if (
-      !branch ||
-      branch.root.id !== row.source.animalId ||
-      branch.partner ||
-      branch.pendingPartner?.requestId !== row._id ||
-      branch.pendingPartner.candidate.id !== target.id ||
-      proposal.children.some((proposed) => {
-        const child = branch.children.find(({ id }) => id === proposed.id);
-        if (!child || child.type !== proposed.type) return true;
-        const parents = familyChildParentIds(branch, child);
-        return parents.length !== 1 || parents[0] !== branch.root.id;
-      })
-    )
+    if (!branch || !this.matchesPartnerProposal(row, branch))
       throw new ConflictError(
         'The proposed family branch changed while pending',
       );
+    if (proposal.initiatorAnimalId) {
+      const childId = proposal.children[0].id;
+      const parents = await this.graph.confirmedParentIds(childId, session);
+      if (parents.length !== 1 || parents[0] !== branch.root.id)
+        throw new ConflictError(
+          'The child’s confirmed parents changed while pending',
+        );
+      await this.ensureRequestSlotIsFree(
+        registeredLinkId(target.id, childId, 'PARENT'),
+        at,
+        session,
+      );
+    }
     const separately = proposal.inviteChildrenSeparately;
     const approved = new Set(
       separately ? [] : proposal.children.map(({ id }) => id),
@@ -1065,6 +1184,21 @@ export class MongoGenealogyRequests
         );
       throw error;
     }
+  }
+
+  private matchesPartnerProposal(row: GenealogyRequest, branch: FamilyBranch) {
+    return (
+      branch.root.id === row.source.animalId &&
+      !branch.partner &&
+      branch.pendingPartner?.requestId === row._id &&
+      branch.pendingPartner.candidate.id === row.target.animalId &&
+      row.familyPartner!.children.every((proposed) => {
+        const child = branch.children.find(({ id }) => id === proposed.id);
+        if (!child || child.type !== proposed.type) return false;
+        const parents = familyChildParentIds(branch, child);
+        return parents.length === 1 && parents[0] === branch.root.id;
+      })
+    );
   }
 
   private async prepareReplacementChildren(
@@ -1375,7 +1509,7 @@ export class MongoGenealogyRequests
     };
     const row = await this.rows().findOne(filter, { session });
     if (!row) return false;
-    const approvals = row.familyChild?.approvals;
+    const approvals = genealogyApprovals(row);
     const canReceive = approvals
       ? approvals.some(
           ({ ownerId, animalId: approvedAnimalId, decision }) =>
@@ -1389,7 +1523,7 @@ export class MongoGenealogyRequests
     const owners = await this.owners(ids, session);
     if (genealogyRequestState(row, at, owners).status !== 'PENDING')
       return false;
-    if (!(await this.hasCurrentChildProposal(row, session))) return false;
+    if (!(await this.hasCurrentProposal(row, session))) return false;
     for (const animalId of ids.sort()) {
       const owner = owners.get(animalId)!;
       const changed = await this.controls().updateOne(
@@ -1415,9 +1549,16 @@ export class MongoGenealogyRequests
   ) {
     const same =
       'candidateAnimalId' in input
-        ? row.familyPartner?.branchId === input.familyBranchId &&
-          row.source.animalId === input.animalId &&
+        ? !!row.familyPartner &&
+          (input.familyBranchId
+            ? row.familyPartner.branchId === input.familyBranchId
+            : row.source.animalId === input.rootAnimalId) &&
+          (row.familyPartner.initiatorAnimalId ?? row.source.animalId) ===
+            input.animalId &&
           row.target.animalId === input.candidateAnimalId &&
+          (row.familyPartner.initiatorAnimalId
+            ? row.familyPartner.children[0].id
+            : undefined) === input.childAnimalId &&
           Boolean(
             row.familyPartner.separateRequested ??
             row.familyPartner.inviteChildrenSeparately,
@@ -1448,6 +1589,14 @@ export class MongoGenealogyRequests
             ),
           },
         }),
+        ...(row.familyPartner?.approvals && {
+          familyPartner: {
+            ...row.familyPartner,
+            approvals: row.familyPartner.approvals.map(
+              ({ ownerId, animalId }) => ({ ownerId, animalId }),
+            ),
+          },
+        }),
       };
     }
     const [visible] = await this.readCurrentStates(
@@ -1470,6 +1619,11 @@ export class MongoGenealogyRequests
           { senderId: actorId },
           { recipientId: actorId },
           { 'familyChild.approvals.ownerId': actorId },
+          { 'familyPartner.approvals.ownerId': actorId },
+          {
+            'familyPartner.initiatorAnimalId': { $exists: true },
+            'familyPartner.registeredChildren.ownerId': actorId,
+          },
         ],
       },
       session ? { session } : majority,
@@ -1497,7 +1651,7 @@ export class MongoGenealogyRequests
       const state = genealogyRequestState(row, at, owners);
       if (
         state.status === 'PENDING' &&
-        !(await this.hasCurrentChildProposal(row, session))
+        !(await this.hasCurrentProposal(row, session))
       )
         visible.push({
           ...row,
@@ -1509,10 +1663,17 @@ export class MongoGenealogyRequests
     return visible;
   }
 
-  private async hasCurrentChildProposal(
+  private async hasCurrentProposal(
     row: GenealogyRequest,
     session?: ClientSession,
   ) {
+    if (row.familyPartner?.initiatorAnimalId) {
+      const branch = await this.branches.findInTransaction(
+        row.familyPartner.branchId,
+        session,
+      );
+      return !!branch && this.matchesPartnerProposal(row, branch);
+    }
     const proposal = row.familyChild;
     if (
       !proposal ||

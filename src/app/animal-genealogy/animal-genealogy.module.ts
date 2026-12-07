@@ -15,6 +15,7 @@ import {
   AnimalFamilyBranchesController,
   AnimalFamilyBranchHistoryController,
   FamilyChildRequestsController,
+  FamilyCompletionRequestsController,
   FamilyPartnerRequestsController,
 } from './animal-family-branches.controller';
 import { ConnectedGenealogyController } from './connected-genealogy.controller';
@@ -33,6 +34,7 @@ import { RegisteredGenealogyController } from './registered-genealogy.controller
     AnimalFamilyBranchHistoryController,
     ConnectedGenealogyController,
     FamilyChildRequestsController,
+    FamilyCompletionRequestsController,
     FamilyPartnerRequestsController,
     GenealogyRequestsController,
     ManualRelativePhotoController,
