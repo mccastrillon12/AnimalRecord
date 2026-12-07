@@ -8,6 +8,18 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-07. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Crear manualmente el segundo progenitor, 2026-12-07.** Base
+  `1d3634f` de `origin/main` en `feature/genealogy-manual-second-parent`.
+  `/family-branches/{id}/partner` acepta `childAnimalId` con
+  `type: "MANUAL"` desde el primer progenitor o la cría registrada.
+  Verifica la primera aceptación y los períodos vigentes cuando hay dos
+  tutores. Guarda un solo registro manual en el árbol del iniciador y
+  completa la filiación en la misma rama. Pasaron compilación, ESLint
+  y 529 pruebas en 25 suites. Las pruebas HTTP con Mongo simulado cubren
+  ambas perspectivas, reintentos y cambio de tutor.
+  **Siguiente.** Verificar en Flutter el envío desde «Pareja 1» y «Prog. 2».
+  [Guía breve](./frontend-genealogy-create-manual-parent.md).
+
 - **Solicitud de pareja con una cría manual, 2026-12-07.** Base
   `8b6e28a` de `origin/main` en `feature/genealogy-manual-child-completion`.
   `partner-requests` admite `manualChildId` desde el árbol de origen.

@@ -270,10 +270,11 @@ function fixture() {
   const branches = {
     apply: async (
       change: Parameters<MongoFamilyBranches['apply']>[0],
-      afterWrite?: (session: ClientSession) => Promise<void>,
+      hooks?: Parameters<MongoFamilyBranches['apply']>[1],
     ) => {
+      await hooks?.beforeWrite?.(session);
       branchRows.set(change.branch.id, change.branch);
-      await afterWrite?.(session);
+      await hooks?.afterWrite?.(session);
       return { branch: branchRows.get(change.branch.id)!, created: true };
     },
     findInTransaction: (id: string) => {

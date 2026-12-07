@@ -15,6 +15,7 @@ El miembro de una rama trae `{ id, type, name, code?, birthDate?, treeAnimalId?,
 [Consistencia entre los árboles de la pareja y la cría](./frontend-genealogy-family-consistency.md).
 [Completar una pareja y una cría registrada en una sola solicitud](./frontend-genealogy-family-completion.md).
 [Completar una pareja con una cría manual seleccionada](./frontend-genealogy-manual-child-completion.md).
+[Crear manualmente al segundo progenitor desde el primero o la cría registrada](./frontend-genealogy-create-manual-parent.md).
 
 ## Elegir la ruta al guardar
 

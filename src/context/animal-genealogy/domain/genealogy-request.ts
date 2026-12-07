@@ -226,6 +226,11 @@ export interface FamilyParentRequests {
     change: FamilyBranchChange,
     childIds: readonly string[],
   ): ReturnType<FamilyBranchStore['apply']>;
+  applyManualParent(
+    actorId: string,
+    change: FamilyBranchChange,
+    childId: string,
+  ): ReturnType<FamilyBranchStore['apply']>;
   repairManualChild(
     actorId: string,
     animalId: string,

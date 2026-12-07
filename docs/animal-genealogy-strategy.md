@@ -627,6 +627,14 @@ registrado agrega su ID a `parentIds` de la cría seleccionada y sincroniza
 la ficha manual con la pareja dentro de la misma transacción.
 [Instrucciones para Flutter](./frontend-genealogy-manual-child-completion.md).
 
+Para crear manualmente el segundo progenitor desde el primer progenitor
+o la cría registrada, usa `/family-branches/{id}/partner` con
+`type: "MANUAL"` y `childAnimalId`. La operación verifica la filiación
+vigente y, si hay dos tutores, la primera aceptación en esa rama para
+esa dirección de inicio. Guarda el pariente manual en el árbol de quien
+actúa y actualiza la rama y la filiación seleccionada en la misma
+transacción. [Llamados para Flutter](./frontend-genealogy-create-manual-parent.md).
+
 La cría registrada puede iniciar su primera filiación con
 `POST /animals/{childAnimalId}/genealogy/first-parent-requests` y
 `{ parentAnimalId }`. La primera aceptación crea la rama con el
