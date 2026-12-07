@@ -21,6 +21,10 @@ import {
   MANUAL_GENEALOGY_HISTORY,
   type ManualGenealogyHistoryStore,
 } from '../domain/manual-genealogy-history';
+import {
+  GENEALOGY_REQUESTS,
+  type FamilyParentRequests,
+} from '../domain/genealogy-request';
 import { registeredLink } from '../domain/registered-genealogy';
 import { manualRelativeFields } from './animal-genealogy';
 
@@ -32,6 +36,8 @@ export class AnimalFamilyBranches {
     @Inject(FAMILY_BRANCH_STORE) private readonly store: FamilyBranchStore,
     @Inject(MANUAL_GENEALOGY_HISTORY)
     private readonly history: ManualGenealogyHistoryStore,
+    @Inject(GENEALOGY_REQUESTS)
+    private readonly parentRequests: FamilyParentRequests,
   ) {}
 
   async list(actor: string, animalId: string, limit: number, cursor?: string) {
@@ -94,6 +100,28 @@ export class AnimalFamilyBranches {
       'COMPLETE_PARTNER',
       partner,
       branchId,
+    );
+  }
+
+  repairManualChild(
+    actor: string,
+    animalId: string,
+    branchId: string,
+    childId: string,
+    key: string,
+  ) {
+    if (!isUuid(key))
+      throw new InvalidArgumentError('Idempotency-Key must be a UUID');
+    const requestId = uuidFromKey(
+      `https://animalrecord.app/genealogy/manual-parent/${actor}/${animalId}/${branchId}/${childId}/${key.toLowerCase()}`,
+      uuidFromKey.URL,
+    );
+    return this.parentRequests.repairManualChild(
+      actor,
+      animalId,
+      branchId,
+      childId,
+      requestId,
     );
   }
 
@@ -171,6 +199,7 @@ export class AnimalFamilyBranches {
     if (selectedId) ids.add(selectedId);
     if (previous?.partner?.type === 'REGISTERED') ids.add(previous.partner.id);
     const eligible = new Set<string>();
+    const externalChildren: string[] = [];
     if (action === 'COMPLETE_PARTNER' && previous) {
       for (const child of previous.children) {
         const parents = familyChildParentIds(previous, child);
@@ -179,11 +208,11 @@ export class AnimalFamilyBranches {
           try {
             await this.access.findOwnedAnimal(child.id, actor);
           } catch (error) {
-            if (
-              error instanceof ForbiddenError ||
-              error instanceof ResourceNotFoundError
-            )
+            if (error instanceof ForbiddenError) {
+              externalChildren.push(child.id);
               continue;
+            }
+            if (error instanceof ResourceNotFoundError) continue;
             throw error;
           }
           ids.add(child.id);
@@ -244,14 +273,12 @@ export class AnimalFamilyBranches {
             ...(previous?.children.map((child) => {
               if (action !== 'COMPLETE_PARTNER') return child;
               const parentIds = familyChildParentIds(previous, child);
-              return eligible.has(child.id)
-                ? {
-                    ...child,
-                    ...(child.parentIds && {
-                      parentIds: [...parentIds, member!.id],
-                    }),
-                  }
-                : { ...child, parentIds };
+              return {
+                ...child,
+                parentIds: eligible.has(child.id)
+                  ? [...parentIds, member!.id]
+                  : parentIds,
+              };
             }) ?? []),
             ...(member && action !== 'COMPLETE_PARTNER' ? [member] : []),
           ],
@@ -302,7 +329,7 @@ export class AnimalFamilyBranches {
                     : [],
                 )
               : [];
-        return this.store.apply({
+        const change = {
           operationId,
           operationAnimalId: rootId,
           fingerprint,
@@ -310,7 +337,14 @@ export class AnimalFamilyBranches {
           previous,
           manual,
           registeredLinks,
-        });
+        };
+        if (externalChildren.length)
+          return this.parentRequests.applyCompletion(
+            actor,
+            change,
+            externalChildren,
+          );
+        return this.store.apply(change);
       },
       { kind: 'GENEALOGY_FAMILY_BRANCH' },
     );

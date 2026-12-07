@@ -19,6 +19,7 @@ import { GenealogyRequests } from '../../src/context/animal-genealogy/applicatio
 import {
   GENEALOGY_REQUESTS,
   genealogyRequestState,
+  replacementChildRequestId,
   type GenealogyRequest,
 } from '../../src/context/animal-genealogy/domain/genealogy-request';
 import { MongoGenealogyRequests } from '../../src/context/animal-genealogy/infrastructure/mongo-genealogy-requests';
@@ -264,6 +265,14 @@ function fixture() {
     },
   );
   const branches = {
+    apply: async (
+      change: Parameters<MongoFamilyBranches['apply']>[0],
+      afterWrite?: (session: ClientSession) => Promise<void>,
+    ) => {
+      branchRows.set(change.branch.id, change.branch);
+      await afterWrite?.(session);
+      return { branch: branchRows.get(change.branch.id)!, created: true };
+    },
     findInTransaction: (id: string) => {
       const branch = branchRows.get(id);
       return Promise.resolve(
@@ -446,7 +455,10 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
       expect.objectContaining({ id: chosen.id }),
       expect.objectContaining({
         id: chosen.id,
-        children: chosen.children,
+        children: chosen.children.map((child) => ({
+          ...child,
+          parentIds: [source, target],
+        })),
       }),
       [expect.objectContaining({ leftId: target, rightId: another })],
       f.session,
@@ -454,6 +466,94 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
     expect(f.branchRows.get(chosen.id)?.partner).toMatchObject({ id: target });
     expect(f.branchRows.get(chosen.id)?.pendingPartner).toBeUndefined();
     expect(f.branchRows.get(other.id)).toEqual(other);
+  });
+
+  it.each(['REGISTERED', 'MANUAL'] as const)(
+    'requests consent from the existing child’s tutor after completing a %s parent',
+    async (type) => {
+      const previous = openBranch();
+      f.animals[2].ownerId = f.controls[2].ownerId = recipient;
+      f.animals[1].ownerId = f.controls[1].ownerId = actor;
+      const partnerId = type === 'REGISTERED' ? target : uuid(36);
+      const operationId = uuid(35);
+      const branch = {
+        ...previous,
+        revision: 2,
+        partner: { id: partnerId, type, name: 'Athena' },
+        partnerEpoch: operationId,
+        children: previous.children.map((child) => ({
+          ...child,
+          parentIds: child.id === another ? [source] : [source, partnerId],
+        })),
+      };
+      await f.store.applyCompletion(
+        actor,
+        {
+          operationId,
+          branch,
+          previous,
+          fingerprint: 'completion',
+          registeredLinks: [],
+        },
+        [another],
+      );
+      const requestId = replacementChildRequestId(operationId, another);
+      expect(f.stored(requestId)).toMatchObject({
+        status: 'PENDING',
+        recipientId: recipient,
+        familyChild: {
+          branchId: branch.id,
+          linkExistingChild: true,
+          partner: { id: partnerId },
+          member: { id: another },
+        },
+      });
+      expect(f.outbox).toHaveLength(1);
+      expect(f.branchRows.get(branch.id)?.children[1].parentIds).toEqual([
+        source,
+      ]);
+      await decide(requestId, recipient, 'ACCEPT').expect(200);
+      await decide(requestId, recipient, 'ACCEPT').expect(200);
+      expect(f.confirmReplacementChild).toHaveBeenCalledTimes(1);
+      expect(f.confirmReplacementChild.mock.calls[0][0]).toMatchObject({
+        id: branch.id,
+      });
+      expect(f.branchRows.get(branch.id)?.children[1].parentIds).toEqual([
+        source,
+        partnerId,
+      ]);
+      expect(f.branchRows.get(branch.id)?.children[0].parentIds).toEqual([
+        source,
+        partnerId,
+      ]);
+    },
+  );
+
+  it('requests only the missing confirmation for an older manual child and reuses the operation', async () => {
+    const branch = openBranch(openBranchId, false);
+    branch.partner = { id: target, name: 'Athena', type: 'REGISTERED' };
+    const [child] = branch.children;
+    child.parentIds = [source];
+    const key = uuid(37);
+    await f.store.repairManualChild(actor, source, branch.id, child.id, key);
+    await f.store.repairManualChild(actor, source, branch.id, child.id, key);
+    expect(f.outbox).toHaveLength(1);
+    expect(f.branchRows.get(branch.id)?.children[0].parentIds).toEqual([
+      source,
+    ]);
+    await decide(key, recipient, 'ACCEPT').expect(200);
+    expect(f.branchRows.get(branch.id)?.children[0].parentIds).toEqual([
+      source,
+      target,
+    ]);
+    await f.store.repairManualChild(
+      actor,
+      source,
+      branch.id,
+      child.id,
+      uuid(38),
+    );
+    expect(f.confirmReplacementChild).toHaveBeenCalledTimes(1);
   });
 
   it('sends one invitation per child after approving the replacement and applies each decision independently', async () => {

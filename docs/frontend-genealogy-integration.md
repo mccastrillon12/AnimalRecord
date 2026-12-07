@@ -80,6 +80,9 @@ La ficha devuelve `tutorName` y el tutor creador puede editar desde el
 
 ## Retirar o reemplazar la pareja
 
+Al completar el segundo progenitor, refresca `children[].parentIds` y la
+bandeja. [Guía breve de filiación y corrección](./frontend-genealogy-second-parent.md).
+
 - Pareja manual. Llama `DELETE /animals/{treeAnimalId}/genealogy/manual-relatives/{relativeId}` con el ID manual. Usa el animal raíz si falta `treeAnimalId`.
 - Pareja registrada. Llama `DELETE /animals/{animalId}/genealogy/registered-links/{partnerAnimalId}?relationship=PARTNER` desde el animal propio de la pareja. `{partnerAnimalId}` es el UUID del otro animal de la relación.
 - Tras `204`, vuelve a listar `GET /family-branches` y selecciona la rama por el mismo `familyBranchId`. `partner: null` vuelve a habilitar **Agregar detalles**, **Buscar ID** y el «+». Renderiza las filiaciones que devuelve cada cría mediante `parentIds`. Las ramas activas que antes se guardaron con `partnershipEnded: true` también se leen con el lugar abierto.

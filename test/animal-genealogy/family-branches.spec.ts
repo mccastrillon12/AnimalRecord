@@ -18,6 +18,10 @@ import { ManualRelativePhotoController } from '../../src/app/animal-genealogy/ma
 import { JwtAuthGuard } from '../../src/app/auth/jwt-auth.guard';
 import { HttpExceptionFilter } from '../../src/app/shared/filters/http-exception.filter';
 import { AnimalFamilyBranches } from '../../src/context/animal-genealogy/application/animal-family-branches';
+import {
+  GENEALOGY_REQUESTS,
+  type FamilyParentRequests,
+} from '../../src/context/animal-genealogy/domain/genealogy-request';
 import { AnimalGenealogy } from '../../src/context/animal-genealogy/application/animal-genealogy';
 import { ConnectedGenealogy } from '../../src/context/animal-genealogy/application/connected-genealogy';
 import { ManualRelativeDetails } from '../../src/context/animal-genealogy/application/manual-relative-details';
@@ -200,6 +204,13 @@ function fixture() {
   });
   const registered = {
     saveFamilyLinksInTransaction: saveLinks,
+    lockTopology: () => Promise.resolve(),
+    confirmedParentIds: (childId: string) =>
+      Promise.resolve(
+        [...links.values()]
+          .filter((link) => link.kind === 'PARENT' && link.rightId === childId)
+          .map((link) => link.leftId),
+      ),
     hasConfirmedConnection: (from: string, to: string) =>
       Promise.resolve(
         rows('animal_genealogy_family_branches').some((row) => {
@@ -289,6 +300,10 @@ function fixture() {
   return {
     dates: rows('animals'),
     store,
+    applyCompletion: jest.fn<
+      ReturnType<FamilyParentRequests['applyCompletion']>,
+      Parameters<FamilyParentRequests['applyCompletion']>
+    >((_actor, change) => store.apply(change)),
     connection,
     session,
     manuals,
@@ -347,6 +362,10 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
         ManualRelativeDetails,
         ManualRelativePhotos,
         { provide: FAMILY_BRANCH_STORE, useValue: f.store },
+        {
+          provide: GENEALOGY_REQUESTS,
+          useValue: { applyCompletion: f.applyCompletion },
+        },
         { provide: MANUAL_GENEALOGY_HISTORY, useValue: f.history },
         { provide: AnimalAccessPolicy, useValue: f.access },
         { provide: AnimalWriteCoordinator, useValue: f.writes },
@@ -557,7 +576,9 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
     const filled = branchOf(
       await post(13, complete).send(registered(luna)).expect(201),
     );
-    expect(filled.children).toEqual(first.children);
+    expect(filled.children).toEqual(
+      first.children.map((child) => ({ ...child, parentIds: [thor, luna] })),
+    );
     expect(filled.partner?.id).toBe(luna);
     await post(13, complete).send(registered(luna)).expect(200, filled);
     await post(14, complete).send(manual('Otra')).expect(409);
@@ -587,6 +608,30 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
       .send(registered(foreign))
       .expect(403);
     expect((await get().expect(200)).body).toEqual({ items });
+  });
+
+  it('creates pending consent for an external child only once when completing the branch', async () => {
+    const branch = branchOf(await post(93).send({}).expect(201));
+    const stored = f.branches.find((row) => row._id === branch.id)!;
+    stored.children = [
+      {
+        id: foreign,
+        type: 'REGISTERED',
+        name: 'Pelos',
+        parentIds: [thor],
+      },
+    ];
+    const url = path() + '/' + branch.id + '/partner';
+    const response = branchOf(
+      await post(94, url).send(manual('Athena')).expect(201),
+    );
+    expect(response.children[0].parentIds).toEqual([thor]);
+    const [[actor, change, children]] = f.applyCompletion.mock.calls;
+    expect(actor).toBe('owner');
+    expect(change.branch.id).toBe(branch.id);
+    expect(children).toEqual([foreign]);
+    await post(94, url).send(manual('Athena')).expect(200, response);
+    expect(f.applyCompletion).toHaveBeenCalledTimes(1);
   });
 
   it('replays initial creation, fills a branch with a manual partner, and keeps its archived cut', async () => {
@@ -976,6 +1021,10 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
     expect(await f.store.find(thor, initial.id)).toEqual({
       ...paired,
       partner: null,
+      children: paired.children.map((child) => ({
+        ...child,
+        parentIds: [thor],
+      })),
       revision: paired.revision + 1,
     });
     expect(f.manuals.get(partnerId)?.removedAt).toBeDefined();
@@ -989,11 +1038,13 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
         .send(registered(luna))
         .expect(201),
     );
-    expect(withRegisteredPartner.children).toEqual(paired.children);
+    expect(withRegisteredPartner.children).toEqual(
+      paired.children.map((child) => ({ ...child, parentIds: [thor, luna] })),
+    );
     await f.store.removeManualRelative(thor, childId);
     expect(await f.store.find(thor, initial.id)).toMatchObject({
       ...withRegisteredPartner,
-      children: [paired.children[1]],
+      children: [withRegisteredPartner.children[1]],
       revision: withRegisteredPartner.revision + 1,
     });
     expect(await f.store.listArchived(period, 10)).toContainEqual(paired);
