@@ -11,6 +11,8 @@ el evento, el nombre y las notas tras un traspaso. La asociación deja de aparec
 al terminar el período de propiedad, incluso si el mismo usuario vuelve a
 adquirir el animal. Los recordatorios de próximas dosis siguen en el flujo de
 vacunación. «Compartir con» queda fuera de esta primera versión.
+Si la aceptación de un traspaso devuelve un conflicto por trabajo médico
+pendiente, usa la [guía breve de esa respuesta](./frontend-transfer-calendar-medical-conflict.md).
 
 ## Rutas
 

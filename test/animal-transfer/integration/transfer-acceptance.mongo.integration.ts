@@ -23,6 +23,9 @@ import {
   ItemHistoricalSourceAnchorInput,
 } from '../../../src/context/animal-transfer/domain/transfer-item-copy-intent';
 import { ITEM_COPY_RECORD_COLLECTION } from '../../../src/context/animal-transfer/infrastructure/persistence/mongo/transfer-item-copy-record.schema';
+import { calendarFields } from '../../../src/context/calendar/domain/calendar-event';
+import { MongoCalendarEvents } from '../../../src/context/calendar/infrastructure/mongo-calendar-events';
+import { MedicalDocumentStatus } from '../../../src/context/medical-document/domain/medical-document';
 import { InMemoryItemSourceArtifactCustody } from '../../../src/context/animal-transfer/infrastructure/storage/in-memory-item-source-artifact-custody';
 import { buildItemSourceArtifactMetadata } from '../../../src/context/animal-transfer/domain/transfer-item-source-artifact-metadata';
 import {
@@ -300,6 +303,49 @@ describe('Opt-in Mongo acceptance/capture, source/staging and manifest integrity
       );
     },
   );
+  it('allows acceptance with a calendar event and blocks only while medical review is pending', async () => {
+    const [animalId] = input.acceptedAnimalIds;
+    const calendar = new MongoCalendarEvents(f.left.connection);
+    await calendar.onModuleInit();
+    const { event } = await calendar.create(
+      otpActor,
+      id(499),
+      calendarFields({
+        name: 'Consulta de control',
+        allDay: true,
+        startDate: '2030-02-01',
+        endDate: '2030-02-02',
+        reminder: { enabled: true, daysBefore: [1] },
+      }),
+      [animalId],
+      async () => {},
+    );
+    expect(event.animalIds).toEqual([animalId]);
+    await expect(f.left.prepare.prepare(input)).resolves.toMatchObject({
+      reservation: 'NOT_ACQUIRED',
+    });
+
+    const documentId = id(500);
+    await f.left.rows.medical.collection.insertOne({
+      id: documentId,
+      ownerId: otpActor,
+      animalIds: [animalId],
+      status: MedicalDocumentStatus.ReviewPending,
+    });
+    await unchangedBefore(
+      () => f.left.start.start(input),
+      'The owner must finish or discard pending medical work before acceptance',
+    );
+
+    await f.left.rows.medical.collection.updateOne(
+      { id: documentId },
+      { $set: { status: MedicalDocumentStatus.Rejected } },
+    );
+    await expect(f.left.start.start(input)).resolves.toMatchObject({
+      reservation: 'RECORDED_AT_START',
+    });
+    await expect(calendar.find(otpActor, event.id)).resolves.toEqual(event);
+  });
   it('denies a legacy accepted multi-animal record during full dossier preflight without normalizing it', async () => {
     await f.left.rows.medical.collection.insertOne({
       ...archiveMedicalDocument(id(500)),

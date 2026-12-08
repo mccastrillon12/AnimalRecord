@@ -22,6 +22,7 @@ export const ACCEPTANCE_COLLECTIONS = [
   'animal_transfer_events',
   'diary_entries',
   'medical_documents',
+  'calendar_events',
   'animal_media_uploads',
   'animal_ownership_archives',
   'animal_ownership_archive_entries',
