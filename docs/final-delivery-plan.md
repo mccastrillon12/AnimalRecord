@@ -8,13 +8,22 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-08. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Notas y recordatorios de citas transferidas, 2026-12-08.** Base
+  `5bce9d1` en `feature/calendar-transfer-events`. Una copia nueva conserva
+  las notas y la configuración del evento original. Agenda programa los
+  avisos vigentes con el ID de la copia para el nuevo tutor y conserva sus
+  ediciones si después se agregan más animales del mismo traspaso. Pasaron
+  compilación, ESLint, 35 pruebas de regresión y 2 con Mongo local. La
+  prueba confirmó un solo aviso en la bandeja y en el outbox del destinatario.
+  **Siguiente.** Validar una nueva cita con notas y aviso tras desplegar.
+  [Guía breve](./frontend-calendar-transfer-events.md#notas-y-recordatorios-de-la-copia).
+
 - **Copiar citas futuras al transferir animales, 2026-12-08.** Base local
   `3e88c0d` sobre `ae2cf9c` de `origin/main` en `feature/calendar-transfer-events`.
   El cierre `direct-s3` guarda la copia de Agenda en la transacción de cada
   animal. Una copia por evento y traspaso reúne las asociaciones confirmadas
   y conserva las ediciones del destinatario. Copia título, fechas y zona
-  horaria. Las notas quedan en el evento original y la copia inicia con
-  el recordatorio desactivado. La compilación y ESLint pasaron, además de
+  horaria. La primera versión omitía notas y recordatorios. La compilación y ESLint pasaron, además de
   135 pruebas de regresión y 7 con Mongo local. Se comprobó el caso de cinco
   de diez animales, la exclusión de citas pasadas, el rollback y el reintento.
   **Siguiente.** Tras integrar, verificar las dos Agendas en Flutter.

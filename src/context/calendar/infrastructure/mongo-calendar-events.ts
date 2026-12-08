@@ -203,12 +203,14 @@ export class MongoCalendarEvents implements OnModuleInit {
         session,
         projection: {
           name: 1,
+          notes: 1,
           allDay: 1,
           startsAt: 1,
           endsAt: 1,
           startDate: 1,
           endDate: 1,
           timeZone: 1,
+          reminder: 1,
         },
       },
     );
@@ -227,6 +229,7 @@ export class MongoCalendarEvents implements OnModuleInit {
         { ...read, session },
       );
       if (!copy) {
+        const reminderJobs = this.jobs(_id, fields, effectiveAt);
         await rows.insertOne(
           {
             ...fields,
@@ -235,9 +238,8 @@ export class MongoCalendarEvents implements OnModuleInit {
             creationFingerprint: createHash('sha256')
               .update(identity)
               .digest('hex'),
-            notes: '',
-            reminder: { enabled: false, daysBefore: [] },
-            reminderJobs: [],
+            reminderJobs,
+            ...(reminderJobs[0] && { nextReminderAt: reminderJobs[0].at }),
             associations: [association],
             version: 1,
             createdAt: effectiveAt,

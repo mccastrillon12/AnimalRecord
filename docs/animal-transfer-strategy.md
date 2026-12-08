@@ -195,8 +195,9 @@ vínculo y al preparador manual.
 
 Al confirmar el cambio de dueño de cada animal, se copian automáticamente
 sus eventos de Agenda que empiezan después del corte. La copia conserva
-el título, las fechas y la zona horaria. El destinatario recibe la copia
-sin notas privadas y con el recordatorio desactivado.
+el título, las fechas, la zona horaria, las notas y la configuración de
+recordatorios. Los avisos vigentes se programan para el destinatario con
+el ID del evento copiado.
 
 Cada traspaso genera una sola copia por evento. Se agregan los animales
 de ese evento cuyo cambio de dueño se confirma. Si se transfieren cinco
