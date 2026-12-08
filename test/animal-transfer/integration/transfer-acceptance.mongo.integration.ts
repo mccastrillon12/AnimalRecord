@@ -7634,7 +7634,7 @@ describe('Opt-in Mongo acceptance/capture, source/staging and manifest integrity
 });
 
 describe('Agenda on a per-animal ownership commit', () => {
-  it('copies one future event for five of ten animals without exposing notes or duplicating on retry', async () => {
+  it('copies notes and schedules reminders for a single event transferred with five of ten animals', async () => {
     const fixture = new TransferAcceptanceMongoFixture();
     await fixture.open(readAcceptanceMongoSettings(process.env));
     try {
@@ -7646,11 +7646,11 @@ describe('Agenda on a per-animal ownership commit', () => {
       await calendar.onModuleInit();
       const fields = calendarFields({
         name: 'Control del lote',
-        notes: 'Notas privadas de la agenda original',
+        notes: 'Llevar el registro de vacunación',
         allDay: true,
         startDate: '2099-01-03',
         endDate: '2099-01-04',
-        reminder: { enabled: true, daysBefore: [1] },
+        reminder: { enabled: true, daysBefore: [7, 1] },
       });
       const ready = async () => {};
       const { event: original } = await calendar.create(
@@ -7718,11 +7718,32 @@ describe('Agenda on a per-animal ownership commit', () => {
         name: original.name,
         startDate: '2099-01-03',
         endDate: '2099-01-04',
-        notes: '',
-        reminder: { enabled: false, daysBefore: [] },
+        notes: original.notes,
+        reminder: original.reminder,
         animalIds: [moved[0]],
       });
       expect(copy.id).not.toBe(original.id);
+      expect(
+        await calendar.due('2099-01-01T12:00:00.000Z', 20),
+      ).not.toContainEqual(expect.objectContaining({ _id: copy.id }));
+      const reminderAt = '2099-01-02T14:00:00.000Z';
+      expect(await calendar.due(reminderAt, 20)).toContainEqual({
+        _id: copy.id,
+        nextReminderAt: reminderAt,
+      });
+      await calendar.publish(copy.id, reminderAt);
+      await calendar.publish(copy.id, reminderAt);
+      const notices = await rows.notices.collection
+        .find({ calendarEventId: copy.id })
+        .toArray();
+      expect(notices).toEqual([expect.objectContaining({ userId: otpOther })]);
+      expect(
+        await rows.outbox.collection.countDocuments({
+          notificationId: notices[0]._id,
+          userId: otpOther,
+        }),
+      ).toBe(1);
+
       await calendar.update(
         otpOther,
         copy.id,
@@ -7731,6 +7752,7 @@ describe('Agenda on a per-animal ownership commit', () => {
           ...fields,
           name: 'Control confirmado',
           notes: 'Nota propia',
+          reminder: { enabled: false, daysBefore: [] },
         },
         [moved[0]],
         ready,
@@ -7743,6 +7765,7 @@ describe('Agenda on a per-animal ownership commit', () => {
           id: copy.id,
           name: 'Control confirmado',
           notes: 'Nota propia',
+          reminder: { enabled: false, daysBefore: [] },
           animalIds: moved,
           version: 6,
         }),
