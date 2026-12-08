@@ -1,8 +1,8 @@
 import { AnimalSpecies } from '../../../domain/animalSpecies';
 import { AnimalCode } from '../../../domain/animalCode';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, type ClientSession } from 'mongoose';
 import { AnimalRepository } from '../../../domain/animalRepository';
 import { Animal } from '../../../domain/animal';
 import { AnimalEntity, AnimalDocument } from './animal.schema';
@@ -29,18 +29,30 @@ import { AnimalBirthType } from '../../../domain/animalBirthType';
 import { AnimalBirthCondition } from '../../../domain/animalBirthCondition';
 import { AnimalFilters } from '../../../domain/animalFilters';
 import { ConflictError } from '../../../../shared/domain/errors/ConflictError';
+import { MongoAnimalWeights } from '../../../../animal-weight/infrastructure/mongo-animal-weights';
 
 @Injectable()
 export class MongoAnimalRepository implements AnimalRepository {
     constructor(
-        @InjectModel(AnimalEntity.name) private animalModel: Model<AnimalDocument>
+        @InjectModel(AnimalEntity.name) private animalModel: Model<AnimalDocument>,
+        @Optional() private readonly weights?: MongoAnimalWeights,
     ) { }
 
     async insert(animal: Animal): Promise<Animal> {
         const primitives = animal.toPrimitives();
 
-        const createdAnimal = new this.animalModel({ ...primitives, deactivatedAt: animal.deactivatedAt });
-        await createdAnimal.save();
+        const weight = primitives.weight;
+        const createdAt = primitives.createdAt;
+        const weights = this.weights;
+        const record = { ...primitives, deactivatedAt: animal.deactivatedAt };
+        if (weights && weight !== undefined && createdAt) {
+            await this.animalModel.db.transaction(async (session) => {
+                await new this.animalModel(record).save({ session });
+                await weights.initial(primitives.id, weight, createdAt, session);
+            });
+        } else {
+            await new this.animalModel(record).save();
+        }
         return animal;
     }
 
@@ -130,7 +142,7 @@ export class MongoAnimalRepository implements AnimalRepository {
     }
 
     async update(animal: Animal, previous?: Animal): Promise<boolean> {
-        const { isActive, deactivationReason, deathDate, ...data } = animal.toPrimitives();
+        const { isActive, deactivationReason, deathDate, weight, ...data } = animal.toPrimitives();
         // The profile updater owns inactivation fields. Photo and diagnosis writes can have older snapshots.
         const filter = previous ? {
             id: data.id,
@@ -138,14 +150,29 @@ export class MongoAnimalRepository implements AnimalRepository {
             isActive: previous.isActive === false ? false : { $ne: false },
             deactivationReason: previous.deactivationReason ?? null,
             deathDate: previous.deathDate ?? null,
+            weight: previous.weight?.value ?? { $in: [null, 0] },
         } : { id: data.id };
         const fields = previous
             ? { ...data, isActive, deactivationReason, deathDate, deactivatedAt: animal.deactivatedAt }
             : data;
-        const result = await this.animalModel.updateOne(filter, fields).exec();
-        if (previous && result.matchedCount === 0)
-            throw new ConflictError('The animal changed. Reload the record before editing.');
-        return result.modifiedCount > 0;
+        const weights = this.weights;
+        const weightChanged = previous && weight !== undefined && weight !== previous.weight?.value;
+        const save = async (updates: typeof fields & { weight?: number }, session?: ClientSession) => {
+            const query = session
+                ? this.animalModel.updateOne(filter, updates, { session })
+                : this.animalModel.updateOne(filter, updates);
+            const result = await query.exec();
+            if (previous && result.matchedCount === 0)
+                throw new ConflictError('The animal changed. Reload the record before editing.');
+            return result.modifiedCount > 0;
+        };
+        if (weightChanged && weights) {
+            return this.animalModel.db.transaction(async (session) => {
+                const currentWeight = await weights.profileMeasurement(data.id, weight, new Date(), session);
+                return save({ ...fields, weight: currentWeight }, session);
+            });
+        }
+        return save(weightChanged ? { ...fields, weight } : fields);
     }
 
     private toDomain(animal: AnimalDocument): Animal {

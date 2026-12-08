@@ -42,6 +42,13 @@ controllers/DTO en `src/app`, validación global con whitelist y rechazo de camp
 no permitidos, y `HttpExceptionFilter` para errores de dominio. Swagger está en
 `/docs`; no hay frontend Flutter dentro del repositorio.
 
+El historial de peso se guarda por UUID de animal en `animal_weight_measurements`.
+`AnimalModule` prepara sus índices al arrancar y usa el coordinador de
+escrituras para respetar la reserva de traspaso. La alta de ficha y la
+medición inicial comparten transacción. Las mutaciones del historial
+mantienen `animals.weight` con el peso más reciente por fecha de medición.
+[Contrato para Flutter](./frontend-animal-weight.md).
+
 El cierre de un traspaso `direct-s3` importa `CalendarStorageModule` para
 copiar los eventos futuros en la misma transacción de propiedad. Agenda
 agrupa por evento original y traspaso y vincula las copias al período del

@@ -49,6 +49,7 @@ describe('Mongo animal inactivation writes', () => {
       'deactivationReason',
       'deathDate',
       'deactivatedAt',
+      'weight',
     ]) {
       expect(fields).not.toHaveProperty(field);
     }
@@ -74,6 +75,7 @@ describe('Mongo animal inactivation writes', () => {
         isActive: { $ne: false },
         deactivationReason: null,
         deathDate: null,
+        weight: { $in: [null, 0] },
       },
       expect.objectContaining({
         isActive: false,

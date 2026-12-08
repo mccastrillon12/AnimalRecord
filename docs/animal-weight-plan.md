@@ -1,0 +1,16 @@
+# Módulo de peso
+
+## Decisiones confirmadas
+
+- El historial pertenece al animal y conserva sus registros al cambiar de tutor. El tutor vigente puede registrar, editar y eliminar mediciones de cualquier origen.
+- Hay tres orígenes. El alta del animal guarda el peso inicial con la fecha del alta. El formulario permite registrar mediciones manuales. Una historia clínica aporta el peso identificado cuando el tutor acepta y guarda el documento.
+- Una medición exige fecha válida y peso decimal positivo. Se admite kg o lb, con un valor canónico en kg. Una historia clínica sin fecha comprobable se omite. Los datos previos sin fecha de medición quedan fuera del historial.
+- La unidad de visualización y la tendencia favorable se guardan por usuario. El orden, las variaciones y el peso actual se calculan por fecha de medición. Los registros del mismo día se ordenan por hora de alta y, en caso de empate, por ID.
+- La gráfica usa el rango seleccionado y muestra el cambio frente a la medición cronológica anterior, incluso fuera del rango. El historial completo se podrá exportar en XLSX con fecha, kg, lb, variación y origen.
+
+## Entregas
+
+1. Historial manual, alta inicial y sincronización con `Animal.weight`. Preparar almacenamiento al arrancar y validar escrituras con la política de propiedad y la reserva de traspaso. Mantener el `PUT` de ficha compatible, registrando los cambios explícitos de peso como mediciones manuales.
+2. Preferencias personales y contrato de gráfica y exportación. Flutter usa la fecha de nacimiento disponible para mostrar la edad, y aplica unidad y color al presentar las mediciones.
+3. Importación clínica al aceptar el documento, con deduplicación por documento y animal. Usar el valor y la fecha validados. Acordar el comportamiento cuando se sustituye o elimina el documento fuente después de editar o borrar la medición.
+4. Verificación del flujo completo con Flutter y traspasos. El historial activo se autoriza con el titular vigente y mantiene el UUID del animal. La vista histórica del anterior requiere definir su representación de las mediciones en el corte.

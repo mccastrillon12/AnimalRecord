@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsArray, IsBoolean, IsNumber, IsOptional, IsString } from 'class-validator';
+import { IsArray, IsBoolean, IsNumber, IsOptional, IsPositive, IsString } from 'class-validator';
 
 export class CreateAnimalDto {
     @ApiProperty({ example: '123e4567-e89b-12d3-a456-426614174090', description: 'Unique animal ID (UUID)' })
@@ -55,6 +55,7 @@ export class CreateAnimalDto {
 
     @ApiProperty({ example: 25.5, description: 'Weight in kg', required: false })
     @IsNumber()
+    @IsPositive()
     @IsOptional()
     weight?: number;
 

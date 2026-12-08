@@ -8,6 +8,16 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-08. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Módulo de peso, primera entrega, 2026-12-08.** Base `2137979` de
+  `origin/main` en `feature/animal-weight`. Implementados el peso inicial,
+  el historial manual con edición y eliminación, lectura por rango y
+  sincronización de `Animal.weight`. La edición de peso desde la ficha
+  conserva su funcionamiento y registra una medición manual. Pasaron
+  compilación, 59 pruebas de regresión y la prueba HTTP con Mongo local,
+  incluido el reintento concurrente y el acceso tras un cambio de titular
+  simulado. **Siguiente.** Implementar preferencias por usuario y completar
+  las integraciones clínica y XLSX. [Plan y decisiones](./animal-weight-plan.md).
+
 - **Notas y recordatorios de citas transferidas, 2026-12-08.** Base
   `5bce9d1` en `feature/calendar-transfer-events`. Una copia nueva conserva
   las notas y la configuración del evento original. Agenda programa los
