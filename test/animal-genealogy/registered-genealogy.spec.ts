@@ -543,6 +543,54 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       f.animals[2].name = 'Pelos';
     });
 
+    it.each([false, true])(
+      'reads new grandchildren from the grandparent after a fresh GET (initial descendants: %s)',
+      async (initialDescendant) => {
+        f.animals[1].ownerId = 'other';
+        f.animals[2].ownerId = 'other';
+        const descendants = (status = 200) =>
+          get(connected(zeus, athena))
+            .query({ section: 'family-branches' })
+            .expect('Cache-Control', 'private, no-store')
+            .expect(status);
+        const createFirstGrandchild = () =>
+          post(branches(athena), 'other', 280)
+            .send({ child: registered(pelos) })
+            .expect(201);
+        const existing = initialDescendant
+          ? branchOf(await createFirstGrandchild())
+          : null;
+        const invitation = await post(
+          endpoint(zeus, 'family-child-requests'),
+          'owner',
+          281,
+        )
+          .send({ child: registered(athena) })
+          .expect(201);
+        await descendants(404);
+        await decide(requestIdOf(invitation), 'other').expect(200);
+
+        const confirmedChildren = (response: request.Response) =>
+          (response.body as { items: FamilyBranch[] }).items
+            .flatMap(({ children }) => children)
+            .filter(({ parentIds }) => parentIds?.includes(athena))
+            .map(({ id }) => id);
+        expect(confirmedChildren(await descendants())).toEqual(
+          initialDescendant ? [pelos] : [],
+        );
+        const branch = existing ?? branchOf(await createFirstGrandchild());
+        expect(confirmedChildren(await descendants())).toEqual([pelos]);
+
+        await post(`${branches(athena)}/${branch.id}/children`, 'other', 282)
+          .send(registered(foreign))
+          .expect(201);
+        expect(confirmedChildren(await descendants()).sort()).toEqual(
+          [pelos, foreign].sort(),
+        );
+        await get(connected(zeus, foreign)).query({ via: athena }).expect(200);
+      },
+    );
+
     describe('a selected manual child in a shared branch', () => {
       const [rootId, candidateId] = [zeus, athena];
       const date = '2022-06-15';

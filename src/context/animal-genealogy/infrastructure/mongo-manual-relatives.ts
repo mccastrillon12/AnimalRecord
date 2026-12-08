@@ -181,7 +181,7 @@ export class MongoManualRelatives
   updateProfile(
     current: ManualRelativeRecord,
     profile: ManualRelativeProfile,
-    creatorId: string,
+    creatorId: string | null,
   ) {
     const fields = Object.entries(profile);
     const present = Object.fromEntries(
@@ -201,7 +201,7 @@ export class MongoManualRelatives
         detailsRevision: current.detailsRevision ?? { $exists: false },
       },
       {
-        $set: { ...present, createdByUserId: creatorId },
+        $set: { ...present, ...(creatorId && { createdByUserId: creatorId }) },
         $inc: { detailsRevision: 1 },
         ...(Object.keys(cleared).length && { $unset: cleared }),
       },

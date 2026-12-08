@@ -5,8 +5,19 @@ Una tarea propuesta no representa funcionalidad implementada.
 
 ## Punto de reanudación actual
 
-Actualizado 2026-12-07. Consultar el detalle técnico enlazado para decisiones o
+Actualizado 2026-12-08. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
+
+- **Nietos y edición manual tras un traspaso, 2026-12-08.** Base
+  `e01a971` de `origin/main` en `fix/genealogy-descendants-transfer`.
+  La consulta conectada devuelve los nuevos nietos en ambos órdenes de
+  alta. Flutter debe volver a consultar las expansiones que antes estaban
+  vacías. El tutor vigente del árbol de origen puede editar datos y foto
+  del familiar sin alterar su atribución al creador. Las vistas compartidas,
+  conectadas e históricas conservan sus permisos de lectura. Pasaron
+  compilación, ESLint y 379 pruebas en 15 suites.
+  **Siguiente.** Integrar el cambio y validar la recarga y la edición con
+  dos cuentas en Flutter. [Guía breve](./frontend-genealogy-descendants-transfer.md).
 
 - **Compilación de Deploy Backend #118, 2026-12-07.** Base `a46f1fb` de
   `origin/main` en `fix/genealogy-deploy-build`. Se reprodujo en Docker

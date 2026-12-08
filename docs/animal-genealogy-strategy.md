@@ -53,8 +53,8 @@ y el push de solicitudes entrantes.
 ## Edición del pariente y tutor creador
 
 `PATCH /animals/{animalId}/genealogy/manual-relatives/{manualId}` edita
-nombre, sexo, nacimiento, estado de vida y fallecimiento. La cuenta debe
-ser la creadora del registro y tener permiso sobre el árbol de origen.
+nombre, sexo, nacimiento, estado de vida y fallecimiento. Debe llamarlo el
+tutor vigente del árbol de origen, incluido quien lo recibe por traspaso.
 El ID y la filiación se conservan. La rama activa consulta el nombre y la
 fecha vigentes y las copias históricas conservan el contenido del corte.
 
@@ -63,8 +63,10 @@ Las altas guardan su identidad, incluso cuando otro tutor confirma una
 solicitud. Para un registro anterior, la identidad se toma del remitente
 de una solicitud aceptada que identifica al mismo registro o de un
 período de propiedad verificable en la fecha de alta. Si la evidencia
-falta o es ambigua, la ficha queda en solo lectura y devuelve
-`tutorName: null`. [Edición en Flutter](./frontend-manual-relative-edit.md).
+falta o es ambigua, devuelve `tutorName: null`. La ficha desde el árbol
+de origen devuelve `readOnly: false` para su tutor vigente. Las fichas
+conectadas, compartidas desde otro árbol e históricas son de solo lectura.
+[Edición en Flutter](./frontend-manual-relative-edit.md).
 
 ## Fotos de parientes manuales
 
@@ -72,7 +74,7 @@ El tutor crea primero el pariente. Si tiene una foto, la envía al backend
 con `PUT /animals/{animalId}/genealogy/manual-relatives/{relativeId}/photo`.
 La petición multipart usa el campo `file` para JPEG, PNG o WebP de hasta
 2 MiB, con formato comprobado por la cabecera del archivo. Requiere sesión
-del creador con propiedad vigente del árbol, `Idempotency-Key` UUID e
+del tutor vigente del árbol de origen, `Idempotency-Key` UUID e
 `If-Match: "0"` para la primera foto.
 Para reemplazar una existente, usar la revisión entre comillas que devuelve
 el árbol en `items[].photoRevision`. Un **200** devuelve `{ photoRevision }`.
@@ -523,7 +525,7 @@ también que una cuenta ajena no pueda obtener esos enlaces mediante la API.
 | Situación | Comportamiento |
 | --- | --- |
 | Vínculo confirmado entre animales registrados | Sigue asociado a los IDs estables de ambos animales. El nuevo dueño ve el árbol vigente y el parentesco aprobado queda visible desde ambos lados. |
-| Pariente manual del animal transferido | El registro y su foto acompañan la genealogía del animal al nuevo dueño. Solo se transfieren datos del pariente, sin información privada de la cuenta anterior. |
+| Pariente manual del animal transferido | El registro y su foto acompañan la genealogía del animal al nuevo dueño, que puede editarlos desde el árbol activo. La ficha conserva su atribución al creador. |
 | Solicitud pendiente y cambia uno de los dueños | Cierra por cambio de propietario. El nuevo dueño puede iniciar otra. |
 | Transferencia pendiente, rechazada o vencida | Mientras no cambie la propiedad, se conserva la solicitud de parentesco y su plazo. Durante una reserva de aceptación se respetan los bloqueos de escritura y se vuelve a consultar el estado. |
 | Dueño anterior | Accede desde su ficha histórica a una copia de solo lectura del árbol tal como era al transferir ese animal. La copia permanece fija aunque después agreguen parientes, editen datos o cambien fotos. |

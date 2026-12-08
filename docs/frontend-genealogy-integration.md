@@ -71,8 +71,9 @@ Aplica la matriz desde el animal propio que inicia el alta. Si se inicia desde l
 Integra `birthDate` en los nodos manuales y abre su ficha con los permisos
 de la rama seleccionada. [Instrucción breve para Flutter](./frontend-manual-relative-details.md).
 
-La ficha devuelve `tutorName` y el tutor creador puede editar desde el
-árbol de origen. [Edición y tutor creador](./frontend-manual-relative-edit.md).
+La ficha devuelve `tutorName` del creador. El tutor vigente del árbol de
+origen puede editar, incluso tras un traspaso.
+[Edición de la ficha](./frontend-manual-relative-edit.md).
 
 ## Bandeja y decisiones
 
@@ -190,6 +191,9 @@ Ejemplo de una página con la rama de Kiara y Eithan. Los UUID son ilustrativos.
   su camino. Mantén las cargas de ramas y vínculos independientes. La vista
   del nodo conectado usa `readOnly: true`. Muestra acciones de edición solo
   en el flujo autorizado de un animal propio.
+- Vuelve a consultar las secciones conectadas al refrescar el árbol o
+  expandir de nuevo una cría registrada, aunque antes no tuviera descendientes.
+  [Actualización de nietos](./frontend-genealogy-descendants-transfer.md).
 - Un `403` indica que la raíz no pertenece a la cuenta. Un `404` indica que
   el nodo o el camino dejaron de estar disponibles. En esos casos conserva
   el árbol de origen y muestra el estado de la expansión. Un `400` indica

@@ -73,7 +73,11 @@ describe('Manual genealogy HTTP and ownership', () => {
       tutorName: (id) =>
         Promise.resolve(id === 'owner' ? 'Tutor inicial' : null),
       updateProfile(current, profile, createdByUserId) {
-        const saved = { ...current, ...profile, createdByUserId };
+        const saved = {
+          ...current,
+          ...profile,
+          ...(createdByUserId && { createdByUserId }),
+        };
         rows.set(saved._id, saved);
         return Promise.resolve(saved);
       },
@@ -232,17 +236,62 @@ describe('Manual genealogy HTTP and ownership', () => {
     expect(edited.body).not.toHaveProperty('createdByUserId');
     owner = 'newOwner';
     await edit().send({ name: 'Otro nombre' }).expect(403);
-    await edit('newOwner').send({ name: 'Otro nombre' }).expect(403);
-    await photo(id, 92, '"0"', 'newOwner').expect(403);
+    await request(app.getHttpServer())
+      .get(relativeUrl)
+      .set('Authorization', 'Bearer owner')
+      .expect(403);
     const detail = await request(app.getHttpServer())
       .get(relativeUrl)
       .set('Authorization', 'Bearer newOwner')
       .expect(200);
     expect(detail.body).toMatchObject({
-      readOnly: true,
+      readOnly: false,
       tutorName: 'Tutor inicial',
       name: 'Lila mayor',
     });
+    await edit('newOwner').send({ birthDate: '2019-02-03' }).expect(200);
+    await photo(id, 92, '"0"', 'newOwner').expect(200);
+    await request(app.getHttpServer())
+      .get(relativeUrl)
+      .set('Authorization', 'Bearer newOwner')
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          id,
+          readOnly: false,
+          tutorName: 'Tutor inicial',
+          birthDate: '2019-02-03',
+          photoUrl: 'https://example.invalid/signed',
+        });
+      });
+    expect(rows.get(id)?.createdByUserId).toBe('owner');
+  });
+
+  it('allows editing a legacy relative with unknown creator without changing its attribution', async () => {
+    const created = await post(93)
+      .send({ relationship: 'CHILD', name: 'Lila' })
+      .expect(201);
+    const { id } = created.body as ManualRelative;
+    delete rows.get(id)!.createdByUserId;
+    owner = 'newOwner';
+    const relativeUrl = `${url()}/manual-relatives/${id}`;
+    await request(app.getHttpServer())
+      .patch(relativeUrl)
+      .set('Authorization', 'Bearer newOwner')
+      .send({ name: 'Lila mayor' })
+      .expect(200);
+    await request(app.getHttpServer())
+      .get(relativeUrl)
+      .set('Authorization', 'Bearer newOwner')
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          name: 'Lila mayor',
+          readOnly: false,
+          tutorName: null,
+        });
+      });
+    expect(rows.get(id)).not.toHaveProperty('createdByUserId');
   });
 
   const photo = (

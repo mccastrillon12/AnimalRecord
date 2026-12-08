@@ -4,7 +4,6 @@ import { validate as isUuid, v5 as uuidFromKey } from 'uuid';
 import { AnimalAccessPolicy } from '../../animal/application/animal-access-policy';
 import { AnimalWriteCoordinator } from '../../animal-transfer/application/animal-write-coordinator';
 import { ConflictError } from '../../shared/domain/errors/ConflictError';
-import { ForbiddenError } from '../../shared/domain/errors/ForbiddenError';
 import { InvalidArgumentError } from '../../shared/domain/errors/InvalidArgumentError';
 import { ResourceNotFoundError } from '../../shared/domain/errors/ResourceNotFoundError';
 import {
@@ -167,10 +166,6 @@ export class AnimalGenealogy {
           throw new ResourceNotFoundError(
             'Manual relative was not found in this tree',
           );
-        if ((await this.relatives.creatorId(current)) !== actorId)
-          throw new ForbiddenError(
-            'Only the creator may edit this manual relative',
-          );
         const profile = validateProfile({
           name: edit.name ?? current.name,
           sex: edit.sex === undefined ? current.sex : (edit.sex ?? undefined),
@@ -189,7 +184,7 @@ export class AnimalGenealogy {
         const saved = await this.relatives.updateProfile(
           current,
           profile,
-          actorId,
+          await this.relatives.creatorId(current),
         );
         if (!saved)
           throw new ConflictError(

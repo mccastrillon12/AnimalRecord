@@ -72,7 +72,7 @@ export interface ManualRelativeStore {
   updateProfile(
     current: ManualRelativeRecord,
     profile: ManualRelativeProfile,
-    creatorId: string,
+    creatorId: string | null,
   ): Promise<ManualRelativeRecord | null>;
   list(
     animalId: string,

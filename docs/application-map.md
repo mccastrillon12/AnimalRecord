@@ -56,8 +56,9 @@ La eliminación por rama escribe sus cambios de vínculos y los avisos
 informativos en la misma transacción. La campanita guarda el nombre de
 quien eliminó y el animal propio desde el que cada tutor puede abrir
 su genealogía.
-La edición separa el creador del pariente manual del propietario vigente
-del árbol. `MongoManualRelatives` lee el nombre del creador en `users`.
+La edición de datos y foto corresponde al propietario vigente del árbol de
+origen. `MongoManualRelatives` lee el nombre del creador en `users` para
+conservar su atribución tras el traspaso.
 Para registros anteriores comprueba solicitudes aceptadas o períodos de
 propiedad existentes para recuperar esa identidad.
 

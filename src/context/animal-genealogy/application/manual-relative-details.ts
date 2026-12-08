@@ -102,10 +102,7 @@ export class ManualRelativeDetails {
       ...manualRelativeView(latest.relative),
       treeAnimalId: origin,
       tutorName,
-      readOnly:
-        Boolean(authorizeConnectedPath) ||
-        origin !== animalId ||
-        creatorId !== actor,
+      readOnly: Boolean(authorizeConnectedPath) || origin !== animalId,
       ...(signed && {
         photoUrl: signed.downloadUrl,
         photoExpiresIn: signed.expiresIn,

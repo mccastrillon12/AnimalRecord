@@ -3,6 +3,8 @@
 ## Guardar cambios
 
 Reutiliza el formulario de la ficha manual. Si la API devuelve `readOnly: true`, oculta **Guardar cambios** y **Editar foto**.
+El tutor vigente obtiene `readOnly: false` al abrir la ficha desde su árbol
+de origen, incluso después de un traspaso. `tutorName` identifica al creador.
 
 Para guardar, usa el Bearer de la sesión y envía
 `PATCH /animals/{treeAnimalId}/genealogy/manual-relatives/{manualId}`.
