@@ -6138,7 +6138,7 @@ export class MongoTransferItemCapture
     urls: ArchiveProjectionUrls,
     source: MongoOwnershipArchiveSource,
     models: OwnershipCommitModels,
-    applyGenealogy?: (
+    applyOwnershipSideEffects?: (
       definition: ArchiveDefinition,
       effectiveAt: string,
       session: ClientSession,
@@ -6226,7 +6226,7 @@ export class MongoTransferItemCapture
             resourceChanges,
             session,
           );
-          await applyGenealogy?.(
+          await applyOwnershipSideEffects?.(
             definition,
             effectiveAt,
             session,

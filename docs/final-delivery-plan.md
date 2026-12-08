@@ -8,6 +8,18 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-08. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Copiar citas futuras al transferir animales, 2026-12-08.** Base local
+  `3e88c0d` sobre `ae2cf9c` de `origin/main` en `feature/calendar-transfer-events`.
+  El cierre `direct-s3` guarda la copia de Agenda en la transacción de cada
+  animal. Una copia por evento y traspaso reúne las asociaciones confirmadas
+  y conserva las ediciones del destinatario. Copia título, fechas y zona
+  horaria. Las notas quedan en el evento original y la copia inicia con
+  el recordatorio desactivado. La compilación y ESLint pasaron, además de
+  135 pruebas de regresión y 7 con Mongo local. Se comprobó el caso de cinco
+  de diez animales, la exclusión de citas pasadas, el rollback y el reintento.
+  **Siguiente.** Tras integrar, verificar las dos Agendas en Flutter.
+  [Guía breve](./frontend-calendar-transfer-events.md).
+
 - **409 al aceptar un traspaso con Agenda, 2026-12-08.** Base `ae2cf9c`
   de `origin/main` en `test/transfer-calendar-acceptance`. Se reprodujo en
   Mongo local el 409 con un documento médico pendiente. Un evento asociado,

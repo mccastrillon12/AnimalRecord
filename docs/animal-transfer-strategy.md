@@ -191,6 +191,21 @@ la copia que recibió el dueño actual. Cada regreso genera destinos nuevos.
 La guarda inicial sigue aplicando a las decisiones anteriores sin ese
 vínculo y al preparador manual.
 
+### Eventos de Agenda en un traspaso
+
+Al confirmar el cambio de dueño de cada animal, se copian automáticamente
+sus eventos de Agenda que empiezan después del corte. La copia conserva
+el título, las fechas y la zona horaria. El destinatario recibe la copia
+sin notas privadas y con el recordatorio desactivado.
+
+Cada traspaso genera una sola copia por evento. Se agregan los animales
+de ese evento cuyo cambio de dueño se confirma. Si se transfieren cinco
+de diez animales asociados, la copia queda con esos cinco. El evento
+original conserva su contenido y muestra los animales que siguen en
+ese período de propiedad. La copia y el cambio de dueño se guardan en
+la misma transacción por animal. Las solicitudes pendientes, rechazadas
+o canceladas no generan copias.
+
 ## 2. Barrido del repositorio
 
 Alcance: backend NestJS/Mongoose, pruebas, documentación, Docker y workflow

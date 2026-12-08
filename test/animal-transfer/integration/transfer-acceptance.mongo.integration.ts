@@ -23,7 +23,10 @@ import {
   ItemHistoricalSourceAnchorInput,
 } from '../../../src/context/animal-transfer/domain/transfer-item-copy-intent';
 import { ITEM_COPY_RECORD_COLLECTION } from '../../../src/context/animal-transfer/infrastructure/persistence/mongo/transfer-item-copy-record.schema';
-import { calendarFields } from '../../../src/context/calendar/domain/calendar-event';
+import {
+  calendarFields,
+  calendarRange,
+} from '../../../src/context/calendar/domain/calendar-event';
 import { MongoCalendarEvents } from '../../../src/context/calendar/infrastructure/mongo-calendar-events';
 import { MedicalDocumentStatus } from '../../../src/context/medical-document/domain/medical-document';
 import { InMemoryItemSourceArtifactCustody } from '../../../src/context/animal-transfer/infrastructure/storage/in-memory-item-source-artifact-custody';
@@ -7627,5 +7630,133 @@ describe('Opt-in Mongo acceptance/capture, source/staging and manifest integrity
         (c) => c.reservationEpoch === undefined,
       ),
     ).toBe(true);
+  });
+});
+
+describe('Agenda on a per-animal ownership commit', () => {
+  it('copies one future event for five of ten animals without exposing notes or duplicating on retry', async () => {
+    const fixture = new TransferAcceptanceMongoFixture();
+    await fixture.open(readAcceptanceMongoSettings(process.env));
+    try {
+      const { transferId, animalIds } = await fixture.seedAcceptance(10);
+      const moved = animalIds.slice(0, 5);
+      const retained = animalIds.slice(5);
+      const { connection, rows } = fixture.left;
+      const calendar = new MongoCalendarEvents(connection);
+      await calendar.onModuleInit();
+      const fields = calendarFields({
+        name: 'Control del lote',
+        notes: 'Notas privadas de la agenda original',
+        allDay: true,
+        startDate: '2099-01-03',
+        endDate: '2099-01-04',
+        reminder: { enabled: true, daysBefore: [1] },
+      });
+      const ready = async () => {};
+      const { event: original } = await calendar.create(
+        otpActor,
+        id(500),
+        fields,
+        animalIds,
+        ready,
+      );
+      await calendar.create(
+        otpActor,
+        id(501),
+        calendarFields({
+          name: 'Evento anterior',
+          allDay: true,
+          startDate: '2020-01-01',
+          endDate: '2020-01-02',
+        }),
+        animalIds,
+        ready,
+      );
+      const range = calendarRange('2020-01-01', '2099-02-01', 'America/Bogota');
+      const recipientEvents = async () =>
+        (await calendar.list(otpOther, range, 20)).items;
+      const finish = (animalId: string, abort = false) =>
+        connection.transaction(async (session) => {
+          await calendar.copyForOwnershipChange(
+            {
+              id: id(600),
+              periodId: id(601),
+              transferId,
+              animalId,
+              ownerId: otpActor,
+              recipientId: otpOther,
+              ownershipVersion: 1,
+            },
+            '2099-01-01T12:00:00.000Z',
+            session,
+            connection,
+          );
+          if (abort) throw new Error('Synthetic ownership write failure');
+          await rows.animals
+            .updateOne(
+              { id: animalId },
+              { $set: { ownerId: otpOther } },
+              { session },
+            )
+            .exec();
+          await rows.controls
+            .updateOne(
+              { animalId },
+              { $set: { ownerId: otpOther, ownershipVersion: 2 } },
+              { session },
+            )
+            .exec();
+        });
+
+      await expect(finish(moved[0], true)).rejects.toThrow(
+        'Synthetic ownership write failure',
+      );
+      expect(await recipientEvents()).toEqual([]);
+      await finish(moved[0]);
+      const [copy] = await recipientEvents();
+      expect(copy).toMatchObject({
+        name: original.name,
+        startDate: '2099-01-03',
+        endDate: '2099-01-04',
+        notes: '',
+        reminder: { enabled: false, daysBefore: [] },
+        animalIds: [moved[0]],
+      });
+      expect(copy.id).not.toBe(original.id);
+      await calendar.update(
+        otpOther,
+        copy.id,
+        copy.version,
+        {
+          ...fields,
+          name: 'Control confirmado',
+          notes: 'Nota propia',
+        },
+        [moved[0]],
+        ready,
+      );
+
+      for (const animalId of moved.slice(1)) await finish(animalId);
+      await finish(moved[0]);
+      expect(await recipientEvents()).toEqual([
+        expect.objectContaining({
+          id: copy.id,
+          name: 'Control confirmado',
+          notes: 'Nota propia',
+          animalIds: moved,
+          version: 6,
+        }),
+      ]);
+      await expect(calendar.find(otpActor, original.id)).resolves.toMatchObject(
+        {
+          name: original.name,
+          notes: original.notes,
+          animalIds: retained,
+          version: original.version,
+        },
+      );
+    } finally {
+      await fixture.close();
+    }
   });
 });

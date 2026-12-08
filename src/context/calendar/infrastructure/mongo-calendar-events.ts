@@ -8,6 +8,7 @@ import { InjectConnection } from '@nestjs/mongoose';
 import { mongo, type ClientSession, type Connection } from 'mongoose';
 import { createHash } from 'node:crypto';
 import { v5 as uuidV5 } from 'uuid';
+import type { ArchiveDefinition } from '../../animal-transfer/domain/ownership-archive';
 import {
   FLOW_REQUIREMENTS,
   type FlowCollection,
@@ -46,6 +47,10 @@ const events: FlowCollection = {
       id: 'CALENDAR_REMINDERS_DUE',
       key: { nextReminderAt: 1, _id: 1 },
       sparse: true,
+    },
+    {
+      id: 'CALENDAR_EVENTS_FOR_TRANSFER',
+      key: { ownerId: 1, 'associations.animalId': 1, startsAt: 1 },
     },
   ],
 };
@@ -166,6 +171,95 @@ export class MongoCalendarEvents implements OnModuleInit {
     );
     if (!row) throw missing();
     return this.view(ownerId, row);
+  }
+
+  async copyForOwnershipChange(
+    {
+      transferId,
+      animalId,
+      ownerId,
+      recipientId,
+      ownershipVersion,
+    }: ArchiveDefinition,
+    effectiveAt: string,
+    session: ClientSession,
+    connection: Connection,
+  ): Promise<void> {
+    if (connection !== this.connection || !session.inTransaction())
+      throw new ConflictError(
+        'Calendar transfer requires the ownership transaction',
+      );
+
+    const rows = this.rows();
+    const upcoming = rows.find(
+      {
+        ownerId,
+        deletedAt: { $exists: false },
+        startsAt: { $gt: effectiveAt },
+        associations: { $elemMatch: { animalId, ownershipVersion } },
+      },
+      {
+        ...read,
+        session,
+        projection: {
+          name: 1,
+          allDay: 1,
+          startsAt: 1,
+          endsAt: 1,
+          startDate: 1,
+          endDate: 1,
+          timeZone: 1,
+        },
+      },
+    );
+    const association = { animalId, ownershipVersion: ownershipVersion + 1 };
+    for await (const { _id: sourceId, ...fields } of upcoming) {
+      const identity = JSON.stringify([
+        'calendar-transfer',
+        transferId,
+        sourceId,
+      ]);
+      const _id = uuidV5(identity, uuidV5.URL);
+      // Each item commits independently. The first item creates the event and
+      // later items extend its associations, preserving any recipient edits.
+      const copy = await rows.findOne(
+        { _id, ownerId: recipientId },
+        { ...read, session },
+      );
+      if (!copy) {
+        await rows.insertOne(
+          {
+            ...fields,
+            _id,
+            ownerId: recipientId,
+            creationFingerprint: createHash('sha256')
+              .update(identity)
+              .digest('hex'),
+            notes: '',
+            reminder: { enabled: false, daysBefore: [] },
+            reminderJobs: [],
+            associations: [association],
+            version: 1,
+            createdAt: effectiveAt,
+            updatedAt: effectiveAt,
+          },
+          { session },
+        );
+      } else if (
+        !copy.deletedAt &&
+        !copy.associations.some((entry) => entry.animalId === animalId)
+      ) {
+        await rows.updateOne(
+          { _id, ownerId: recipientId },
+          {
+            $push: { associations: association },
+            $set: { updatedAt: effectiveAt },
+            $inc: { version: 1 },
+          },
+          { session },
+        );
+      }
+    }
   }
 
   async list(

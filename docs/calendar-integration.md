@@ -9,7 +9,10 @@ El usuario puede crear, consultar, editar y eliminar eventos manuales de su
 agenda, con cero, uno o varios animales propios. La agenda del creador conserva
 el evento, el nombre y las notas tras un traspaso. La asociación deja de aparecer
 al terminar el período de propiedad, incluso si el mismo usuario vuelve a
-adquirir el animal. Los recordatorios de próximas dosis siguen en el flujo de
+adquirir el animal. Al confirmarse el traspaso, Agenda agrega al destinatario
+las copias de los eventos futuros de los animales aceptados.
+[Guía de integración de citas transferidas](./frontend-calendar-transfer-events.md).
+Los recordatorios de próximas dosis siguen en el flujo de
 vacunación. «Compartir con» queda fuera de esta primera versión.
 Si la aceptación de un traspaso devuelve un conflicto por trabajo médico
 pendiente, usa la [guía breve de esa respuesta](./frontend-transfer-calendar-medical-conflict.md).
