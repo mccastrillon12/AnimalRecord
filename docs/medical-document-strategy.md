@@ -77,6 +77,16 @@ una misma carga comparten un `documentGroupId` que permite presentarlos juntos
 durante una edicion, pero ninguno depende del otro para consulta, descarga,
 reemplazo o eliminacion.
 
+### Peso validado de historia clínica
+
+La aceptación inicial de una extracción `CLINICAL_HISTORY` genera una medición
+cuando el documento corresponde a un solo animal, el peso validado contiene una
+unidad reconocible y la fecha validada es comprobable. Se guarda con el documento
+en la misma transacción y se identifica por documento y animal. Las extracciones
+pendientes y las cargas donde el peso se comparte entre varios animales quedan
+fuera del historial hasta contar con una asignación inequívoca. El módulo de peso
+permite editar o eliminar la medición de forma independiente del documento.
+
 ### Reemplazo durante las primeras 48 horas
 
 Cada documento aceptado de un animal puede volver a cargarse y analizarse

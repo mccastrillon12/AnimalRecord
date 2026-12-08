@@ -3,6 +3,17 @@ import { InvalidArgumentError } from '../../shared/domain/errors/InvalidArgument
 
 export const WEIGHT_UNITS = ['KG', 'LB'] as const;
 export type WeightUnit = (typeof WEIGHT_UNITS)[number];
+export const WEIGHT_TRENDS = ['GAIN', 'LOSS'] as const;
+export type WeightPreferences = {
+  unit: WeightUnit;
+  favorableTrend: (typeof WEIGHT_TRENDS)[number];
+};
+export const DEFAULT_WEIGHT_PREFERENCES: Readonly<WeightPreferences> = {
+  unit: 'KG',
+  favorableTrend: 'GAIN',
+};
+
+const KG_PER_POUND = 0.45359237;
 
 export type WeightMeasurement = {
   date: string;
@@ -28,8 +39,12 @@ export function weightMeasurement(
 ): WeightMeasurement {
   if (!isCivilDate(date) || date > weightDate(at))
     throw new InvalidArgumentError('Weight requires a valid date up to today');
-  const weightKg = unit === 'LB' ? weight * 0.45359237 : weight;
+  const weightKg = unit === 'LB' ? weight * KG_PER_POUND : weight;
   if (!Number.isFinite(weightKg) || weightKg <= 0)
     throw new InvalidArgumentError('Weight must be greater than zero');
   return { date, weightKg };
+}
+
+export function weightInPounds(weightKg: number) {
+  return weightKg / KG_PER_POUND;
 }

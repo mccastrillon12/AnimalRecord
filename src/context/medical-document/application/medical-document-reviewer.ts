@@ -28,6 +28,7 @@ import {
 } from './medical-document-storage-key';
 import { MedicalDocumentCodeGenerator } from './medical-document-code-generator';
 import { requiresPdfAnalysisInput } from './medical-document-analysis-input';
+import { clinicalWeightMeasurement } from '../domain/clinical-weight-measurement';
 
 @Injectable()
 export class MedicalDocumentReviewer {
@@ -165,7 +166,18 @@ export class MedicalDocumentReviewer {
         await this.repository.save(acceptedDocument);
         savedCopies.push(acceptedDocument);
       }
-      const updated = await this.repository.update(document, expectedVersion);
+      const weight = clinicalWeightMeasurement(
+        extraction,
+        analyzedAnimalIds.length,
+        new Date(),
+      );
+      const updated = weight
+        ? await this.repository.acceptWithClinicalWeight(
+            document,
+            expectedVersion,
+            weight,
+          )
+        : await this.repository.update(document, expectedVersion);
       if (!updated) {
         throw new ConflictError('The document was modified by another request');
       }

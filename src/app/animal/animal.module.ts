@@ -17,8 +17,12 @@ import { AnimalFinderAll } from '../../context/animal/application/finder-all/ani
 import { AnimalFinderByOwner } from '../../context/animal/application/finder-by-owner/animal-finder-by-owner';
 import { AnimalUpdater } from '../../context/animal/application/updater/animal-updater';
 import { AnimalController } from './animal.controller';
-import { AnimalWeightsController } from './animal-weights.controller';
-import { MongoAnimalWeights } from '../../context/animal-weight/infrastructure/mongo-animal-weights';
+import {
+  AnimalWeightsController,
+  HistoricalAnimalWeightsController,
+  WeightPreferencesController,
+} from './animal-weights.controller';
+import { AnimalWeightStorageModule } from './animal-weight-storage.module';
 import {
   CounterEntity,
   CounterSchema,
@@ -57,6 +61,7 @@ import {
 
 @Module({
   imports: [
+    AnimalWeightStorageModule,
     AnimalWriteJournalModule,
     AnimalMediaModule,
     MongooseModule.forFeature([
@@ -80,7 +85,12 @@ import {
     AuthModule,
     EnvironmentConfigModule,
   ],
-  controllers: [AnimalController, AnimalWeightsController],
+  controllers: [
+    AnimalController,
+    AnimalWeightsController,
+    HistoricalAnimalWeightsController,
+    WeightPreferencesController,
+  ],
   providers: [
     { provide: ANIMAL_OWNER_HISTORY, useClass: MongoAnimalOwnerHistory },
     {
@@ -88,7 +98,6 @@ import {
       useClass: MongoAnimalRepository,
     },
     AnimalCreator,
-    MongoAnimalWeights,
     AnimalAccessPolicy,
     AnimalWriteCoordinator,
     AnimalWriteRecovery,
@@ -117,6 +126,7 @@ import {
     },
   ],
   exports: [
+    AnimalWeightStorageModule,
     AnimalWriteJournalModule,
     AnimalWriteCoordinator,
     AnimalWriteRecovery,

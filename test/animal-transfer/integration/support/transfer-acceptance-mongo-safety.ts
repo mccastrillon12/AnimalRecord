@@ -24,6 +24,7 @@ export const ACCEPTANCE_COLLECTIONS = [
   'medical_documents',
   'calendar_events',
   'animal_weight_measurements',
+  'animal_weight_period_history',
   'animal_media_uploads',
   'animal_ownership_archives',
   'animal_ownership_archive_entries',

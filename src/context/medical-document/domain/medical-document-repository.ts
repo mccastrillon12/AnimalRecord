@@ -1,4 +1,5 @@
 import { MedicalDocument, MedicalDocumentType } from './medical-document';
+import type { WeightMeasurement } from '../../animal-weight/domain/animal-weight-measurement';
 
 export interface MedicalDocumentRepository {
   save(document: MedicalDocument): Promise<MedicalDocument>;
@@ -13,6 +14,11 @@ export interface MedicalDocumentRepository {
     documentGroupId: string,
   ): Promise<MedicalDocument | null>;
   update(document: MedicalDocument, expectedVersion?: number): Promise<boolean>;
+  acceptWithClinicalWeight(
+    document: MedicalDocument,
+    expectedVersion: number,
+    weight: WeightMeasurement,
+  ): Promise<boolean>;
   updateManyAtomically(
     documents: Array<{
       document: MedicalDocument;

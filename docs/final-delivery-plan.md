@@ -8,6 +8,15 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-08. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Backend de Peso completo, 2026-12-08.** Base `b508164` en
+  `feature/animal-weight`. Se añadieron preferencias por usuario, exportación
+  XLSX del historial, importación clínica atómica y corte histórico de solo
+  lectura en el traspaso. Pasaron compilación, ESLint, 152 pruebas de regresión
+  y dos pruebas con Mongo local sobre historial, preferencias, descarga,
+  aceptación clínica, reversión y permisos de ambos tutores. La importación
+  inicial requiere fecha, unidad y un solo animal. **Siguiente.** Integrar y
+  validar las pantallas en Flutter. [Guía completa](./frontend-animal-weight.md).
+
 - **Módulo de peso, primera entrega, 2026-12-08.** Base `2137979` de
   `origin/main` en `feature/animal-weight`. Implementados el peso inicial,
   el historial manual con edición y eliminación, lectura por rango y

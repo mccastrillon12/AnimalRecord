@@ -768,6 +768,7 @@ export class TransferAcceptanceMongoFixture extends WriteMongoFixture {
       this.left.sourceProfileRows.collectionName,
       'calendar_events', // The calendar adapter prepares this collection when mounted.
       'animal_weight_measurements', // Prepared by the weight adapter when mounted.
+      'animal_weight_period_history',
     ];
     if (
       names.length !== ACCEPTANCE_COLLECTIONS.length - 1 ||

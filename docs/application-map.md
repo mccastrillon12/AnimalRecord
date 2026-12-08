@@ -47,7 +47,11 @@ El historial de peso se guarda por UUID de animal en `animal_weight_measurements
 escrituras para respetar la reserva de traspaso. La alta de ficha y la
 medición inicial comparten transacción. Las mutaciones del historial
 mantienen `animals.weight` con el peso más reciente por fecha de medición.
-[Contrato para Flutter](./frontend-animal-weight.md).
+La aceptación clínica usa el mismo almacén para guardar el peso validado junto
+al documento. En el cierre `direct-s3` se publica el corte de solo lectura en
+`animal_weight_period_history`. Las preferencias son privadas por usuario y se
+persisten en `users.weightPreferences`. La exportación lee un corte consistente
+del historial propio. [Plan del módulo](./animal-weight-plan.md).
 
 El cierre de un traspaso `direct-s3` importa `CalendarStorageModule` para
 copiar los eventos futuros en la misma transacción de propiedad. Agenda

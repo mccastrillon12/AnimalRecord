@@ -13,6 +13,8 @@ import { MongoRegisteredGenealogy } from '../../context/animal-genealogy/infrast
 import { ManualGenealogyStorageModule } from '../animal-genealogy/manual-genealogy-storage.module';
 import { MongoCalendarEvents } from '../../context/calendar/infrastructure/mongo-calendar-events';
 import { CalendarStorageModule } from '../calendar/calendar.module';
+import { AnimalWeightStorageModule } from '../animal/animal-weight-storage.module';
+import { MongoAnimalWeights } from '../../context/animal-weight/infrastructure/mongo-animal-weights';
 import { archiveDefinitionOnly } from '../../context/animal-transfer/domain/ownership-archive-reservation';
 import {
   type InitialItemCopyProgress,
@@ -739,6 +741,7 @@ export class TransferItemCaptureModule {
           MongoRegisteredGenealogy,
           MongoGenealogyRequests,
           MongoCalendarEvents,
+          MongoAnimalWeights,
         ],
         useFactory: (
           store: MongoTransferItemCapture,
@@ -754,6 +757,7 @@ export class TransferItemCaptureModule {
           registeredGenealogy: MongoRegisteredGenealogy,
           genealogyRequests: MongoGenealogyRequests,
           calendar: MongoCalendarEvents,
+          weights: MongoAnimalWeights,
         ) =>
           new DirectTransferItemProgress(
             {
@@ -795,6 +799,12 @@ export class TransferItemCaptureModule {
                       connection,
                     );
                     await calendar.copyForOwnershipChange(
+                      definition,
+                      at,
+                      session,
+                      connection,
+                    );
+                    await weights.captureForPeriod(
                       definition,
                       at,
                       session,
@@ -858,7 +868,11 @@ export class TransferItemCaptureModule {
       imports: [
         MongooseModule.forFeature(models),
         ...(directStorage
-          ? [ManualGenealogyStorageModule, CalendarStorageModule]
+          ? [
+              ManualGenealogyStorageModule,
+              CalendarStorageModule,
+              AnimalWeightStorageModule,
+            ]
           : []),
         ...(capture === 'application' || ownershipSource === 'application'
           ? [OwnershipArchiveModule]

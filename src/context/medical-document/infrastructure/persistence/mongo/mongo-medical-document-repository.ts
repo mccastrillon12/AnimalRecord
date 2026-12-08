@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
+import type { WeightMeasurement } from '../../../../animal-weight/domain/animal-weight-measurement';
+import { MongoAnimalWeights } from '../../../../animal-weight/infrastructure/mongo-animal-weights';
 import {
   MedicalDocument,
   MedicalDocumentPrimitiveType,
@@ -18,6 +20,7 @@ export class MongoMedicalDocumentRepository implements MedicalDocumentRepository
   constructor(
     @InjectModel(MedicalDocumentEntity.name)
     private readonly medicalDocumentModel: Model<MedicalDocumentMongoDocument>,
+    private readonly weights: MongoAnimalWeights,
   ) {}
 
   async save(document: MedicalDocument): Promise<MedicalDocument> {
@@ -175,6 +178,47 @@ export class MongoMedicalDocumentRepository implements MedicalDocumentRepository
     } finally {
       await session.endSession();
     }
+  }
+
+  acceptWithClinicalWeight(
+    document: MedicalDocument,
+    expectedVersion: number,
+    weight: WeightMeasurement,
+  ): Promise<boolean> {
+    const connection = this.medicalDocumentModel.db;
+    return connection.transaction(
+      async (session) => {
+        const saved = await this.medicalDocumentModel
+          .updateOne(
+            {
+              id: document.id,
+              ownerId: document.ownerId,
+              version: expectedVersion,
+              status: MedicalDocumentStatus.ReviewPending,
+            },
+            { $set: document.toPrimitives() },
+            { session },
+          )
+          .exec();
+        if (saved.matchedCount !== 1) return false;
+
+        await this.weights.clinical(
+          document.animalIds[0],
+          document.ownerId,
+          document.id,
+          weight,
+          document.acceptedAt!,
+          session,
+          connection,
+        );
+        return true;
+      },
+      {
+        readPreference: 'primary',
+        readConcern: { level: 'snapshot' },
+        writeConcern: { w: 'majority' },
+      },
+    );
   }
 
   async delete(documentId: string, expectedVersion?: number): Promise<boolean> {

@@ -5,14 +5,17 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
-import { type ClientSession, type Connection } from 'mongoose';
+import { type ClientSession, type Connection, type mongo } from 'mongoose';
 import { randomUUID } from 'node:crypto';
 import { v5 as uuidV5 } from 'uuid';
 import type { FlowCollection } from '../../animal-transfer/domain/transfer-flow-mongo-requirements';
+import type { ArchiveDefinition } from '../../animal-transfer/domain/ownership-archive';
 import { prepareTransferFlowStorage } from '../../animal-transfer/infrastructure/persistence/mongo/prepare-transfer-flow-storage';
 import { ConflictError } from '../../shared/domain/errors/ConflictError';
 import { ResourceNotFoundError } from '../../shared/domain/errors/ResourceNotFoundError';
 import {
+  DEFAULT_WEIGHT_PREFERENCES,
+  type WeightPreferences,
   weightDate,
   weightMeasurement,
   type WeightMeasurement,
@@ -28,10 +31,25 @@ const storage: FlowCollection = {
     },
   ],
 };
+const history: FlowCollection = {
+  name: 'animal_weight_period_history',
+  management: 'OWNED',
+  indexes: [
+    {
+      id: 'ANIMAL_WEIGHT_HISTORY_BY_DATE',
+      key: { periodId: 1, date: -1, createdAt: -1, _id: -1 },
+    },
+  ],
+};
 
 const order = { date: -1, createdAt: -1, _id: -1 } as const;
 const active = { removedAt: { $exists: false } } as const;
 const read = { collation: { locale: 'simple' }, maxTimeMS: 5_000 } as const;
+const majority = {
+  ...read,
+  readPreference: 'primary',
+  readConcern: { level: 'majority' },
+} as const;
 const transactionOptions = {
   readPreference: 'primary',
   readConcern: { level: 'snapshot' },
@@ -41,11 +59,21 @@ const transactionOptions = {
 type WeightRow = WeightMeasurement & {
   _id: string;
   animalId: string;
-  source: 'INITIAL' | 'MANUAL';
+  source: 'INITIAL' | 'MANUAL' | 'CLINICAL_HISTORY';
   createdAt: string;
   version: number;
   removedAt?: string;
   original?: WeightMeasurement;
+  sourceDocumentId?: string;
+  periodId?: string;
+};
+
+type WeightCut = {
+  _id: string;
+  animalId: string;
+  ownerId: string;
+  archiveId: string;
+  capturedAt: string;
 };
 
 export type WeightCursor = { date: string; createdAt: string; id: string };
@@ -72,6 +100,14 @@ function view({ _id, date, weightKg, source, version }: WeightRow) {
   return { id: _id, date, weightKg, source, version };
 }
 
+type ExportedWeight = ReturnType<typeof view> & { deltaKg: number | null };
+
+function variation(weightKg: number, previous?: WeightRow | null) {
+  return previous
+    ? Number((weightKg - previous.weightKg).toPrecision(12))
+    : null;
+}
+
 const missing = () =>
   new ResourceNotFoundError('Weight measurement was not found');
 const changed = () =>
@@ -89,58 +125,187 @@ export class MongoAnimalWeights implements OnModuleInit {
   async onModuleInit() {
     this.prepared = await prepareTransferFlowStorage(
       this.connection.db,
-      [storage.name],
+      [storage.name, history.name],
       this.logger,
       'animal-weight',
-      [storage],
+      [storage, history],
     );
   }
 
   async list(animalId: string, page: WeightPage) {
-    return this.connection.transaction(async (session) => {
-      const rows = await this.rows()
-        .find(
-          {
-            animalId,
-            ...active,
-            ...((page.from || page.to) && {
-              date: {
-                ...(page.from && { $gte: page.from }),
-                ...(page.to && { $lt: page.to }),
-              },
-            }),
-            ...(page.after && { $or: olderThan(page.after) }),
-          },
-          { ...read, session },
-        )
-        .sort(order)
-        .limit(page.limit + 1)
-        .toArray();
-      const selected = rows.slice(0, page.limit);
-      const tail = selected.at(-1);
-      const predecessor =
-        rows[page.limit] ??
-        (tail &&
-          (await this.rows().findOne(
-            { animalId, ...active, $or: olderThan(cursorOf(tail)) },
-            { ...read, session, sort: order },
-          )));
-      const latest = await this.latest(animalId, session);
-      return {
+    return this.connection.transaction(
+      async (session) => ({
         animalId,
-        currentWeightKg: latest?.weightKg ?? null,
-        items: selected.map((row, index) => {
-          const previous = selected[index + 1] ?? predecessor;
-          return {
-            ...view(row),
-            deltaKg: previous
-              ? Number((row.weightKg - previous.weightKg).toPrecision(12))
-              : null,
-          };
-        }),
-        ...(rows.length > page.limit && tail && { after: cursorOf(tail) }),
-      };
-    }, transactionOptions);
+        ...(await this.readPage(this.rows(), { animalId, ...active }, page, {
+          ...read,
+          session,
+        })),
+      }),
+      transactionOptions,
+    );
+  }
+
+  private async readPage(
+    collection: mongo.Collection<WeightRow>,
+    filter: mongo.Filter<WeightRow>,
+    page: WeightPage,
+    options: mongo.FindOptions,
+  ) {
+    const rows = await collection
+      .find(
+        {
+          ...filter,
+          ...((page.from || page.to) && {
+            date: {
+              ...(page.from && { $gte: page.from }),
+              ...(page.to && { $lt: page.to }),
+            },
+          }),
+          ...(page.after && { $or: olderThan(page.after) }),
+        },
+        options,
+      )
+      .sort(order)
+      .limit(page.limit + 1)
+      .toArray();
+    const selected = rows.slice(0, page.limit);
+    const tail = selected.at(-1);
+    const predecessor =
+      rows[page.limit] ??
+      (tail &&
+        (await collection.findOne(
+          { ...filter, $or: olderThan(cursorOf(tail)) },
+          { ...options, sort: order },
+        )));
+    const latest = await collection.findOne(filter, {
+      ...options,
+      sort: order,
+    });
+    return {
+      currentWeightKg: latest?.weightKg ?? null,
+      items: selected.map((row, index) => {
+        const previous = selected[index + 1] ?? predecessor;
+        return {
+          ...view(row),
+          deltaKg: variation(row.weightKg, previous),
+        };
+      }),
+      ...(rows.length > page.limit && tail && { after: cursorOf(tail) }),
+    };
+  }
+
+  exportHistory<T>(
+    animalId: string,
+    writer: (records: AsyncIterable<ExportedWeight>) => Promise<T>,
+  ): Promise<T> {
+    return this.connection.transaction(
+      (session) => writer(this.exportMeasurements(animalId, session)),
+      transactionOptions,
+    );
+  }
+
+  private async *exportMeasurements(animalId: string, session: ClientSession) {
+    const rows = this.rows()
+      .find({ animalId, ...active }, { ...read, session })
+      .sort({ date: 1, createdAt: 1, _id: 1 });
+    let previous: WeightRow | undefined;
+    for await (const row of rows) {
+      yield { ...view(row), deltaKg: variation(row.weightKg, previous) };
+      previous = row;
+    }
+  }
+
+  async captureForPeriod(
+    archive: ArchiveDefinition,
+    capturedAt: string,
+    session: ClientSession,
+    connection: Connection,
+  ) {
+    if (connection !== this.connection || !session.inTransaction())
+      throw new ConflictError(
+        'Weight history requires the ownership transaction',
+      );
+
+    const historyRows = this.db().collection<WeightRow>(history.name);
+    const { periodId, animalId, ownerId, id: archiveId } = archive;
+    await this.db().collection<WeightCut>(history.name).insertOne(
+      {
+        _id: periodId,
+        animalId,
+        ownerId,
+        archiveId,
+        capturedAt,
+      },
+      { session },
+    );
+
+    let batch: WeightRow[] = [];
+    for await (const row of this.rows().find(
+      { animalId, ...active },
+      { ...read, session },
+    )) {
+      const { id, ...measurement } = view(row);
+      batch.push({
+        ...measurement,
+        _id: `${periodId}:${id}`,
+        periodId,
+        animalId,
+        createdAt: row.createdAt,
+      });
+      if (batch.length === 100) {
+        await historyRows.insertMany(batch, { session });
+        batch = [];
+      }
+    }
+    if (batch.length) await historyRows.insertMany(batch, { session });
+  }
+
+  async historical(ownerId: string, periodId: string, page: WeightPage) {
+    const cut = await this.db()
+      .collection<WeightCut>(history.name)
+      .findOne({ _id: periodId, ownerId }, majority);
+    const closed =
+      cut &&
+      (await this.db()
+        .collection('animal_ownership_periods')
+        .findOne(
+          {
+            id: periodId,
+            ownerId,
+            animalId: cut.animalId,
+            archiveId: cut.archiveId,
+            endedAt: cut.capturedAt,
+            status: 'CLOSED',
+          },
+          { ...majority, projection: { _id: 1 } },
+        ));
+    if (!cut || !closed)
+      throw new ResourceNotFoundError(
+        'Historical weight measurements were not found',
+      );
+
+    const prefix = `${periodId}:`;
+    const { items, currentWeightKg, after } = await this.readPage(
+      this.db().collection<WeightRow>(history.name),
+      { periodId },
+      {
+        ...page,
+        after: page.after && { ...page.after, id: prefix + page.after.id },
+      },
+      majority,
+    );
+    return {
+      animalId: cut.animalId,
+      periodId,
+      capturedAt: cut.capturedAt,
+      readOnly: true,
+      currentWeightKg,
+      items: items.map((item) => ({
+        ...item,
+        id: item.id.slice(prefix.length),
+      })),
+      ...(after && { after: { ...after, id: after.id.slice(prefix.length) } }),
+    };
   }
 
   async initial(
@@ -183,6 +348,74 @@ export class MongoAnimalWeights implements OnModuleInit {
       { session },
     );
     return (await this.latest(animalId, session))?.weightKg ?? weightKg;
+  }
+
+  async clinical(
+    animalId: string,
+    ownerId: string,
+    documentId: string,
+    measurement: WeightMeasurement,
+    acceptedAt: string,
+    session: ClientSession,
+    connection: Connection,
+  ): Promise<void> {
+    if (this.connection !== connection || !session.inTransaction())
+      throw new ConflictError(
+        'Clinical weight requires the document transaction',
+      );
+    await this.lockAnimal(animalId, ownerId, session);
+    const _id = uuidV5(
+      JSON.stringify(['clinical-weight', animalId, documentId]),
+      uuidV5.URL,
+    );
+    const result = await this.rows().updateOne(
+      { _id, animalId },
+      {
+        $setOnInsert: {
+          source: 'CLINICAL_HISTORY',
+          sourceDocumentId: documentId,
+          createdAt: acceptedAt,
+          version: 1,
+          ...measurement,
+        },
+      },
+      { session, upsert: true },
+    );
+    if (result.upsertedCount)
+      await this.syncCurrent(animalId, ownerId, session);
+  }
+
+  async preferences(userId: string): Promise<WeightPreferences> {
+    const user = await this.db()
+      .collection<{
+        id: string;
+        weightPreferences?: WeightPreferences;
+      }>('users')
+      .findOne(
+        { id: userId },
+        {
+          ...majority,
+          projection: { _id: 0, weightPreferences: 1 },
+        },
+      );
+    if (!user) throw new ResourceNotFoundError('User was not found');
+    return user.weightPreferences ?? DEFAULT_WEIGHT_PREFERENCES;
+  }
+
+  async setPreferences(
+    userId: string,
+    weightPreferences: WeightPreferences,
+  ): Promise<WeightPreferences> {
+    const updated = await this.db()
+      .collection('users')
+      .updateOne(
+        { id: userId },
+        { $set: { weightPreferences } },
+        { writeConcern: { w: 'majority' } },
+      );
+    if (updated.matchedCount !== 1)
+      throw new ResourceNotFoundError('User was not found');
+    return weightPreferences;
   }
 
   create(
@@ -326,10 +559,14 @@ export class MongoAnimalWeights implements OnModuleInit {
   }
 
   private rows() {
+    return this.db().collection<WeightRow>(storage.name);
+  }
+
+  private db() {
     if (!this.prepared || !this.connection.db)
       throw new ServiceUnavailableException(
         'Animal weight storage is unavailable',
       );
-    return this.connection.db.collection<WeightRow>(storage.name);
+    return this.connection.db;
   }
 }

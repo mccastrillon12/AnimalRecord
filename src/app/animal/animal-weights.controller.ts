@@ -13,6 +13,7 @@ import {
   Query,
   Request,
   Res,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -39,13 +40,16 @@ import { AnimalAccessPolicy } from '../../context/animal/application/animal-acce
 import { AnimalWriteCoordinator } from '../../context/animal-transfer/application/animal-write-coordinator';
 import {
   WEIGHT_UNITS,
+  WEIGHT_TRENDS,
   weightMeasurement,
+  type WeightPreferences,
   type WeightUnit,
 } from '../../context/animal-weight/domain/animal-weight-measurement';
 import {
   MongoAnimalWeights,
   type WeightCursor,
 } from '../../context/animal-weight/infrastructure/mongo-animal-weights';
+import { weightHistoryXlsx } from '../../context/animal-weight/infrastructure/weight-history-xlsx';
 import { isCivilDate } from '../../context/shared/domain/civil-date';
 import { InvalidArgumentError } from '../../context/shared/domain/errors/InvalidArgumentError';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -111,6 +115,36 @@ function readCursor(token: string, scope: string): WeightCursor {
   }
 }
 
+function weightPage({ from, to, limit, cursor }: WeightPageDto, scope: string) {
+  if (
+    (from !== undefined && !isCivilDate(from)) ||
+    (to !== undefined && !isCivilDate(to)) ||
+    (from && to && from >= to)
+  )
+    throw new InvalidArgumentError('Use valid date limits in increasing order');
+  return {
+    from,
+    to,
+    limit,
+    after: cursor === undefined ? undefined : readCursor(cursor, scope),
+  };
+}
+
+function withNextCursor<Page extends { after?: WeightCursor }>(
+  page: Page,
+  scope: string,
+) {
+  const { after, ...body } = page;
+  return {
+    ...body,
+    ...(after && {
+      nextCursor: Buffer.from(JSON.stringify({ ...after, scope })).toString(
+        'base64url',
+      ),
+    }),
+  };
+}
+
 @ApiTags('animal-weight')
 @ApiBearerAuth('access-token')
 @UseGuards(JwtAuthGuard)
@@ -127,34 +161,29 @@ export class AnimalWeightsController {
   async list(
     @Request() req: AuthenticatedRequest,
     @Param('animalId', ParseUUIDPipe) animalId: string,
-    @Query() { from, to, limit, cursor }: WeightPageDto,
+    @Query() query: WeightPageDto,
   ) {
-    if (
-      (from !== undefined && !isCivilDate(from)) ||
-      (to !== undefined && !isCivilDate(to)) ||
-      (from && to && from >= to)
-    )
-      throw new InvalidArgumentError(
-        'Use valid date limits in increasing order',
-      );
-    const scope = JSON.stringify([req.user.id, animalId, from, to]);
-    const after = cursor === undefined ? undefined : readCursor(cursor, scope);
+    const scope = JSON.stringify([req.user.id, animalId, query.from, query.to]);
+    const page = weightPage(query, scope);
     await this.access.findOwnedAnimal(animalId, req.user.id);
-    const { after: next, ...page } = await this.weights.list(animalId, {
-      from,
-      to,
-      limit,
-      after,
+    const result = await this.weights.list(animalId, page);
+    await this.access.findOwnedAnimal(animalId, req.user.id);
+    return withNextCursor(result, scope);
+  }
+
+  @Get('export')
+  @Header('Cache-Control', 'private, no-store')
+  async export(
+    @Request() req: AuthenticatedRequest,
+    @Param('animalId', ParseUUIDPipe) animalId: string,
+  ) {
+    await this.access.findOwnedAnimal(animalId, req.user.id);
+    const file = await this.weights.exportHistory(animalId, weightHistoryXlsx);
+    await this.access.findOwnedAnimal(animalId, req.user.id);
+    return new StreamableFile(file, {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      disposition: `attachment; filename="historial-peso-${animalId}.xlsx"`,
     });
-    await this.access.findOwnedAnimal(animalId, req.user.id);
-    return {
-      ...page,
-      ...(next && {
-        nextCursor: Buffer.from(JSON.stringify({ ...next, scope })).toString(
-          'base64url',
-        ),
-      }),
-    };
   }
 
   @Post()
@@ -228,5 +257,66 @@ export class AnimalWeightsController {
         ),
       { kind: 'WEIGHT_DELETE' },
     );
+  }
+}
+
+class WeightPreferencesDto implements WeightPreferences {
+  @ApiProperty({ enum: WEIGHT_UNITS })
+  @IsIn(WEIGHT_UNITS)
+  unit: WeightPreferences['unit'];
+  @ApiProperty({ enum: WEIGHT_TRENDS })
+  @IsIn(WEIGHT_TRENDS)
+  favorableTrend: WeightPreferences['favorableTrend'];
+}
+
+@ApiTags('animal-weight')
+@ApiBearerAuth('access-token')
+@UseGuards(JwtAuthGuard)
+@Controller('users/me/weight-preferences')
+export class WeightPreferencesController {
+  constructor(private readonly weights: MongoAnimalWeights) {}
+
+  @Get()
+  @Header('Cache-Control', 'private, no-store')
+  preferences(@Request() req: AuthenticatedRequest) {
+    return this.weights.preferences(req.user.id);
+  }
+
+  @Put()
+  setPreferences(
+    @Request() req: AuthenticatedRequest,
+    @Body() preferences: WeightPreferencesDto,
+  ) {
+    return this.weights.setPreferences(req.user.id, preferences);
+  }
+}
+
+@ApiTags('animal-weight')
+@ApiBearerAuth('access-token')
+@UseGuards(JwtAuthGuard)
+@Controller('animal-ownership-history/:periodId/weights')
+export class HistoricalAnimalWeightsController {
+  constructor(private readonly weights: MongoAnimalWeights) {}
+
+  @Get()
+  @Header('Cache-Control', 'private, no-store')
+  async list(
+    @Request() req: AuthenticatedRequest,
+    @Param('periodId', ParseUUIDPipe) periodId: string,
+    @Query() query: WeightPageDto,
+  ) {
+    const scope = JSON.stringify([
+      'weight-history',
+      req.user.id,
+      periodId,
+      query.from,
+      query.to,
+    ]);
+    const result = await this.weights.historical(
+      req.user.id,
+      periodId,
+      weightPage(query, scope),
+    );
+    return withNextCursor(result, scope);
   }
 }

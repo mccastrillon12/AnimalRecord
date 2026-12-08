@@ -363,6 +363,12 @@ extraction under its own `documentType`, while the separately selected
 records that still contain multiple animals are separated lazily before the
 replacement UI is returned.
 
+The initial acceptance of a single-animal `CLINICAL_HISTORY` extraction stores
+the confirmed `patient.weight` and `documentDate` in the same Mongo transaction
+as the document when both values are unambiguous. The measurement keeps the
+accepted document ID as provenance. Subsequent retries, replacements and document
+deletions preserve changes already made in the weight history.
+
 For category screens, use one of these requests:
 
 ```text
