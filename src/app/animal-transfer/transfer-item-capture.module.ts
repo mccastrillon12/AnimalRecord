@@ -11,6 +11,8 @@ import { MongoManualRelatives } from '../../context/animal-genealogy/infrastruct
 import { MongoFamilyBranches } from '../../context/animal-genealogy/infrastructure/mongo-family-branches';
 import { MongoRegisteredGenealogy } from '../../context/animal-genealogy/infrastructure/mongo-registered-genealogy';
 import { ManualGenealogyStorageModule } from '../animal-genealogy/manual-genealogy-storage.module';
+import { MongoCalendarEvents } from '../../context/calendar/infrastructure/mongo-calendar-events';
+import { CalendarStorageModule } from '../calendar/calendar.module';
 import { archiveDefinitionOnly } from '../../context/animal-transfer/domain/ownership-archive-reservation';
 import {
   type InitialItemCopyProgress,
@@ -736,6 +738,7 @@ export class TransferItemCaptureModule {
           MongoFamilyBranches,
           MongoRegisteredGenealogy,
           MongoGenealogyRequests,
+          MongoCalendarEvents,
         ],
         useFactory: (
           store: MongoTransferItemCapture,
@@ -750,6 +753,7 @@ export class TransferItemCaptureModule {
           familyBranches: MongoFamilyBranches,
           registeredGenealogy: MongoRegisteredGenealogy,
           genealogyRequests: MongoGenealogyRequests,
+          calendar: MongoCalendarEvents,
         ) =>
           new DirectTransferItemProgress(
             {
@@ -786,6 +790,12 @@ export class TransferItemCaptureModule {
                     );
                     await genealogyRequests.closeForOwnershipChange(
                       definition.animalId,
+                      at,
+                      session,
+                      connection,
+                    );
+                    await calendar.copyForOwnershipChange(
+                      definition,
                       at,
                       session,
                       connection,
@@ -847,7 +857,9 @@ export class TransferItemCaptureModule {
       module: TransferItemCaptureModule,
       imports: [
         MongooseModule.forFeature(models),
-        ...(directStorage ? [ManualGenealogyStorageModule] : []),
+        ...(directStorage
+          ? [ManualGenealogyStorageModule, CalendarStorageModule]
+          : []),
         ...(capture === 'application' || ownershipSource === 'application'
           ? [OwnershipArchiveModule]
           : []),

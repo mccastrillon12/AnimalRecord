@@ -766,6 +766,7 @@ export class TransferAcceptanceMongoFixture extends WriteMongoFixture {
     const names = [
       ...Object.values(this.left.rows).map((m) => m.collection.collectionName),
       this.left.sourceProfileRows.collectionName,
+      'calendar_events', // The calendar adapter prepares this collection when mounted.
     ];
     if (
       names.length !== ACCEPTANCE_COLLECTIONS.length - 1 ||
