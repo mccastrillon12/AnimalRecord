@@ -13,7 +13,7 @@ La ficha pública muestra la foto, nombre, código AR, familia, raza, sexo, esta
 | `ANIMAL_SHARE_PUBLIC_ORIGIN` | Entorno del servicio `app` | Origen HTTPS elegido para el QR, por ejemplo `https://ficha.animalrecord.app`, sin ruta. Una variable vacía deshabilita la ficha. En local se acepta HTTP en loopback. |
 | Configuración AWS S3 existente | Entorno del servicio `app` | El backend firma y lee la foto con su identidad actual. El navegador recibe la imagen por la ruta del QR. |
 
-En el primer arranque, el backend prepara `animal_public_shares`, con un índice único para los tokens, y `support_contact_operations`, con un índice TTL para recibos y límites de envío. Usa la conexión Mongo de la aplicación. El límite de envío es de cinco intentos por cuenta por bloque de 15 minutos. Los recibos conservan la huella del mensaje durante al menos 24 horas para controlar reintentos. El texto del formulario se entrega a SMTP.
+Al arrancar, el backend prepara `animal_public_shares`, con índices para el token base y los tokens de contacto, y `support_contact_operations`, con un índice TTL para recibos y límites de envío. Usa la conexión Mongo de la aplicación. No se necesita una migración manual para los QR anteriores. Se conservan sus URLs y muestran la ficha sin datos de contacto. El límite de envío es de cinco intentos por cuenta por bloque de 15 minutos. Los recibos conservan la huella del mensaje durante al menos 24 horas para controlar reintentos. El texto del formulario se entrega a SMTP.
 
 ## Subdominio y HTTPS
 
@@ -56,7 +56,7 @@ En el primer arranque, el backend prepara `animal_public_shares`, con un índice
 ## Pruebas posteriores al despliegue
 
 1. Probar el host de la ficha con `curl -I https://ficha.animalrecord.app/a/prueba-inexistente`, sustituyendo el dominio de ejemplo. Debe responder `404`, con `Cache-Control: private, no-store` y `X-Robots-Tag` que incluya `noindex`. Un `502` apunta al upstream de Nginx. Un error de certificado apunta al host TLS o al DNS.
-2. Desde Flutter, abrir un QR con una foto de prueba. Probar en un navegador sin sesión. Confirmar que solo aparece el nombre en la sección del propietario al inicio. Activar y apagar cada interruptor por separado, reabrir la misma URL y comprobar qué datos aparecen.
+2. Desde Flutter, generar un QR de prueba con ambos interruptores apagados y guardar su URL. Activar ambos y comprobar que el QR tiene una URL distinta. Abrir ambas URLs en incógnito y comprobar que solo la segunda muestra celular y correo. Repetir con cada interruptor por separado. Volver a la primera combinación debe recuperar su URL y conservar la visibilidad de los QR ya compartidos.
 3. Usar dos cuentas y un animal de prueba para confirmar un traspaso. La URL y la foto anteriores deben devolver `404`. El nuevo tutor puede generar otra URL. Si el animal vuelve al tutor anterior, el QR de su primer período sigue inválido.
 4. Enviar un mensaje con cada tipo de cuenta de prueba (correo, SSO y celular). En el buzón de AR, comprobar que los dos primeros incluyan `Correo: …` en el cuerpo y la misma dirección en `Reply-To`. El de celular incluye `Celular de contacto: …`. Repetir uno con el mismo `Idempotency-Key` y comprobar que se recibe una sola vez. `503` desde Contáctanos indica configuración ausente, almacenamiento indisponible o falta de confirmación SMTP. Mantener la clave del intento al consultar el resultado.
 
