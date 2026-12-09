@@ -14,6 +14,8 @@ import { AnimalTransferModule } from './app/animal-transfer/animal-transfer.modu
 import { AnimalGenealogyModule } from './app/animal-genealogy/animal-genealogy.module';
 import { CalendarModule } from './app/calendar/calendar.module';
 import { DewormingModule } from './app/animal-deworming/deworming.module';
+import { AnimalSharingModule } from './app/animal-sharing/animal-sharing.module';
+import { SupportModule } from './app/support/support.module';
 
 @Module({
   imports: [
@@ -38,6 +40,8 @@ const applicationImports = [
   AnimalGenealogyModule,
   CalendarModule,
   DewormingModule,
+  AnimalSharingModule,
+  SupportModule,
   LocationModule,
   MobileModule,
   CatalogsModule,

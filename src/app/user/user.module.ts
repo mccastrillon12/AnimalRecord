@@ -88,6 +88,7 @@ import { MongoTransferRecipientSearch } from '../../context/user/infrastructure/
     UpdateProfilePictureUseCase,
     CheckUserAvailabilityUseCase,
     'UserRepository',
+    'IEmailSender',
     'IStorageService',
   ],
 })

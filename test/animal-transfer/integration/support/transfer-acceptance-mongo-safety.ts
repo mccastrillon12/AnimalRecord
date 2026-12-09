@@ -28,6 +28,8 @@ export const ACCEPTANCE_COLLECTIONS = [
   'animal_deworming_records',
   'animal_deworming_period_history',
   'deworming_product_types',
+  'animal_public_shares',
+  'support_contact_operations',
   'animal_media_uploads',
   'animal_ownership_archives',
   'animal_ownership_archive_entries',
