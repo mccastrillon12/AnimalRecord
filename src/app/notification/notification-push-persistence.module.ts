@@ -15,6 +15,7 @@ import {
 import { RegisteredGenealogyStorageModule } from '../animal-genealogy/registered-genealogy-storage.module';
 import { VaccinationReminderStorageModule } from '../medical-document/vaccination-reminder-storage.module';
 import { CalendarStorageModule } from '../calendar/calendar.module';
+import { DewormingStorageModule } from '../animal-deworming/deworming.module';
 import {
   NOTIFICATION_DEVICE_MODEL,
   NOTIFICATION_DEVICE_TOKEN_MODEL,
@@ -57,6 +58,7 @@ export class NotificationPushPersistenceModule {
         ...(genealogyFrom ? [RegisteredGenealogyStorageModule] : []),
         VaccinationReminderStorageModule,
         CalendarStorageModule,
+        DewormingStorageModule,
         MongooseModule.forFeature([
           { name: TRANSFER_REQUEST_MODEL, schema: TransferRequestSchema },
         ]),

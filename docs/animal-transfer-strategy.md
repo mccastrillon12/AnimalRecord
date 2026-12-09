@@ -207,6 +207,22 @@ ese período de propiedad. La copia y el cambio de dueño se guardan en
 la misma transacción por animal. Las solicitudes pendientes, rechazadas
 o canceladas no generan copias.
 
+### Desparasitación en un traspaso
+
+El cierre `direct-s3` conserva los registros y sus IDs, copia las etiquetas
+al destinatario y fija las versiones del histórico del período anterior.
+La copia de imágenes se verifica antes de confirmar el cambio de dueño. Los
+avisos con horario posterior al corte se programan para el nuevo tutor y
+los avisos ya publicados siguen en la campanita de su destinatario original.
+
+Antes de habilitar las etiquetas en un entorno, verificar versionado,
+retención y lectura privada en el bucket. La identidad del backend necesita
+los permisos de escritura, lectura por versión y retención del traspaso en
+`users/*/animals/*/desparasitacion/*` y
+`users/*/animals/*/ownership-archives/*/desparasitacion/*`. Si la política
+actual permite lectura anónima en prefijos amplios, extender a estas rutas
+la [regla usada para las fotos de Genealogía](./animal-genealogy-strategy.md#preparación-en-aws-y-lightsail-antes-de-la-prueba-integrada).
+
 ## 2. Barrido del repositorio
 
 Alcance: backend NestJS/Mongoose, pruebas, documentación, Docker y workflow

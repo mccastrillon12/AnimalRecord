@@ -24,6 +24,7 @@ const projection = {
   animalId: 1,
   vaccinationReminder: 1,
   calendarEventId: 1,
+  dewormingRecordId: 1,
   type: 1,
   itemIds: 1,
   title: 1,

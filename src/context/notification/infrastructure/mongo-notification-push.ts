@@ -20,11 +20,13 @@ import type { TransferRequestRecord } from '../../animal-transfer/domain/transfe
 import { MongoGenealogyRequests } from '../../animal-genealogy/infrastructure/mongo-genealogy-requests';
 import { MongoVaccinationReminders } from '../../medical-document/infrastructure/persistence/mongo/mongo-vaccination-reminders';
 import { MongoCalendarEvents } from '../../calendar/infrastructure/mongo-calendar-events';
+import { MongoDeworming } from '../../animal-deworming/mongo-deworming';
 import {
   NotificationRecord,
   validVaccinationReminder,
   VACCINATION_REMINDER_NOTICE,
   CALENDAR_REMINDER_NOTICE,
+  DEWORMING_REMINDER_NOTICE,
 } from '../domain/notification';
 import { DeviceRecord } from '../domain/notification-device';
 import {
@@ -37,6 +39,7 @@ import {
   TRANSFER_RECEIVED_NOTICE,
   VACCINATION_PUSH_PROTOCOL,
   CALENDAR_PUSH_PROTOCOL,
+  DEWORMING_PUSH_PROTOCOL,
   PushAttempt,
   PushDelivery,
   PushGrant,
@@ -106,6 +109,8 @@ export class MongoNotificationPush implements NotificationPushStore {
     private readonly vaccination?: MongoVaccinationReminders,
     @Optional()
     private readonly calendar?: MongoCalendarEvents,
+    @Optional()
+    private readonly deworming?: MongoDeworming,
   ) {}
   private eligibility(field: 'createdAt' | 'sourceCreatedAt') {
     const transfers = {
@@ -130,6 +135,11 @@ export class MongoNotificationPush implements NotificationPushStore {
     if (this.calendar && this.activeFrom)
       sources.push({
         pushProtocol: CALENDAR_PUSH_PROTOCOL,
+        [field]: { $gte: this.activeFrom },
+      });
+    if (this.deworming && this.activeFrom)
+      sources.push({
+        pushProtocol: DEWORMING_PUSH_PROTOCOL,
         [field]: { $gte: this.activeFrom },
       });
     return sources.length === 1 ? transfers : { $or: sources };
@@ -272,6 +282,7 @@ export class MongoNotificationPush implements NotificationPushStore {
       animalId?: string;
       vaccinationNotice?: NotificationRecord;
       calendarNotice?: NotificationRecord;
+      dewormingNotice?: NotificationRecord;
     }
   > {
     const row = await this.outbox
@@ -283,19 +294,25 @@ export class MongoNotificationPush implements NotificationPushStore {
     const genealogy = protocol === GENEALOGY_PUSH_PROTOCOL;
     const vaccination = protocol === VACCINATION_PUSH_PROTOCOL;
     const calendar = protocol === CALENDAR_PUSH_PROTOCOL;
+    const deworming = protocol === DEWORMING_PUSH_PROTOCOL;
     const cutoff = genealogy ? this.genealogyFrom : this.activeFrom;
     if (
       !row ||
-      (protocol !== PUSH_PROTOCOL && !genealogy && !vaccination && !calendar) ||
+      (protocol !== PUSH_PROTOCOL &&
+        !genealogy &&
+        !vaccination &&
+        !calendar &&
+        !deworming) ||
       (genealogy && (!date(cutoff) || !this.genealogy)) ||
       (vaccination && (!date(cutoff) || !this.vaccination)) ||
       (calendar && (!date(cutoff) || !this.calendar)) ||
+      (deworming && (!date(cutoff) || !this.deworming)) ||
       !isUuid(row._id) ||
       !isUuid(row.notificationId) ||
       (genealogy
         ? !isUuid(row.genealogyRequestId ?? '') || row.transferId !== undefined
         : row.genealogyRequestId !== undefined ||
-          (vaccination || calendar
+          (vaccination || calendar || deworming
             ? row.transferId !== undefined
             : !isUuid(row.transferId ?? ''))) ||
       !isUuid(row.userId) ||
@@ -321,7 +338,12 @@ export class MongoNotificationPush implements NotificationPushStore {
             ? { type: VACCINATION_REMINDER_NOTICE }
             : calendar
               ? { type: CALENDAR_REMINDER_NOTICE }
-              : { transferId: row.transferId, type: TRANSFER_RECEIVED_NOTICE }),
+              : deworming
+                ? { type: DEWORMING_REMINDER_NOTICE }
+                : {
+                    transferId: row.transferId,
+                    type: TRANSFER_RECEIVED_NOTICE,
+                  }),
       })
       .session(session)
       .lean()
@@ -334,8 +356,12 @@ export class MongoNotificationPush implements NotificationPushStore {
       (calendar
         ? !isUuid(notice.calendarEventId ?? '')
         : notice.calendarEventId !== undefined) ||
-      (vaccination && notice.genealogyRequestId !== undefined) ||
-      (genealogy || vaccination
+      (deworming
+        ? !isUuid(notice.dewormingRecordId ?? '') ||
+          typeof notice.text !== 'string'
+        : notice.dewormingRecordId !== undefined) ||
+      ((vaccination || deworming) && notice.genealogyRequestId !== undefined) ||
+      (genealogy || vaccination || deworming
         ? notice.itemIds.length !== 0 ||
           !isUuid(notice.animalId ?? '') ||
           notice.transferId !== undefined
@@ -356,6 +382,7 @@ export class MongoNotificationPush implements NotificationPushStore {
       animalId: notice.animalId,
       ...(vaccination && { vaccinationNotice: notice }),
       ...(calendar && { calendarNotice: notice }),
+      ...(deworming && { dewormingNotice: notice }),
     };
   }
   async expand(outboxId: string, pageSize: number) {
@@ -455,6 +482,7 @@ export class MongoNotificationPush implements NotificationPushStore {
       const genealogy = d?.pushProtocol === GENEALOGY_PUSH_PROTOCOL;
       const vaccination = d?.pushProtocol === VACCINATION_PUSH_PROTOCOL;
       const calendar = d?.pushProtocol === CALENDAR_PUSH_PROTOCOL;
+      const deworming = d?.pushProtocol === DEWORMING_PUSH_PROTOCOL;
       const cutoff = genealogy ? this.genealogyFrom : this.activeFrom;
       if (
         !d ||
@@ -462,8 +490,9 @@ export class MongoNotificationPush implements NotificationPushStore {
         (d.pushProtocol !== PUSH_PROTOCOL &&
           !genealogy &&
           !vaccination &&
-          !calendar) ||
-        ((genealogy || vaccination || calendar) && !cutoff)
+          !calendar &&
+          !deworming) ||
+        ((genealogy || vaccination || calendar || deworming) && !cutoff)
       )
         return null;
       if (cutoff && (!date(d.sourceCreatedAt) || d.sourceCreatedAt < cutoff))
@@ -588,6 +617,19 @@ export class MongoNotificationPush implements NotificationPushStore {
           await this.skip(d, session);
           return null;
         }
+      } else if (deworming) {
+        if (!source.dewormingNotice || !this.deworming) throw unavailable();
+        if (
+          !(await this.deworming.fencePush(
+            source.dewormingNotice,
+            at,
+            session,
+            this.outbox.db,
+          ))
+        ) {
+          await this.skip(d, session);
+          return null;
+        }
       } else if (this.activeFrom) {
         // Serialize permission with accept, reject and expire on the same header.
         const pending = await this.requests!.updateOne(
@@ -669,6 +711,13 @@ export class MongoNotificationPush implements NotificationPushStore {
           ...(d.transferId && { transferId: d.transferId }),
           ...(source.calendarNotice?.calendarEventId && {
             calendarEventId: source.calendarNotice.calendarEventId,
+          }),
+          ...(source.dewormingNotice?.dewormingRecordId && {
+            dewormingReminder: {
+              animalId: source.animalId!,
+              recordId: source.dewormingNotice.dewormingRecordId,
+              text: source.dewormingNotice.text,
+            },
           }),
           ...(source.vaccinationNotice?.vaccinationReminder && {
             vaccinationReminder: {

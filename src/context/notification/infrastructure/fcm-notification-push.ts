@@ -1,6 +1,7 @@
 import { request } from 'node:https';
 import {
   CALENDAR_REMINDER_NOTICE,
+  DEWORMING_REMINDER_NOTICE,
   VACCINATION_REMINDER_NOTICE,
 } from '../domain/notification';
 import {
@@ -146,12 +147,14 @@ export class FcmNotificationPush {
             data.transferId,
             data.vaccinationReminder,
             data.calendarEventId,
+            data.dewormingReminder,
           ].filter(Boolean).length !== 1
         )
           throw new Error('A push requires one notification resource');
         const genealogy = Boolean(data.genealogyRequestId);
         const vaccination = data.vaccinationReminder;
         const calendar = data.calendarEventId;
+        const deworming = data.dewormingReminder;
         const count =
           animalCount === 1 ? '1 animal' : `${animalCount} animales`;
         const reply = await this.post(
@@ -160,58 +163,71 @@ export class FcmNotificationPush {
           JSON.stringify({
             message: {
               token,
-              notification: calendar
+              notification: deworming
                 ? {
-                    title: 'Recordatorio de agenda',
-                    body: 'Abre tu agenda para consultar el evento.',
+                    title: 'Recordatorio de desparasitación',
+                    body: deworming.text,
                   }
-                : vaccination
+                : calendar
                   ? {
-                      title: 'Recordatorio de vacunación',
-                      body: 'Consulta la próxima dosis de tu animal.',
+                      title: 'Recordatorio de agenda',
+                      body: 'Abre tu agenda para consultar el evento.',
                     }
-                  : genealogy
+                  : vaccination
                     ? {
-                        title: 'Solicitud de parentesco',
-                        body: 'Tienes una solicitud de parentesco pendiente.',
+                        title: 'Recordatorio de vacunación',
+                        body: 'Consulta la próxima dosis de tu animal.',
                       }
-                    : {
-                        title: `¡Te acaban de transferir ${count}!`,
-                        body:
-                          animalCount === 1
-                            ? 'Acéptalo y hazle seguimiento a su información.'
-                            : 'Acéptalos y hazle seguimiento a su información.',
-                      },
+                    : genealogy
+                      ? {
+                          title: 'Solicitud de parentesco',
+                          body: 'Tienes una solicitud de parentesco pendiente.',
+                        }
+                      : {
+                          title: `¡Te acaban de transferir ${count}!`,
+                          body:
+                            animalCount === 1
+                              ? 'Acéptalo y hazle seguimiento a su información.'
+                              : 'Acéptalos y hazle seguimiento a su información.',
+                        },
               data: {
                 schemaVersion: '1',
                 notificationId: data.notificationId,
-                ...(calendar
+                ...(deworming
                   ? {
-                      type: CALENDAR_REMINDER_NOTICE,
-                      calendarEventId: calendar,
+                      type: DEWORMING_REMINDER_NOTICE,
+                      animalId: deworming.animalId,
+                      dewormingRecordId: deworming.recordId,
                     }
-                  : vaccination
-                    ? { type: VACCINATION_REMINDER_NOTICE, ...vaccination }
-                    : genealogy
-                      ? {
-                          type: GENEALOGY_RECEIVED_NOTICE,
-                          genealogyRequestId: data.genealogyRequestId,
-                        }
-                      : {
-                          type: TRANSFER_RECEIVED_NOTICE,
-                          transferId: data.transferId,
-                        }),
+                  : calendar
+                    ? {
+                        type: CALENDAR_REMINDER_NOTICE,
+                        calendarEventId: calendar,
+                      }
+                    : vaccination
+                      ? { type: VACCINATION_REMINDER_NOTICE, ...vaccination }
+                      : genealogy
+                        ? {
+                            type: GENEALOGY_RECEIVED_NOTICE,
+                            genealogyRequestId: data.genealogyRequestId,
+                          }
+                        : {
+                            type: TRANSFER_RECEIVED_NOTICE,
+                            transferId: data.transferId,
+                          }),
               },
               android: {
                 priority: 'HIGH',
                 notification: {
-                  channel_id: calendar
-                    ? 'animal_calendar'
-                    : vaccination
-                      ? 'animal_vaccination'
-                      : genealogy
-                        ? 'animal_genealogy'
-                        : 'animal_transfers',
+                  channel_id: deworming
+                    ? 'animal_vaccination'
+                    : calendar
+                      ? 'animal_calendar'
+                      : vaccination
+                        ? 'animal_vaccination'
+                        : genealogy
+                          ? 'animal_genealogy'
+                          : 'animal_transfers',
                 },
               },
               apns: {

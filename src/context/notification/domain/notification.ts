@@ -25,6 +25,7 @@ export type GenealogyRemovalReference = {
 export const VACCINATION_REMINDER_NOTICE =
   'ANIMAL_VACCINATION_REMINDER' as const;
 export const CALENDAR_REMINDER_NOTICE = 'CALENDAR_EVENT_REMINDER' as const;
+export const DEWORMING_REMINDER_NOTICE = 'ANIMAL_DEWORMING_REMINDER' as const;
 export type VaccinationReminderReference = {
   documentId: string;
   vaccinationId: string;
@@ -63,6 +64,7 @@ export const NOTIFICATION_TYPES = [
   GENEALOGY_REMOVAL_NOTICE,
   VACCINATION_REMINDER_NOTICE,
   CALENDAR_REMINDER_NOTICE,
+  DEWORMING_REMINDER_NOTICE,
 ] as const;
 export const genealogyNoticeType = (
   type: string,
@@ -79,6 +81,7 @@ export type NotificationRecord = {
   animalId?: string;
   vaccinationReminder?: VaccinationReminderReference;
   calendarEventId?: string;
+  dewormingRecordId?: string;
   type: (typeof NOTIFICATION_TYPES)[number];
   itemIds: string[];
   title: string;

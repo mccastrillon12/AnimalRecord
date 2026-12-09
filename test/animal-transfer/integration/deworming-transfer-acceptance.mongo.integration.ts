@@ -1,0 +1,357 @@
+import {
+  ValidationPipe,
+  type ExecutionContext,
+  type INestApplication,
+} from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import type { Server } from 'node:http';
+import * as request from 'supertest';
+import {
+  DewormingController,
+  HistoricalDewormingController,
+} from '../../../src/app/animal-deworming/deworming.controller';
+import { JwtAuthGuard } from '../../../src/app/auth/jwt-auth.guard';
+import { HttpExceptionFilter } from '../../../src/app/shared/filters/http-exception.filter';
+import { AnimalAccessPolicy } from '../../../src/context/animal/application/animal-access-policy';
+import { Animal } from '../../../src/context/animal/domain/animal';
+import { MongoAnimalRepository } from '../../../src/context/animal/infrastructure/persistence/mongo/mongo-animal-repository';
+import { AnimalWriteCoordinator } from '../../../src/context/animal-transfer/application/animal-write-coordinator';
+import { MongoDeworming } from '../../../src/context/animal-deworming/mongo-deworming';
+import type { AwsManualPhotoStorage } from '../../../src/context/animal-genealogy/infrastructure/aws-manual-photo-storage';
+import type { NotificationRecord } from '../../../src/context/notification/domain/notification';
+import { promotionTestId as id } from '../fixtures/media-promotion.fixture';
+import { archiveAnimal } from '../fixtures/ownership-archive.fixture';
+import { otpActor, otpOther } from '../fixtures/transfer-otp.fixture';
+import { TransferAcceptanceMongoFixture } from './support/transfer-acceptance-mongo-fixture';
+import { readAcceptanceMongoSettings } from './support/transfer-acceptance-mongo-safety';
+
+describe('Deworming and ownership change', () => {
+  it('keeps the application, copies the label and routes future reminders to the new owner', async () => {
+    const fixture = new TransferAcceptanceMongoFixture();
+    let app: INestApplication<Server> | undefined;
+    try {
+      await fixture.open(readAcceptanceMongoSettings(process.env));
+      const { connection, rows, ownership, writer } = fixture.left;
+      const upload = jest.fn().mockResolvedValue('original-version');
+      const copy = jest
+        .fn()
+        .mockResolvedValue(['archived-version', 'recipient-version']);
+      const sign = jest.fn().mockResolvedValue({
+        downloadUrl: 'https://example.test/label',
+        expiresIn: 300,
+      });
+      const storage = new MongoDeworming(connection, {
+        write: upload,
+        copyForTransfer: copy,
+        download: sign,
+      } as unknown as AwsManualPhotoStorage);
+      const repository = new MongoAnimalRepository(rows.animals as never);
+      const module = await Test.createTestingModule({
+        controllers: [DewormingController, HistoricalDewormingController],
+        providers: [
+          { provide: MongoDeworming, useValue: storage },
+          {
+            provide: AnimalAccessPolicy,
+            useValue: new AnimalAccessPolicy(repository, ownership),
+          },
+          { provide: AnimalWriteCoordinator, useValue: writer },
+        ],
+      })
+        .overrideGuard(JwtAuthGuard)
+        .useValue({
+          canActivate(context: ExecutionContext) {
+            const req = context.switchToHttp().getRequest<{
+              headers: { authorization?: string };
+              user?: { id: string };
+            }>();
+            const actor = req.headers.authorization;
+            if (!actor) return false;
+            req.user = { id: actor };
+            return true;
+          },
+        })
+        .compile();
+      app = module.createNestApplication<INestApplication<Server>>();
+      app.useGlobalPipes(
+        new ValidationPipe({
+          whitelist: true,
+          forbidNonWhitelisted: true,
+          transform: true,
+        }),
+      );
+      app.useGlobalFilters(new HttpExceptionFilter());
+      await app.init();
+      const animalId = id(760);
+      await repository.insert(
+        Animal.fromPrimitives({
+          ...archiveAnimal,
+          id: animalId,
+          ownerId: otpActor,
+          weight: 12,
+        }),
+      );
+      const api = request(app.getHttpServer());
+      const route = `/animals/${animalId}/deworming`;
+      const data = {
+        appliedOn: '2025-02-03',
+        type: 'INTERNAL',
+        brand: 'Producto de prueba',
+        dose: 'Texto libre de prueba',
+        weight: 20,
+        weightUnit: 'LB',
+        nextDoseDate: '2099-02-12',
+        reminderDays: [7, 1, 0],
+      };
+      const png = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jTwAAAABJRU5ErkJggg==',
+        'base64',
+      );
+      const post = (key: number) =>
+        api
+          .post(route)
+          .set('Authorization', otpActor)
+          .set('Idempotency-Key', id(key));
+      await post(761)
+        .send({ ...data, nextDoseDate: data.appliedOn })
+        .expect(400);
+      await post(761)
+        .send({ ...data, veterinarian: 'Unexpected' })
+        .expect(400);
+      const create = () =>
+        post(761).field('data', JSON.stringify(data)).attach('label', png, {
+          filename: 'etiqueta.png',
+          contentType: 'image/png',
+        });
+      const created = (await create().expect(201)).body as {
+        id: string;
+        version: number;
+      };
+      await create().expect(200);
+      expect(upload).toHaveBeenCalledTimes(1);
+      const sourcePrefix = `users/${otpActor}/animals/${animalId}/desparasitacion/${created.id}/`;
+      expect(upload).toHaveBeenCalledWith(
+        expect.stringContaining(sourcePrefix),
+        png,
+        expect.any(Object),
+      );
+      const detailPath = `${route}/${created.id}`;
+      await api.get(detailPath).set('Authorization', otpOther).expect(403);
+      await api
+        .get(`${detailPath}/label/download-url`)
+        .set('Authorization', otpActor)
+        .expect(200);
+      const older = {
+        ...data,
+        appliedOn: '2024-02-03',
+        brand: 'Anterior',
+        reminderDays: [],
+      };
+      const olderRecord = (await post(762).send(older).expect(201)).body as {
+        id: string;
+      };
+      const editOlder = () =>
+        api.put(`${route}/${olderRecord.id}`).set('Authorization', otpActor);
+      await editOlder()
+        .send({
+          ...older,
+          version: 1,
+          dose: 'Dosis editada',
+          notes: 'Observación',
+        })
+        .expect(200)
+        .expect(({ body }) =>
+          expect(body).toMatchObject({
+            version: 2,
+            dose: 'Dosis editada',
+            notes: 'Observación',
+          }),
+        );
+      await editOlder()
+        .send({ ...older, version: 1 })
+        .expect(409);
+      await api
+        .get(`${route}/current`)
+        .set('Authorization', otpActor)
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({
+            currentWeightKg: 12,
+            external: null,
+            internal: {
+              id: created.id,
+              weightLb: 20,
+              dose: data.dose,
+              hasLabel: true,
+            },
+          });
+        });
+      const firstPage = (
+        await api
+          .get(route)
+          .set('Authorization', otpActor)
+          .query({ limit: 1 })
+          .expect(200)
+      ).body as { nextCursor: string };
+      await api
+        .get(route)
+        .set('Authorization', otpActor)
+        .query({ limit: 1, cursor: firstPage.nextCursor })
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({
+            items: [{ brand: 'Anterior' }],
+            nextCursor: null,
+          });
+        });
+
+      const before = new Date('2099-02-05T15:00:00.000Z');
+      await storage.publishDue(created.id, before);
+      await storage.publishDue(created.id, before);
+      expect(
+        await rows.notices.countDocuments({
+          type: 'ANIMAL_DEWORMING_REMINDER',
+        }),
+      ).toBe(1);
+      const previousNotice = (await rows.notices
+        .findOne({ dewormingRecordId: created.id })
+        .lean()
+        .exec()) as NotificationRecord | null;
+      if (!previousNotice) throw new Error('Expected the old owner reminder');
+      const period = await rows.periods
+        .findOne({ animalId, ownerId: otpActor, status: 'ACTIVE' })
+        .lean()
+        .exec();
+      if (!period) throw new Error('Expected the active owner period');
+      const archive = {
+        id: id(765),
+        animalId,
+        ownerId: otpActor,
+        recipientId: otpOther,
+        periodId: period.id,
+        transferId: id(766),
+        ownershipVersion: period.ownershipVersion,
+      };
+      const historical = `/animal-ownership-history/${period.id}/deworming/${created.id}`;
+      const cut = await storage.prepareTransfer(archive, {
+        bucket: 'example',
+        expectedBucketOwner: '123456789012',
+        retainUntil: '2100-01-01T00:00:00.000Z',
+      });
+      const archivedPrefix = `users/${otpActor}/animals/${animalId}/ownership-archives/${archive.id}/desparasitacion/${created.id}/`;
+      const recipientPrefix = `users/${otpOther}/animals/${animalId}/desparasitacion/${created.id}/`;
+      expect(copy).toHaveBeenCalledWith(
+        expect.stringContaining(sourcePrefix),
+        expect.objectContaining({ versionId: 'original-version' }),
+        [
+          expect.stringContaining(archivedPrefix),
+          expect.stringContaining(recipientPrefix),
+        ],
+        expect.any(Object),
+      );
+      const at = '2099-02-06T15:00:00.000Z';
+      const rollback = new Error('test rollback');
+      await expect(
+        connection.transaction(async (session) => {
+          await storage.commitTransfer(cut, archive, at, session, connection);
+          throw rollback;
+        }),
+      ).rejects.toBe(rollback);
+      await api.get(detailPath).set('Authorization', otpActor).expect(200);
+      await api.get(historical).set('Authorization', otpActor).expect(404);
+
+      await connection.transaction(async (session) => {
+        await storage.commitTransfer(cut, archive, at, session, connection);
+        await rows.periods
+          .updateOne(
+            { id: period.id },
+            { $set: { status: 'CLOSED', archiveId: archive.id, endedAt: at } },
+            { session },
+          )
+          .exec();
+        await rows.animals
+          .updateOne(
+            { id: animalId },
+            { $set: { ownerId: otpOther } },
+            { session },
+          )
+          .exec();
+      });
+      await api.get(detailPath).set('Authorization', otpActor).expect(403);
+      await api
+        .get(detailPath)
+        .set('Authorization', otpOther)
+        .expect(200)
+        .expect(({ body }) =>
+          expect(body).toMatchObject({
+            id: created.id,
+            version: 2,
+            hasLabel: true,
+            readOnly: false,
+          }),
+        );
+      await api
+        .get(`${detailPath}/label/download-url`)
+        .set('Authorization', otpOther)
+        .expect(200);
+      expect(sign).toHaveBeenLastCalledWith(
+        expect.stringContaining(recipientPrefix),
+        'recipient-version',
+      );
+      await api.get(historical).set('Authorization', otpOther).expect(404);
+      await api
+        .get(historical)
+        .set('Authorization', otpActor)
+        .expect(200)
+        .expect(({ body }) =>
+          expect(body).toMatchObject({
+            id: created.id,
+            version: 1,
+            hasLabel: true,
+            readOnly: true,
+          }),
+        );
+      await api
+        .get(`${historical}/label/download-url`)
+        .set('Authorization', otpActor)
+        .expect(200);
+      expect(sign).toHaveBeenLastCalledWith(
+        expect.stringContaining(archivedPrefix),
+        'archived-version',
+      );
+      await connection.transaction(async (session) => {
+        await expect(
+          storage.fencePush(
+            previousNotice,
+            before.toISOString(),
+            session,
+            connection,
+          ),
+        ).resolves.toBe(false);
+      });
+      const after = new Date('2099-02-11T15:00:00.000Z');
+      await storage.publishDue(created.id, after);
+      const next = (await rows.notices
+        .findOne({ dewormingRecordId: created.id, userId: otpOther })
+        .lean()
+        .exec()) as NotificationRecord | null;
+      expect(next).toMatchObject({
+        animalId,
+        type: 'ANIMAL_DEWORMING_REMINDER',
+      });
+      expect(
+        await rows.outbox.countDocuments({
+          pushProtocol: 'DEWORMING_REMINDER_V1',
+        }),
+      ).toBe(2);
+      if (!next) throw new Error('Expected the new owner reminder');
+      await connection.transaction(async (session) => {
+        await expect(
+          storage.fencePush(next, after.toISOString(), session, connection),
+        ).resolves.toBe(true);
+      });
+    } finally {
+      await app?.close();
+      await fixture.close();
+    }
+  });
+});

@@ -4,6 +4,7 @@ import {
   GENEALOGY_PUSH_PROTOCOL,
   VACCINATION_PUSH_PROTOCOL,
   CALENDAR_PUSH_PROTOCOL,
+  DEWORMING_PUSH_PROTOCOL,
   PushAttempt,
   PushDelivery,
 } from '../domain/notification-push';
@@ -33,6 +34,7 @@ export const PushDeliverySchema = new Schema<PushDelivery>(
         GENEALOGY_PUSH_PROTOCOL,
         VACCINATION_PUSH_PROTOCOL,
         CALENDAR_PUSH_PROTOCOL,
+        DEWORMING_PUSH_PROTOCOL,
       ],
     },
     sourceCreatedAt: String,
@@ -44,7 +46,8 @@ export const PushDeliverySchema = new Schema<PushDelivery>(
         return (
           this.pushProtocol !== GENEALOGY_PUSH_PROTOCOL &&
           this.pushProtocol !== VACCINATION_PUSH_PROTOCOL &&
-          this.pushProtocol !== CALENDAR_PUSH_PROTOCOL
+          this.pushProtocol !== CALENDAR_PUSH_PROTOCOL &&
+          this.pushProtocol !== DEWORMING_PUSH_PROTOCOL
         );
       },
     },

@@ -13,6 +13,7 @@ import { MedicalDocumentModule } from './app/medical-document/medical-document.m
 import { AnimalTransferModule } from './app/animal-transfer/animal-transfer.module';
 import { AnimalGenealogyModule } from './app/animal-genealogy/animal-genealogy.module';
 import { CalendarModule } from './app/calendar/calendar.module';
+import { DewormingModule } from './app/animal-deworming/deworming.module';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ const applicationImports = [
   AnimalModule,
   AnimalGenealogyModule,
   CalendarModule,
+  DewormingModule,
   LocationModule,
   MobileModule,
   CatalogsModule,

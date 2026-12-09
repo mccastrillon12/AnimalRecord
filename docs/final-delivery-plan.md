@@ -5,8 +5,20 @@ Una tarea propuesta no representa funcionalidad implementada.
 
 ## Punto de reanudación actual
 
-Actualizado 2026-12-08. Consultar el detalle técnico enlazado para decisiones o
+Actualizado 2026-12-09. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
+
+- **Backend de Desparasitación, 2026-12-09.** Base `6ac8cfd` de `origin/main`
+  en `feature/animal-deworming`. Registro y edición con dosis de texto libre,
+  peso de la aplicación, Vigente por tipo, historial, etiqueta privada y
+  recordatorios de 7, 1 y 0 días. El cierre `direct-s3` conserva los IDs,
+  copia las etiquetas y fija el histórico del tutor anterior. El catálogo de
+  producto queda pendiente y el formulario omite veterinario. Pasaron
+  compilación, ESLint, 125 pruebas de regresión y 10 pruebas con Mongo local.
+  La prueba de desparasitación cubre edición, traspaso, reversión y cambio
+  de destinatario de avisos con S3 simulado.
+  **Siguiente.** Validar los prefijos privados y los avisos en un entorno de
+  pruebas con Flutter. [Guía de integración](./frontend-animal-deworming.md).
 
 - **Etiqueta del XLSX de Peso.** En `feature/animal-weight`, base `7949bda`,
   la columna Origen muestra «Creación» para el peso registrado al crear el
