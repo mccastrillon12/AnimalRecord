@@ -8,6 +8,11 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-08. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Etiqueta del XLSX de Peso.** En `feature/animal-weight`, base `7949bda`,
+  la columna Origen muestra «Creación» para el peso registrado al crear el
+  animal. Se generó y se volvió a abrir un XLSX con los tres orígenes.
+  **Siguiente.** Validar la etiqueta en una nueva descarga tras desplegar.
+
 - **Backend de Peso completo, 2026-12-08.** Base `b508164` en
   `feature/animal-weight`. Se añadieron preferencias por usuario, exportación
   XLSX del historial, importación clínica atómica y corte histórico de solo

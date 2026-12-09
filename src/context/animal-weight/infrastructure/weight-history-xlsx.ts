@@ -5,7 +5,7 @@ import { weightInPounds } from '../domain/animal-weight-measurement';
 const rowsPerSheet = 1_048_575;
 const headers = ['Fecha', 'Peso (kg)', 'Peso (lb)', 'Variación (kg)', 'Origen'];
 const sourceNames = {
-  INITIAL: 'Alta del animal',
+  INITIAL: 'Creación',
   MANUAL: 'Manual',
   CLINICAL_HISTORY: 'Historia clínica',
 } as const;
