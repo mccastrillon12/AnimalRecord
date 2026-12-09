@@ -14,6 +14,8 @@ import { ManualGenealogyStorageModule } from '../animal-genealogy/manual-genealo
 import { MongoCalendarEvents } from '../../context/calendar/infrastructure/mongo-calendar-events';
 import { CalendarStorageModule } from '../calendar/calendar.module';
 import { AnimalWeightStorageModule } from '../animal/animal-weight-storage.module';
+import { DewormingStorageModule } from '../animal-deworming/deworming.module';
+import { MongoDeworming } from '../../context/animal-deworming/mongo-deworming';
 import { MongoAnimalWeights } from '../../context/animal-weight/infrastructure/mongo-animal-weights';
 import { archiveDefinitionOnly } from '../../context/animal-transfer/domain/ownership-archive-reservation';
 import {
@@ -742,6 +744,7 @@ export class TransferItemCaptureModule {
           MongoGenealogyRequests,
           MongoCalendarEvents,
           MongoAnimalWeights,
+          MongoDeworming,
         ],
         useFactory: (
           store: MongoTransferItemCapture,
@@ -758,6 +761,7 @@ export class TransferItemCaptureModule {
           genealogyRequests: MongoGenealogyRequests,
           calendar: MongoCalendarEvents,
           weights: MongoAnimalWeights,
+          deworming: MongoDeworming,
         ) =>
           new DirectTransferItemProgress(
             {
@@ -766,6 +770,10 @@ export class TransferItemCaptureModule {
               saveDirectCopy: store.saveDirectCopy.bind(store),
               commitDirectOwnership: async (input, archive) => {
                 const cut = await genealogy.prepare(
+                  archiveDefinitionOnly(archive),
+                  directStorage,
+                );
+                const dewormingCut = await deworming.prepareTransfer(
                   archiveDefinitionOnly(archive),
                   directStorage,
                 );
@@ -805,6 +813,13 @@ export class TransferItemCaptureModule {
                       connection,
                     );
                     await weights.captureForPeriod(
+                      definition,
+                      at,
+                      session,
+                      connection,
+                    );
+                    await deworming.commitTransfer(
+                      dewormingCut,
                       definition,
                       at,
                       session,
@@ -872,6 +887,7 @@ export class TransferItemCaptureModule {
               ManualGenealogyStorageModule,
               CalendarStorageModule,
               AnimalWeightStorageModule,
+              DewormingStorageModule,
             ]
           : []),
         ...(capture === 'application' || ownershipSource === 'application'

@@ -13,6 +13,7 @@ import {
   GENEALOGY_REMOVAL_NOTICE,
   validVaccinationReminder,
   CALENDAR_REMINDER_NOTICE,
+  DEWORMING_REMINDER_NOTICE,
   VACCINATION_REMINDER_NOTICE,
   NotificationAfter,
   NotificationRecord,
@@ -84,12 +85,16 @@ function response(
   );
   const vaccination = row.type === VACCINATION_REMINDER_NOTICE;
   const calendar = row.type === CALENDAR_REMINDER_NOTICE;
+  const deworming = row.type === DEWORMING_REMINDER_NOTICE;
   if (
     vaccination !== validVaccinationReminder(row.vaccinationReminder) ||
     (!vaccination && row.vaccinationReminder !== undefined) ||
     (calendar
       ? !isUuid(row.calendarEventId ?? '')
       : row.calendarEventId !== undefined) ||
+    (deworming
+      ? !isUuid(row.dewormingRecordId ?? '')
+      : row.dewormingRecordId !== undefined) ||
     genealogy !== isUuid(row.genealogyRequestId ?? '') ||
     (!genealogy && row.genealogyRequestId !== undefined) ||
     (removal
@@ -97,7 +102,7 @@ function response(
         (row.genealogyRemoval?.actorName !== null &&
           typeof row.genealogyRemoval?.actorName !== 'string')
       : row.genealogyRemoval !== undefined) ||
-    (genealogy || vaccination || removal
+    (genealogy || vaccination || removal || deworming
       ? !isUuid(row.animalId ?? '') ||
         row.transferId !== undefined ||
         row.itemIds.length !== 0
@@ -123,7 +128,8 @@ function response(
     }),
     ...(vaccination && { vaccinationReminder: row.vaccinationReminder }),
     ...(calendar && { calendarEventId: row.calendarEventId }),
-    ...(genealogy || vaccination || removal
+    ...(deworming && { dewormingRecordId: row.dewormingRecordId }),
+    ...(genealogy || vaccination || removal || deworming
       ? { animalId: row.animalId }
       : !calendar && { transferId: row.transferId }),
     type: row.type,

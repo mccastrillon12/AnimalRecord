@@ -13,12 +13,14 @@ import {
   NotificationRecord,
   VACCINATION_REMINDER_NOTICE,
   CALENDAR_REMINDER_NOTICE,
+  DEWORMING_REMINDER_NOTICE,
 } from '../../../../notification/domain/notification';
 import {
   PUSH_PROTOCOL,
   GENEALOGY_PUSH_PROTOCOL,
   VACCINATION_PUSH_PROTOCOL,
   CALENDAR_PUSH_PROTOCOL,
+  DEWORMING_PUSH_PROTOCOL,
   PushOutbox,
 } from '../../../../notification/domain/notification-push';
 export const TRANSFER_REQUEST_MODEL = 'AnimalTransferRequest';
@@ -151,7 +153,8 @@ export const TransferNoticeSchema = new Schema<TransferNotice>(
           !genealogyNoticeType(this.type) &&
           this.type !== GENEALOGY_REMOVAL_NOTICE &&
           this.type !== VACCINATION_REMINDER_NOTICE &&
-          this.type !== CALENDAR_REMINDER_NOTICE
+          this.type !== CALENDAR_REMINDER_NOTICE &&
+          this.type !== DEWORMING_REMINDER_NOTICE
         );
       },
     },
@@ -167,7 +170,8 @@ export const TransferNoticeSchema = new Schema<TransferNotice>(
         return (
           genealogyNoticeType(this.type) ||
           this.type === GENEALOGY_REMOVAL_NOTICE ||
-          this.type === VACCINATION_REMINDER_NOTICE
+          this.type === VACCINATION_REMINDER_NOTICE ||
+          this.type === DEWORMING_REMINDER_NOTICE
         );
       },
     },
@@ -175,6 +179,7 @@ export const TransferNoticeSchema = new Schema<TransferNotice>(
     genealogyRemoval: { type: Schema.Types.Mixed },
     vaccinationReminder: { type: Schema.Types.Mixed },
     calendarEventId: String,
+    dewormingRecordId: String,
     type: {
       type: String,
       enum: NOTIFICATION_TYPES,
@@ -201,7 +206,8 @@ export const TransferOutboxSchema = new Schema<TransferOutbox>(
         return (
           this.pushProtocol !== GENEALOGY_PUSH_PROTOCOL &&
           this.pushProtocol !== VACCINATION_PUSH_PROTOCOL &&
-          this.pushProtocol !== CALENDAR_PUSH_PROTOCOL
+          this.pushProtocol !== CALENDAR_PUSH_PROTOCOL &&
+          this.pushProtocol !== DEWORMING_PUSH_PROTOCOL
         );
       },
     },
@@ -226,6 +232,7 @@ export const TransferOutboxSchema = new Schema<TransferOutbox>(
         GENEALOGY_PUSH_PROTOCOL,
         VACCINATION_PUSH_PROTOCOL,
         CALENDAR_PUSH_PROTOCOL,
+        DEWORMING_PUSH_PROTOCOL,
       ],
     },
     cursor: String,
