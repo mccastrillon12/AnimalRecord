@@ -2,6 +2,10 @@ import { Injectable, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { CatalogsRepository } from '../../../domain/catalogs-repository';
+import type {
+  DewormingProductType,
+  DewormingType,
+} from '../../../domain/deworming-product-type';
 import {
   AnimalTransferReason,
   AnimalTransferReasonCode,
@@ -42,6 +46,7 @@ import {
   AnimalTransferReasonDocument,
   AnimalTransferRejectionReasonEntity,
   AnimalTransferRejectionReasonDocument,
+  DewormingProductTypeEntity,
 } from './catalogs.schema';
 
 @Injectable()
@@ -70,7 +75,58 @@ export class MongoCatalogsRepository implements CatalogsRepository {
     @Optional()
     @InjectModel(AnimalTransferRejectionReasonEntity.name)
     private readonly rejectionReasonModel?: Model<AnimalTransferRejectionReasonDocument>,
+    @Optional()
+    @InjectModel(DewormingProductTypeEntity.name)
+    private readonly dewormingProductTypeModel?: Model<DewormingProductTypeEntity>,
   ) {}
+
+  private dewormingProductTypesModel() {
+    if (!this.dewormingProductTypeModel)
+      throw new Error('Deworming product type model is not configured');
+    return this.dewormingProductTypeModel;
+  }
+
+  async seedDewormingProductType({ id: _id, ...fields }: DewormingProductType) {
+    await this.dewormingProductTypesModel()
+      .updateOne({ _id }, { $set: fields }, { upsert: true })
+      .exec();
+  }
+
+  async findDewormingProductTypes(
+    type?: DewormingType,
+  ): Promise<DewormingProductType[]> {
+    const rows = await this.dewormingProductTypesModel()
+      .find(type === undefined ? {} : { type })
+      .sort({ type: -1, sortOrder: 1, code: 1 })
+      .lean()
+      .exec();
+    return rows.map(({ _id, type, code, name, sortOrder }) => ({
+      id: _id,
+      type,
+      code,
+      name,
+      sortOrder,
+    }));
+  }
+
+  async findDewormingProductType(
+    id: string,
+    type: DewormingType,
+  ): Promise<DewormingProductType | null> {
+    const row = await this.dewormingProductTypesModel()
+      .findOne({ _id: id, type })
+      .lean()
+      .exec();
+    return row
+      ? {
+          id: row._id,
+          type: row.type,
+          code: row.code,
+          name: row.name,
+          sortOrder: row.sortOrder,
+        }
+      : null;
+  }
 
   async seedAnimalTransferRejectionReason(
     reason: AnimalTransferRejectionReason,

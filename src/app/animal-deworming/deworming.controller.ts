@@ -57,13 +57,17 @@ import {
 import {
   DEWORMING_LABEL_LIMIT,
   DEWORMING_REMINDER_DAYS,
-  DEWORMING_TYPES,
   dewormingFields,
   readDewormingLabel,
+  type DewormingFields,
   type DewormingInput,
-  type DewormingType,
 } from '../../context/animal-deworming/deworming-record';
 import { MongoDeworming } from '../../context/animal-deworming/mongo-deworming';
+import { CatalogsFinder } from '../../context/catalogs/application/catalogs-finder';
+import {
+  DEWORMING_TYPES,
+  type DewormingType,
+} from '../../context/catalogs/domain/deworming-product-type';
 import { InvalidArgumentError } from '../../context/shared/domain/errors/InvalidArgumentError';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import type { AuthenticatedRequest } from '../shared/authenticated-request';
@@ -73,6 +77,10 @@ class DewormingDto implements DewormingInput {
   @ApiProperty({ enum: DEWORMING_TYPES })
   @IsIn(DEWORMING_TYPES)
   type: DewormingType;
+  @ApiPropertyOptional({ type: String, format: 'uuid', nullable: true })
+  @IsOptional()
+  @IsUUID()
+  productTypeId?: string | null;
   @ApiProperty() @IsString() @MaxLength(160) brand: string;
   @ApiProperty() @IsString() @MaxLength(160) dose: string;
   @ApiPropertyOptional({ type: String, nullable: true })
@@ -185,7 +193,25 @@ export class DewormingController {
     private readonly records: MongoDeworming,
     private readonly access: AnimalAccessPolicy,
     private readonly writes: AnimalWriteCoordinator,
+    private readonly catalogs: CatalogsFinder,
   ) {}
+
+  private async recordFields(
+    input: DewormingDto,
+    now: Date,
+  ): Promise<DewormingFields> {
+    const fields = dewormingFields(input, now);
+    if (input.productTypeId == null) return fields;
+    const option = await this.catalogs.findDewormingProductType(
+      input.productTypeId.toLowerCase(),
+      input.type,
+    );
+    if (!option)
+      throw new InvalidArgumentError(
+        'The product type is invalid for this deworming type',
+      );
+    return { ...fields, productType: { id: option.id, name: option.name } };
+  }
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
@@ -268,7 +294,7 @@ export class DewormingController {
     const input = await parseBody(body, contentType, DewormingDto);
     const file = readDewormingLabel(label);
     const now = new Date();
-    const fields = dewormingFields(input, now);
+    const fields = await this.recordFields(input, now);
     const result = await this.writes.run(
       [animalId],
       req.user.id,
@@ -309,7 +335,7 @@ export class DewormingController {
         'Choose whether to replace or remove the label',
       );
     const now = new Date();
-    const fields = dewormingFields(input, now);
+    const fields = await this.recordFields(input, now);
     const file = readDewormingLabel(label);
     return this.writes.run(
       [animalId],

@@ -10,6 +10,7 @@ import {
   DewormingController,
   HistoricalDewormingController,
 } from '../../../src/app/animal-deworming/deworming.controller';
+import { CatalogsController } from '../../../src/app/catalogs/catalogs.controller';
 import { JwtAuthGuard } from '../../../src/app/auth/jwt-auth.guard';
 import { HttpExceptionFilter } from '../../../src/app/shared/filters/http-exception.filter';
 import { AnimalAccessPolicy } from '../../../src/context/animal/application/animal-access-policy';
@@ -18,6 +19,14 @@ import { MongoAnimalRepository } from '../../../src/context/animal/infrastructur
 import { AnimalWriteCoordinator } from '../../../src/context/animal-transfer/application/animal-write-coordinator';
 import { MongoDeworming } from '../../../src/context/animal-deworming/mongo-deworming';
 import type { AwsManualPhotoStorage } from '../../../src/context/animal-genealogy/infrastructure/aws-manual-photo-storage';
+import { CatalogsFinder } from '../../../src/context/catalogs/application/catalogs-finder';
+import { CatalogsSeeder } from '../../../src/context/catalogs/application/catalogs-seeder';
+import type { DewormingProductType } from '../../../src/context/catalogs/domain/deworming-product-type';
+import {
+  DewormingProductTypeEntity,
+  DewormingProductTypeSchema,
+} from '../../../src/context/catalogs/infrastructure/persistence/mongo/catalogs.schema';
+import { MongoCatalogsRepository } from '../../../src/context/catalogs/infrastructure/persistence/mongo/mongo-catalogs-repository';
 import type { NotificationRecord } from '../../../src/context/notification/domain/notification';
 import { promotionTestId as id } from '../fixtures/media-promotion.fixture';
 import { archiveAnimal } from '../fixtures/ownership-archive.fixture';
@@ -46,10 +55,28 @@ describe('Deworming and ownership change', () => {
         download: sign,
       } as unknown as AwsManualPhotoStorage);
       const repository = new MongoAnimalRepository(rows.animals as never);
+      const productTypeModel = connection.model(
+        DewormingProductTypeEntity.name,
+        DewormingProductTypeSchema,
+      );
+      await productTypeModel.init();
+      const catalogModels = [
+        ...Array<undefined>(11).fill(undefined),
+        productTypeModel,
+      ] as unknown as ConstructorParameters<typeof MongoCatalogsRepository>;
+      const catalogs = new MongoCatalogsRepository(...catalogModels);
+      const seeder = new CatalogsSeeder(catalogs);
+      await seeder.seedDewormingProductTypes();
+      await seeder.seedDewormingProductTypes();
       const module = await Test.createTestingModule({
-        controllers: [DewormingController, HistoricalDewormingController],
+        controllers: [
+          DewormingController,
+          HistoricalDewormingController,
+          CatalogsController,
+        ],
         providers: [
           { provide: MongoDeworming, useValue: storage },
+          { provide: CatalogsFinder, useValue: new CatalogsFinder(catalogs) },
           {
             provide: AnimalAccessPolicy,
             useValue: new AnimalAccessPolicy(repository, ownership),
@@ -91,6 +118,30 @@ describe('Deworming and ownership change', () => {
         }),
       );
       const api = request(app.getHttpServer());
+      const productTypes = '/catalogs/deworming-product-types';
+      const internal = (
+        await api.get(productTypes).query({ type: 'INTERNAL' }).expect(200)
+      ).body as DewormingProductType[];
+      const external = (
+        await api.get(productTypes).query({ type: 'EXTERNAL' }).expect(200)
+      ).body as DewormingProductType[];
+      expect(internal.map(({ name }) => name)).toEqual([
+        'Tableta o comprimido',
+        'Tableta masticable',
+        'Suspensión oral',
+        'Pasta oral',
+        'Inyectable',
+      ]);
+      expect(external.map(({ name }) => name)).toEqual([
+        'Pipeta',
+        'Tableta masticable',
+        'Collar antiparasitario',
+        'Spray',
+        'Champú antiparasitario',
+      ]);
+      expect(internal[1].id).not.toBe(external[1].id);
+      await api.get(productTypes).expect(200, [...internal, ...external]);
+      await api.get(productTypes).query({ type: 'INVALID' }).expect(400);
       const route = `/animals/${animalId}/deworming`;
       const data = {
         appliedOn: '2025-02-03',
@@ -117,11 +168,19 @@ describe('Deworming and ownership change', () => {
       await post(761)
         .send({ ...data, veterinarian: 'Unexpected' })
         .expect(400);
+      await post(761)
+        .send({ ...data, productTypeId: external[0].id })
+        .expect(400);
       const create = () =>
-        post(761).field('data', JSON.stringify(data)).attach('label', png, {
-          filename: 'etiqueta.png',
-          contentType: 'image/png',
-        });
+        post(761)
+          .field(
+            'data',
+            JSON.stringify({ ...data, productTypeId: internal[0].id }),
+          )
+          .attach('label', png, {
+            filename: 'etiqueta.png',
+            contentType: 'image/png',
+          });
       const created = (await create().expect(201)).body as {
         id: string;
         version: number;
@@ -182,6 +241,8 @@ describe('Deworming and ownership change', () => {
               weightLb: 20,
               dose: data.dose,
               hasLabel: true,
+              productTypeId: internal[0].id,
+              productTypeName: 'Tableta o comprimido',
             },
           });
         });
@@ -199,10 +260,39 @@ describe('Deworming and ownership change', () => {
         .expect(200)
         .expect(({ body }) => {
           expect(body).toMatchObject({
-            items: [{ brand: 'Anterior' }],
+            items: [
+              { brand: 'Anterior', productTypeId: null, productTypeName: null },
+            ],
             nextCursor: null,
           });
         });
+
+      await editOlder()
+        .send({ ...older, version: 2, productTypeId: internal[1].id })
+        .expect(200);
+      await editOlder()
+        .send({ ...older, version: 3 })
+        .expect(200)
+        .expect(({ body }) =>
+          expect(body).toMatchObject({ productTypeId: internal[1].id }),
+        );
+      await editOlder()
+        .send({ ...older, version: 4, type: 'EXTERNAL' })
+        .expect(400);
+      await editOlder()
+        .send({
+          ...older,
+          version: 4,
+          type: 'EXTERNAL',
+          productTypeId: external[1].id,
+        })
+        .expect(200)
+        .expect(({ body }) =>
+          expect(body).toMatchObject({
+            productTypeId: external[1].id,
+            productTypeName: 'Tableta masticable',
+          }),
+        );
 
       const before = new Date('2099-02-05T15:00:00.000Z');
       await storage.publishDue(created.id, before);
@@ -286,6 +376,7 @@ describe('Deworming and ownership change', () => {
             id: created.id,
             version: 2,
             hasLabel: true,
+            productTypeId: internal[0].id,
             readOnly: false,
           }),
         );
@@ -307,6 +398,7 @@ describe('Deworming and ownership change', () => {
             id: created.id,
             version: 1,
             hasLabel: true,
+            productTypeName: 'Tableta o comprimido',
             readOnly: true,
           }),
         );

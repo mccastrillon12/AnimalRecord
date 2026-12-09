@@ -8,12 +8,22 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-09. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Catálogo de Desparasitación, 2026-12-09.** Base `5e88957` en
+  `feature/animal-deworming`. El seeder de catálogos carga cinco tipos de
+  producto para Interna y cinco para Externa con IDs estables. La escritura
+  valida la categoría y guarda el nombre para la ficha y el histórico.
+  Los registros anteriores sin selección devuelven `null`. Pasaron compilación,
+  ESLint, 64 pruebas de regresión y 3 con Mongo local, incluido el seeder repetido
+  y la lectura tras el traspaso. **Siguiente.** Conectar el selector en Flutter.
+  La validación de S3 y FCM reales sigue pendiente en un entorno autorizado.
+  [Contrato del selector](./frontend-animal-deworming.md#desplegable-de-tipo-de-producto).
+
 - **Backend de Desparasitación, 2026-12-09.** Base `6ac8cfd` de `origin/main`
   en `feature/animal-deworming`. Registro y edición con dosis de texto libre,
   peso de la aplicación, Vigente por tipo, historial, etiqueta privada y
   recordatorios de 7, 1 y 0 días. El cierre `direct-s3` conserva los IDs,
-  copia las etiquetas y fija el histórico del tutor anterior. El catálogo de
-  producto queda pendiente y el formulario omite veterinario. Pasaron
+  copia las etiquetas y fija el histórico del tutor anterior. El formulario
+  omite veterinario. Pasaron
   compilación, ESLint, 125 pruebas de regresión y 10 pruebas con Mongo local.
   La prueba de desparasitación cubre edición, traspaso, reversión y cambio
   de destinatario de avisos con S3 simulado.

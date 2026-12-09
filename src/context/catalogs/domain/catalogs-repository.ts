@@ -14,8 +14,20 @@ import {
   AnimalTransferReasonCode,
   AnimalTransferRejectionReason,
 } from './animal-transfer-reason';
+import type {
+  DewormingProductType,
+  DewormingType,
+} from './deworming-product-type';
 
 export interface CatalogsRepository {
+  seedDewormingProductType(option: DewormingProductType): Promise<void>;
+  findDewormingProductTypes(
+    type?: DewormingType,
+  ): Promise<DewormingProductType[]>;
+  findDewormingProductType(
+    id: string,
+    type: DewormingType,
+  ): Promise<DewormingProductType | null>;
   seedAnimalTransferRejectionReason(
     reason: AnimalTransferRejectionReason,
   ): Promise<void>;
