@@ -19,12 +19,13 @@ Las rutas de gestión usan la sesión del tutor vigente.
 | --- | --- |
 | Leer estado | `GET /animals/{animalId}/share` |
 | Obtener o crear enlace | `POST /animals/{animalId}/share` |
-| Guardar interruptores | `PUT /animals/{animalId}/share` |
-| Desactivar el enlace actual | `DELETE /animals/{animalId}/share` |
+| Seleccionar los datos visibles del QR | `PUT /animals/{animalId}/share` |
+| Revocar todos los QR del período actual | `DELETE /animals/{animalId}/share` |
 
 1. Al abrir **Compartir**, consultar `GET`. Si `url` es `null`, llamar `POST`. Ambos devuelven `{ url, showPhone, showEmail }`. Los valores iniciales son `false`. Repetir `POST` dentro del mismo período devuelve el mismo enlace y la configuración guardada.
 2. Cargar el QR con la URL devuelta. Reutilizarla en **Copiar enlace**, **Compartir**, **Descargar QR** y **Ver Info**. **Ver Info** abre esa misma URL en el navegador, como lo haría alguien que escanea el código.
-3. Enviar las dos preferencias booleanas en `PUT`, como `{ "showPhone": true, "showEmail": false }`. Mostrar el estado confirmado y conservar la misma URL. Al recibir `409`, recargar el estado del enlace. El celular o correo aparece si está disponible en el perfil del tutor y su interruptor está activado. La página muestra siempre el nombre del propietario.
-4. `DELETE` responde `204`. Un `POST` posterior genera otro QR con ajustes iniciales. Al concluir un traspaso, el enlace anterior y su ruta de foto devuelven `404`. El nuevo tutor puede generar su enlace desde su propia ficha.
+3. Enviar las dos preferencias booleanas en `PUT`, como `{ "showPhone": true, "showEmail": false }`. Esperar la respuesta y reemplazar la URL en **todas** las acciones y en la imagen del QR. Mantener las acciones de compartir deshabilitadas mientras se guarda el cambio. Si se cambian ambos interruptores rápidamente, aplicar las solicitudes en orden. Ante un error, volver al último estado confirmado o recargar con `GET`.
+4. Cada combinación tiene su propia URL. Volver a una combinación recupera su QR. Los enlaces ya compartidos conservan su selección, incluso cuando se apagan los interruptores para generar otro QR. El nombre del propietario siempre aparece. El celular y el correo se muestran únicamente si están autorizados por ese enlace y registrados en el perfil. Los QR de la versión anterior quedan como enlaces sin datos de contacto.
+5. `DELETE` responde `204` y revoca todos los QR del período, incluidos los que muestran datos de contacto. Un `POST` posterior genera otro QR con ambos interruptores apagados. Al concluir un traspaso, las URLs anteriores y sus rutas de foto devuelven `404`.
 
 La página se renderiza en el backend y usa los datos vigentes. [Guía de publicación en Lightsail](./deployment-contact-animal-sharing.md).

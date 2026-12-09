@@ -17,6 +17,12 @@ const storage = {
   management: 'OWNED',
   indexes: [
     { id: 'ANIMAL_PUBLIC_SHARE_TOKEN', key: { token: 1 }, unique: true },
+    {
+      id: 'ANIMAL_PUBLIC_SHARE_CONTACT_TOKEN',
+      key: { 'contactLinks.token': 1 },
+      unique: true,
+      sparse: true,
+    },
   ],
 } as const;
 const read = {
@@ -33,11 +39,14 @@ type Ownership = {
   ownerId: string;
   ownershipVersion: number;
 };
-type ShareRow = SharingSettings &
-  Pick<Ownership, 'ownerId' | 'ownershipVersion'> & {
-    _id: string;
-    token: string;
-  };
+type ContactVisibility = 'phone' | 'email' | 'both';
+type ContactLink = { visibility: ContactVisibility; token: string };
+type ShareRow = Pick<Ownership, 'ownerId' | 'ownershipVersion'> & {
+  _id: string;
+  token: string;
+  selectedVisibility?: ContactVisibility | null;
+  contactLinks?: ContactLink[];
+};
 type ShareAnimal = Pick<
   AnimalPrimitiveType,
   | 'name'
@@ -81,6 +90,13 @@ const defaultSettings: Readonly<SharingSettings> = {
   showPhone: false,
   showEmail: false,
 };
+
+function linkSettings(visibility?: ContactVisibility): SharingSettings {
+  return {
+    showPhone: visibility === 'phone' || visibility === 'both',
+    showEmail: visibility === 'email' || visibility === 'both',
+  };
+}
 
 export function shareOrigin(
   value = process.env.ANIMAL_SHARE_PUBLIC_ORIGIN,
@@ -153,13 +169,14 @@ export class MongoAnimalSharing implements OnModuleInit {
       throw new ServiceUnavailableException(
         'Public animal sharing is unavailable',
       );
-    return row
-      ? {
-          url: `${origin}/a/${row.token}`,
-          showPhone: row.showPhone,
-          showEmail: row.showEmail,
-        }
-      : { url: null, ...defaultSettings };
+    if (!row) return { url: null, ...defaultSettings };
+    const selected = row.contactLinks?.find(
+      ({ visibility }) => visibility === row.selectedVisibility,
+    );
+    return {
+      url: `${origin}/a/${selected?.token ?? row.token}`,
+      ...linkSettings(selected?.visibility),
+    };
   }
 
   async settings(animalId: string, ownerId: string) {
@@ -196,8 +213,18 @@ export class MongoAnimalSharing implements OnModuleInit {
             ownerId,
             ownershipVersion,
             token: { $cond: [sameOwnerPeriod, '$token', token] },
-            showPhone: { $cond: [sameOwnerPeriod, '$showPhone', false] },
-            showEmail: { $cond: [sameOwnerPeriod, '$showEmail', false] },
+            contactLinks: {
+              $cond: [sameOwnerPeriod, { $ifNull: ['$contactLinks', []] }, []],
+            },
+            selectedVisibility: {
+              $cond: [
+                sameOwnerPeriod,
+                { $ifNull: ['$selectedVisibility', null] },
+                null,
+              ],
+            },
+            showPhone: false,
+            showEmail: false,
           },
         },
       ],
@@ -214,11 +241,52 @@ export class MongoAnimalSharing implements OnModuleInit {
       );
     const control = await this.currentOwnership(animalId, ownerId);
     if (!control) throw new ConflictError('Animal ownership changed');
+    const visibility = settings.showPhone
+      ? settings.showEmail
+        ? 'both'
+        : 'phone'
+      : settings.showEmail
+        ? 'email'
+        : null;
+    const selection = {
+      selectedVisibility: visibility,
+      showPhone: false,
+      showEmail: false,
+    };
+    const links = { $ifNull: ['$contactLinks', []] };
     const row = await this.rows().findOneAndUpdate(
       { _id: animalId, ownerId, ownershipVersion: control.ownershipVersion },
-      {
-        $set: { showPhone: settings.showPhone, showEmail: settings.showEmail },
-      },
+      [
+        {
+          $set: {
+            ...selection,
+            ...(visibility && {
+              contactLinks: {
+                $cond: [
+                  {
+                    $in: [
+                      visibility,
+                      { $ifNull: ['$contactLinks.visibility', []] },
+                    ],
+                  },
+                  links,
+                  {
+                    $concatArrays: [
+                      links,
+                      [
+                        {
+                          visibility,
+                          token: randomBytes(32).toString('base64url'),
+                        },
+                      ],
+                    ],
+                  },
+                ],
+              },
+            }),
+          },
+        },
+      ],
       { ...write, returnDocument: 'after' },
     );
     if (!row)
@@ -241,8 +309,17 @@ export class MongoAnimalSharing implements OnModuleInit {
     if (!shareOrigin() || !shareTokenPattern.test(token)) return null;
     return this.connection.transaction(
       async (session) => {
-        const share = await this.rows().findOne({ token }, { session });
+        const share = await this.rows().findOne(
+          { $or: [{ token }, { 'contactLinks.token': token }] },
+          { session },
+        );
         if (!share) return null;
+        // The base token never reveals contact information, including legacy QR codes.
+        const link =
+          share.token === token
+            ? undefined
+            : share.contactLinks?.find((link) => link.token === token);
+        const { showPhone, showEmail } = linkSettings(link?.visibility);
         const animalId = share._id;
         const ownerId = share.ownerId;
         const control = await this.currentOwnership(animalId, ownerId, session);
@@ -262,8 +339,8 @@ export class MongoAnimalSharing implements OnModuleInit {
             projection: {
               _id: 0,
               name: 1,
-              ...(share.showPhone === true && { cellPhone: 1 }),
-              ...(share.showEmail === true && { email: 1 }),
+              ...(showPhone && { cellPhone: 1 }),
+              ...(showEmail && { email: 1 }),
             },
           },
         );

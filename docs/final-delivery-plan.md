@@ -8,6 +8,16 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-09. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Permisos por QR de animal, 2026-12-09.** Base `4ed98f0` de `origin/main`
+  en `fix/animal-qr-contact-visibility`. Cada combinación de celular y correo
+  tiene su URL. Los enlaces ya emitidos conservan sus permisos y los QR de
+  la versión anterior muestran la ficha sin contacto. Revocar el enlace o
+  completar un traspaso desactiva todas las variantes del período.
+  Pasaron compilación, ESLint y nueve pruebas con MongoDB local.
+  **Siguiente.** Flutter debe usar la URL devuelta por `PUT` en todas sus
+  acciones de Compartir y probar dos QR distintos tras el despliegue.
+  [Contrato Flutter](./frontend-contact-animal-sharing.md#compartir-animal).
+
 - **Correo visible en Contáctanos, 2026-12-09.** Base `65e2698` de `origin/main`
   en `fix/support-contact-email-body`. El mensaje incluye `Correo: …` para
   cuentas de correo y SSO con dirección registrada, conservando `Reply-To`.
@@ -21,8 +31,8 @@ evidencia que no figuren aquí.
 - **Contáctanos y ficha por QR, 2026-12-09.** Base `b0708ff` de `origin/main`
   en `feature/contact-animal-sharing`. Contáctanos reutiliza SMTP y elige el
   contacto según el método de registro. La ficha HTML muestra el nombre del
-  tutor y sus datos de contacto habilitados. El QR conserva su URL al cambiar
-  los interruptores y se invalida al cambiar el período de propiedad.
+  tutor y sus datos de contacto habilitados. La primera entrega usaba un QR
+  por período de propiedad. La revisión posterior asigna una URL por selección.
   Los diagnósticos quedan pendientes de confirmación. Pasaron compilación,
   ESLint, arranque del backend completo, 73 pruebas de regresión y 12 con
   Mongo local. La prueba HTTP usa dobles de SMTP y S3.
