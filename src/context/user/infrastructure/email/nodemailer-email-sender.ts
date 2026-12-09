@@ -66,6 +66,7 @@ export class NodemailerEmailSender implements IEmailSender {
       subject: 'Contáctanos · Animal Record',
       text: [
         `Usuario: ${input.name}`,
+        ...(input.replyTo ? [`Correo: ${input.replyTo}`] : []),
         ...(input.phone ? [`Celular de contacto: ${input.phone}`] : []),
         '',
         input.message,

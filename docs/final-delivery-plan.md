@@ -8,6 +8,16 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-09. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Correo visible en Contáctanos, 2026-12-09.** Base `65e2698` de `origin/main`
+  en `fix/support-contact-email-body`. El mensaje incluye `Correo: …` para
+  cuentas de correo y SSO con dirección registrada, conservando `Reply-To`.
+  El caso de celular mantiene su línea de contacto y Flutter sigue enviando
+  `message`. Pasaron compilación, ESLint y dos pruebas del correo con SMTP
+  simulado. La suite existente `user-email-optional` falla al compilar por un
+  fixture que omite campos requeridos de `UserPrimitiveType`.
+  **Siguiente.** Tras desplegar, enviar mensajes nuevos con cuentas de correo,
+  SSO y celular y comprobar el buzón. [Guía Flutter](./frontend-contact-animal-sharing.md#contáctanos).
+
 - **Contáctanos y ficha por QR, 2026-12-09.** Base `b0708ff` de `origin/main`
   en `feature/contact-animal-sharing`. Contáctanos reutiliza SMTP y elige el
   contacto según el método de registro. La ficha HTML muestra el nombre del
@@ -16,8 +26,10 @@ evidencia que no figuren aquí.
   Los diagnósticos quedan pendientes de confirmación. Pasaron compilación,
   ESLint, arranque del backend completo, 73 pruebas de regresión y 12 con
   Mongo local. La prueba HTTP usa dobles de SMTP y S3.
-  **Siguiente.** Confirmar buzón y subdominio, integrar Flutter y validar el
-  despliegue con cuentas de prueba. [Operación en Lightsail](./deployment-contact-animal-sharing.md)
+  En Lightsail se configuraron el buzón de soporte y el origen del QR en
+  `https://animalrecord.app`. El formulario ya entregó correos y la ruta
+  HTTPS del QR respondió con la página esperada para un token ficticio.
+  **Siguiente.** Completar la prueba del QR con Flutter. [Operación en Lightsail](./deployment-contact-animal-sharing.md)
   · [Contrato Flutter](./frontend-contact-animal-sharing.md).
 
 - **Catálogo de Desparasitación, 2026-12-09.** Base `5e88957` en
