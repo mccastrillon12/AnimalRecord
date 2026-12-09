@@ -51,6 +51,34 @@ export class NodemailerEmailSender implements IEmailSender {
     await this.transporter.sendMail(mailOptions);
   }
 
+  async sendSupportMessage(input: {
+    inbox: string;
+    name: string;
+    message: string;
+    replyTo?: string;
+    phone?: string;
+  }) {
+    const result = (await this.transporter.sendMail({
+      from:
+        process.env.MAIL_FROM || '"Animal Record" <noreply@animalrecord.com>',
+      to: input.inbox,
+      replyTo: input.replyTo,
+      subject: 'Contáctanos · Animal Record',
+      text: [
+        `Usuario: ${input.name}`,
+        ...(input.phone ? [`Celular de contacto: ${input.phone}`] : []),
+        '',
+        input.message,
+      ].join('\n'),
+    })) as { accepted?: string[] };
+    if (
+      !result.accepted?.some(
+        (address) => address.toLowerCase() === input.inbox.toLowerCase(),
+      )
+    )
+      throw new Error('SMTP did not accept the support recipient');
+  }
+
   // Kept for backward compatibility or future use
   sendPasswordResetCode(email: string, code: string): Promise<void> {
     void email;

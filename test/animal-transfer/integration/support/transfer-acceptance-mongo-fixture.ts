@@ -772,6 +772,8 @@ export class TransferAcceptanceMongoFixture extends WriteMongoFixture {
       'animal_deworming_records', // Prepared by the deworming adapter when mounted.
       'animal_deworming_period_history',
       'deworming_product_types', // Prepared by the catalog model when mounted.
+      'animal_public_shares',
+      'support_contact_operations',
     ];
     if (
       names.length !== ACCEPTANCE_COLLECTIONS.length - 1 ||

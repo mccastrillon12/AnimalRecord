@@ -1,0 +1,65 @@
+# Despliegue de Contáctanos y de la ficha pública del QR
+
+## Arquitectura y datos de operación
+
+La imagen del backend contiene la plantilla HTML/CSS de la ficha. NestJS sirve `GET /a/{token}` y `GET /a/{token}/photo`. Nginx Proxy Manager publica las dos rutas por HTTPS en la instancia Lightsail existente. Flutter consume la API autenticada en su host actual y usa la URL absoluta devuelta por `POST /animals/{animalId}/share` para construir el QR. El proyecto publica su imagen Docker en GHCR a partir de `main`. [Despliegue actual](./application-map.md#despliegue-y-almacenamiento) · [Workflow](../.github/workflows/deploy.yml)
+
+La ficha pública muestra la foto, nombre, código AR, familia, raza, sexo, estado reproductivo, edad, peso, temperamento, alergias, propósito y tipo de alimentación cuando existen. Del propietario muestra el nombre y los datos de contacto que active. La publicación de diagnósticos queda pendiente de confirmación.
+
+| Configuración | Dónde se aplica | Valor |
+| --- | --- | --- |
+| `SUPPORT_CONTACT_EMAIL` | Entorno del servicio `app` | Buzón de recepción confirmado por AR. Una variable vacía deshabilita el envío. |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_SECURE`, `MAIL_USER`, `MAIL_PASSWORD`, `MAIL_FROM` | Entorno existente de `app` | SMTP habitual. `MAIL_FROM` debe ser un remitente autorizado por el proveedor. |
+| `ANIMAL_SHARE_PUBLIC_ORIGIN` | Entorno del servicio `app` | Origen HTTPS elegido para el QR, por ejemplo `https://ficha.animalrecord.app`, sin ruta. Una variable vacía deshabilita la ficha. En local se acepta HTTP en loopback. |
+| Configuración AWS S3 existente | Entorno del servicio `app` | El backend firma y lee la foto con su identidad actual. El navegador recibe la imagen por la ruta del QR. |
+
+En el primer arranque, el backend prepara `animal_public_shares`, con un índice único para los tokens, y `support_contact_operations`, con un índice TTL para recibos y límites de envío. Usa la conexión Mongo de la aplicación. El límite de envío es de cinco intentos por cuenta por bloque de 15 minutos. Los recibos conservan la huella del mensaje durante al menos 24 horas para controlar reintentos. El texto del formulario se entrega a SMTP.
+
+## Subdominio y HTTPS
+
+1. Elegir y confirmar el subdominio definitivo antes de distribuir códigos impresos. En el proveedor DNS del dominio, crear el registro `A` hacia la IPv4 estática de Lightsail. Si el host usa IPv6, publicar `AAAA` solo si verifica conectividad IPv6 hasta Nginx. Confirmar que HTTP y HTTPS llegan al proxy. [DNS de Lightsail](https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-dns-in-amazon-lightsail.html)
+2. En Nginx Proxy Manager, añadir un **Proxy Host** para el subdominio. Copiar el upstream interno del proxy de la API que ya apunta a `app`, con su esquema y puerto actuales. En la pestaña **SSL**, solicitar un certificado para el subdominio y habilitar la redirección a HTTPS.
+3. Limitar el proxy de la ficha a `/a/` y excluir los tokens del registro de acceso de este host. En la configuración avanzada del host puede usarse este bloque de servidor. Mantener el bypass de ACME para la validación del certificado.
+
+   ```nginx
+   access_log off;
+   if ($uri !~ "^/(a/|[.]well-known/acme-challenge/)") {
+       return 404;
+   }
+   ```
+
+   Guardar y comprobar que Nginx acepta la configuración, que el host sigue mostrando su certificado y que `/docs` devuelve `404` en ese subdominio. Los tokens van en la URL. En las verificaciones y en soporte, usar un enlace de prueba y evitar guardar enlaces de animales en capturas o logs.
+
+## Activar en el contenedor
+
+1. Desde el directorio del Compose del servidor, identificar el servicio de la API y registrar la imagen vigente para una posible reversión. Los ejemplos usan `app`. Si la instalación usa el ejecutable `docker-compose`, usarlo en todos los comandos.
+
+   ```bash
+   docker compose config --services
+   docker compose ps
+   docker inspect --format '{{.Config.Image}} {{.Image}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$(docker compose ps -q app)"
+   ```
+
+2. Confirmar que GHCR publicó la revisión aprobada. En el mismo origen de configuración del servicio `app`, agregar las dos variables nuevas con los valores confirmados. Si Compose las lee desde un archivo, comprobar que se pasan mediante `env_file` o `environment`. Mantener los valores de SMTP existentes. Guardar cualquier respaldo de configuración con los mismos permisos que el original.
+3. Validar la sintaxis y recrear solo la API para cargar la configuración. `--no-deps` mantiene los demás servicios del Compose fuera de la recreación. La descarga usa la etiqueta o digest de imagen configurado en el servicio. En instalaciones donde Watchtower sigue `latest`, comprobar la revisión después del siguiente ciclo. [Docker Compose up](https://docs.docker.com/reference/cli/docker/compose/up/) · [Docker Compose config](https://docs.docker.com/reference/cli/docker/compose/config/)
+
+   ```bash
+   docker compose config --quiet
+   docker compose pull app
+   docker compose up -d --no-deps --force-recreate app
+   docker compose ps app
+   docker compose logs --since 5m app | grep -E 'animal-sharing-storage|support-contact-storage|support-contact-expiration'
+   ```
+
+   Esperar eventos `animal-sharing-storage-prepared` y `support-contact-storage-prepared`. Si aparece un fallo de preparación o del TTL, revisar permisos de Mongo para listar y crear las colecciones e índices y repetir la puesta en marcha tras corregir el motivo.
+
+## Pruebas posteriores al despliegue
+
+1. Probar el host de la ficha con `curl -I https://ficha.animalrecord.app/a/prueba-inexistente`, sustituyendo el dominio de ejemplo. Debe responder `404`, con `Cache-Control: private, no-store` y `X-Robots-Tag` que incluya `noindex`. Un `502` apunta al upstream de Nginx. Un error de certificado apunta al host TLS o al DNS.
+2. Desde Flutter, abrir un QR con una foto de prueba. Probar en un navegador sin sesión. Confirmar que solo aparece el nombre en la sección del propietario al inicio. Activar y apagar cada interruptor por separado, reabrir la misma URL y comprobar qué datos aparecen.
+3. Usar dos cuentas y un animal de prueba para confirmar un traspaso. La URL y la foto anteriores deben devolver `404`. El nuevo tutor puede generar otra URL. Si el animal vuelve al tutor anterior, el QR de su primer período sigue inválido.
+4. Enviar un mensaje con una cuenta registrada por correo y otro con una cuenta registrada por celular. Verificar la recepción en el buzón de AR, `Reply-To` en el primer mensaje y el celular en el cuerpo del segundo. Repetir uno con el mismo `Idempotency-Key` y comprobar que se recibe una sola vez. `503` desde Contáctanos indica configuración ausente, almacenamiento indisponible o falta de confirmación SMTP. Mantener la clave del intento al consultar el resultado.
+
+## Desactivación y reversión
+
+Para deshabilitar una función temporalmente, vaciar su variable en `app` y recrear solo ese servicio. Quitar el host público puede interrumpir también los QR que ya se distribuyeron. Conservar las colecciones para poder restablecer la configuración y los enlaces vigentes. Si se requiere revertir toda la revisión, configurar en `app` el tag inmutable o digest de la imagen anterior registrado en el despliegue. Coordinar el seguimiento de Watchtower de ese servicio con la estrategia de reversión para mantener la revisión seleccionada. Aplicar `docker compose up -d --no-deps --force-recreate app` y comprobar la revisión activa.
