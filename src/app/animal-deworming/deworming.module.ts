@@ -4,6 +4,7 @@ import { AwsManualPhotoStorage } from '../../context/animal-genealogy/infrastruc
 import { EnvironmentConfigModule } from '../../context/shared/infrastructure/config/environment/environment.module';
 import { AnimalModule } from '../animal/animal.module';
 import { AuthModule } from '../auth/auth.module';
+import { CatalogsModule } from '../catalogs/catalogs.module';
 import {
   DewormingController,
   HistoricalDewormingController,
@@ -18,7 +19,7 @@ import { DewormingReminderRunner } from './deworming-reminder-runner';
 export class DewormingStorageModule {}
 
 @Module({
-  imports: [AnimalModule, AuthModule, DewormingStorageModule],
+  imports: [AnimalModule, AuthModule, CatalogsModule, DewormingStorageModule],
   controllers: [DewormingController, HistoricalDewormingController],
   providers: [DewormingReminderRunner],
 })

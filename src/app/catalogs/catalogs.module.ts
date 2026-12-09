@@ -27,12 +27,18 @@ import {
   AnimalTransferReasonSchema,
   AnimalTransferRejectionReasonEntity,
   AnimalTransferRejectionReasonSchema,
+  DewormingProductTypeEntity,
+  DewormingProductTypeSchema,
 } from '../../context/catalogs/infrastructure/persistence/mongo/catalogs.schema';
 
 @Module({
   imports: [
     MongooseModule.forFeature([
       { name: SpeciesEntity.name, schema: SpeciesSchema },
+      {
+        name: DewormingProductTypeEntity.name,
+        schema: DewormingProductTypeSchema,
+      },
       {
         name: AnimalTransferRejectionReasonEntity.name,
         schema: AnimalTransferRejectionReasonSchema,

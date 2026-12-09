@@ -1,4 +1,8 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import {
+  DEWORMING_TYPES,
+  type DewormingType,
+} from '../../../domain/deworming-product-type';
 import { Document } from 'mongoose';
 
 export type SpeciesDocument = SpeciesEntity & Document;
@@ -168,3 +172,18 @@ export type AnimalTransferRejectionReasonDocument =
 export const AnimalTransferRejectionReasonSchema = SchemaFactory.createForClass(
   AnimalTransferRejectionReasonEntity,
 );
+
+@Schema({ collection: 'deworming_product_types' })
+export class DewormingProductTypeEntity {
+  @Prop({ required: true }) _id: string;
+  @Prop({ required: true, type: String, enum: DEWORMING_TYPES })
+  type: DewormingType;
+  @Prop({ required: true }) code: string;
+  @Prop({ required: true }) name: string;
+  @Prop({ required: true }) sortOrder: number;
+}
+
+export const DewormingProductTypeSchema = SchemaFactory.createForClass(
+  DewormingProductTypeEntity,
+);
+DewormingProductTypeSchema.index({ type: 1, code: 1 }, { unique: true });

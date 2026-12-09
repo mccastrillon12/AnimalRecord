@@ -16,6 +16,7 @@ import {
   INITIAL_ANIMAL_TRANSFER_REASONS,
   INITIAL_ANIMAL_TRANSFER_REJECTION_REASONS,
 } from '../domain/animal-transfer-reason';
+import { INITIAL_DEWORMING_PRODUCT_TYPES } from '../domain/deworming-product-type';
 
 @Injectable()
 export class CatalogsSeeder implements OnModuleInit {
@@ -51,6 +52,7 @@ export class CatalogsSeeder implements OnModuleInit {
     await this.seedDeactivationReasons();
     await this.seedAnimalTransferReasons();
     await this.seedAnimalTransferRejectionReasons();
+    await this.seedDewormingProductTypes();
 
     console.log('Catalogs seeded successfully!');
   }
@@ -64,6 +66,11 @@ export class CatalogsSeeder implements OnModuleInit {
   async seedAnimalTransferRejectionReasons(): Promise<void> {
     for (const reason of INITIAL_ANIMAL_TRANSFER_REJECTION_REASONS)
       await this.repository.seedAnimalTransferRejectionReason(reason);
+  }
+
+  async seedDewormingProductTypes(): Promise<void> {
+    for (const option of INITIAL_DEWORMING_PRODUCT_TYPES)
+      await this.repository.seedDewormingProductType(option);
   }
 
   // =====================================================

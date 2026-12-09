@@ -1,6 +1,23 @@
-import { Controller, Get, Param, Header, Query } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiQuery } from '@nestjs/swagger';
+import {
+  Controller,
+  Get,
+  Param,
+  Header,
+  Query,
+  ParseEnumPipe,
+} from '@nestjs/common';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiProperty,
+  ApiResponse,
+  ApiQuery,
+} from '@nestjs/swagger';
 import { CatalogsFinder } from '../../context/catalogs/application/catalogs-finder';
+import {
+  DEWORMING_TYPES,
+  type DewormingType,
+} from '../../context/catalogs/domain/deworming-product-type';
 import { AnimalTransferReasonResponseDto } from './animal-transfer-reason-response.dto';
 import {
   AnimalTransferReasonCode,
@@ -19,10 +36,30 @@ import {
   DeactivationReasonResponseDto,
 } from './catalogs-response.dto';
 
+class DewormingProductTypeResponseDto {
+  @ApiProperty({ format: 'uuid' }) id: string;
+  @ApiProperty({ enum: DEWORMING_TYPES }) type: DewormingType;
+  @ApiProperty() code: string;
+  @ApiProperty() name: string;
+  @ApiProperty() sortOrder: number;
+}
+
 @ApiTags('catalogs')
 @Controller('catalogs')
 export class CatalogsController {
   constructor(private readonly catalogsFinder: CatalogsFinder) {}
+
+  @Get('deworming-product-types')
+  @ApiOperation({ summary: 'Get deworming product types in display order' })
+  @ApiQuery({ name: 'type', required: false, enum: DEWORMING_TYPES })
+  @ApiResponse({ status: 200, type: [DewormingProductTypeResponseDto] })
+  @Header('Cache-Control', 'public, max-age=3600')
+  getDewormingProductTypes(
+    @Query('type', new ParseEnumPipe(DEWORMING_TYPES, { optional: true }))
+    type?: DewormingType,
+  ): Promise<DewormingProductTypeResponseDto[]> {
+    return this.catalogsFinder.findDewormingProductTypes(type);
+  }
 
   @Get('animal-transfer-reasons')
   @ApiOperation({

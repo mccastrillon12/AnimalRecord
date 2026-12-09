@@ -7,11 +7,13 @@ import {
 } from '../animal-weight/domain/animal-weight-measurement';
 import type { ManualRelativePhoto } from '../animal-genealogy/domain/manual-relative-photo';
 import { vaccinationIntervalDay } from '../medical-document/domain/vaccination-reminder-settings';
+import type {
+  DewormingProductType,
+  DewormingType,
+} from '../catalogs/domain/deworming-product-type';
 
-export const DEWORMING_TYPES = ['INTERNAL', 'EXTERNAL'] as const;
 export const DEWORMING_REMINDER_DAYS = [7, 1, 0] as const;
 export const DEWORMING_LABEL_LIMIT = 1024 * 1024;
-export type DewormingType = (typeof DEWORMING_TYPES)[number];
 
 export type DewormingInput = {
   appliedOn: string;
@@ -69,7 +71,9 @@ export function dewormingFields(input: DewormingInput, now: Date) {
   };
 }
 
-export type DewormingFields = ReturnType<typeof dewormingFields>;
+export type DewormingFields = ReturnType<typeof dewormingFields> & {
+  productType?: Pick<DewormingProductType, 'id' | 'name'>;
+};
 export type DewormingLabel = ManualRelativePhoto;
 export type LabelInput = {
   buffer: Buffer;

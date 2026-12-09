@@ -1,5 +1,6 @@
 import { Injectable, Inject } from '@nestjs/common';
 import { CatalogsRepository } from '../domain/catalogs-repository';
+import type { DewormingType } from '../domain/deworming-product-type';
 import {
   Species,
   Breed,
@@ -25,6 +26,14 @@ export class CatalogsFinder {
 
   findAnimalTransferRejectionReasons() {
     return this.repository.findAnimalTransferRejectionReasons();
+  }
+
+  findDewormingProductTypes(type?: DewormingType) {
+    return this.repository.findDewormingProductTypes(type);
+  }
+
+  findDewormingProductType(id: string, type: DewormingType) {
+    return this.repository.findDewormingProductType(id, type);
   }
 
   async findAllSpecies(): Promise<Species[]> {

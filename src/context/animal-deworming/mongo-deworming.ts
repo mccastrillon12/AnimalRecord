@@ -27,8 +27,9 @@ import {
 } from '../notification/domain/notification-push';
 import { ConflictError } from '../shared/domain/errors/ConflictError';
 import { ResourceNotFoundError } from '../shared/domain/errors/ResourceNotFoundError';
+import { InvalidArgumentError } from '../shared/domain/errors/InvalidArgumentError';
+import { DEWORMING_TYPES } from '../catalogs/domain/deworming-product-type';
 import {
-  DEWORMING_TYPES,
   dewormingLabelKey,
   type DewormingFields,
   type DewormingLabel,
@@ -112,6 +113,7 @@ function view(row: Row) {
     type,
     weightKg,
     brand,
+    productType,
     manufacturer,
     dose,
     notes,
@@ -131,6 +133,8 @@ function view(row: Row) {
     weightKg,
     weightLb: weightInPounds(weightKg),
     brand,
+    productTypeId: productType?.id ?? null,
+    productTypeName: productType?.name ?? null,
     manufacturer,
     dose,
     notes,
@@ -320,8 +324,9 @@ export class MongoDeworming implements OnModuleInit {
       JSON.stringify(['deworming', animalId, ownerId, key.toLowerCase()]),
       uuidV5.URL,
     );
+    const { productType, ...input } = fields;
     const original = JSON.stringify([
-      fields,
+      productType ? { ...input, productTypeId: productType.id } : input,
       file?.checksum,
       file?.contentType,
     ]);
@@ -386,6 +391,14 @@ export class MongoDeworming implements OnModuleInit {
   ) {
     const current = await this.find({ animalId, ownerId }, id);
     if (current.version !== version) throw changed();
+    if (
+      fields.type !== current.type &&
+      current.productType &&
+      !fields.productType
+    )
+      throw new InvalidArgumentError(
+        'Select a product type for the new deworming type',
+      );
     const label = file
       ? await this.upload(animalId, ownerId, id, version + 1, file)
       : removeLabel

@@ -59,8 +59,9 @@ agrupa por evento original y traspaso y vincula las copias al período del
 destinatario. El índice usa tutor, animal asociado y fecha de inicio.
 
 `DewormingModule` usa el peso vigente de la ficha, la política de acceso y
-el coordinador de escrituras de `AnimalModule`. Prepara el registro y el
-histórico por período en la conexión Mongo de la aplicación. El certificado
+el coordinador de escrituras de `AnimalModule`. Valida el tipo de producto
+con `CatalogsModule`, que siembra `deworming_product_types` por ID estable.
+Prepara el registro y el histórico por período en la conexión Mongo de la aplicación. El certificado
 conserva el peso de la aplicación. Las etiquetas usan el mismo almacenamiento
 S3 versionado que las fotos manuales. El cierre `direct-s3` prepara las copias
 y publica el corte junto al cambio de dueño. El runner usa el horario de
