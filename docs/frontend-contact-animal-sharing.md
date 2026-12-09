@@ -9,7 +9,7 @@ Enviar `POST /support/contact` con la sesión del usuario y un UUID en `Idempote
 - `429`. Mostrar que se alcanzó el límite de cinco envíos por cuenta en el bloque de 15 minutos.
 - `503`. Mostrar que el estado del envío no pudo confirmarse. Conservar la clave al reintentar el mismo mensaje para evitar correos duplicados.
 
-El backend usa el correo de la cuenta como `Reply-To` en cuentas de correo o sociales que tienen dirección registrada. En una cuenta `PHONE`, identifica el celular de respuesta en el texto que recibe soporte. Flutter solo envía el mensaje.
+Para cuentas de correo o SSO con una dirección registrada, el backend incluye `Correo: …` en el texto que recibe soporte y usa la misma dirección en `Reply-To`. En una cuenta `PHONE`, incluye `Celular de contacto: …` en el texto. Flutter solo envía `message` y conserva el contrato existente.
 
 ## Compartir animal
 
