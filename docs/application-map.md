@@ -83,7 +83,10 @@ período de propiedad y el arranque prepara los índices de consulta.
 La eliminación por rama escribe sus cambios de vínculos y los avisos
 informativos en la misma transacción. La campanita guarda el nombre de
 quien eliminó y el animal propio desde el que cada tutor puede abrir
-su genealogía.
+su genealogía. Al retirar un progenitor desde una cría, las filiaciones
+comunes se actualizan en la rama y en el grafo. El familiar manual conserva
+su origen y su foto. El traspaso sigue copiando esa foto aunque la antigua
+pareja se haya ocultado de la lista de relaciones del árbol de origen.
 La edición de datos y foto corresponde al propietario vigente del árbol de
 origen. `MongoManualRelatives` lee el nombre del creador en `users` para
 conservar su atribución tras el traspaso.

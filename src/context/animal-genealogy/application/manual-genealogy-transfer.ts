@@ -32,7 +32,7 @@ export class ManualGenealogyTransfer {
     const rows: ManualGenealogyCut['rows'] = [];
     let after: string | undefined;
     do {
-      const page = await this.relatives.list(animalId, 50, after);
+      const page = await this.relatives.list(animalId, 50, after, 'TRANSFER');
       if (!page.length) break;
       for (const source of page) {
         const { photo, _id } = source;

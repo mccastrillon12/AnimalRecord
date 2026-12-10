@@ -194,6 +194,10 @@ export class AnimalFamilyBranches {
     const previous = await this.store.findReadable(animalId, branchId);
     if (!previous || ![previous.root.id, childId].includes(animalId))
       throw new ResourceNotFoundError('Family branch was not found');
+    if (previous.root.type === 'MANUAL')
+      throw new ConflictError(
+        'Adding a parent requires a registered branch root',
+      );
     if (previous.partner || previous.pendingPartner) {
       const concurrent = await this.store.replay(
         animalId,

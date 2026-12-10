@@ -1156,6 +1156,233 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
         return branchId;
       }
 
+      function manualChild(name: string) {
+        return { type: 'MANUAL', details: { name } };
+      }
+
+      async function familyWithSiblings(partner: object) {
+        f.animals[3].ownerId = 'owner';
+        const { id } = branchOf(
+          await post(branches(zeus), 'owner', 380)
+            .send({ child: registered(pelos) })
+            .expect(201),
+        );
+        const url = `${branches(zeus)}/${id}`;
+        await post(`${url}/children`, 'owner', 381)
+          .send(registered(foreign))
+          .expect(201);
+        await post(`${url}/children`, 'owner', 382)
+          .send(manualChild('Max'))
+          .expect(201);
+        return branchOf(
+          await post(`${url}/partner`, 'owner', 383).send(partner).expect(201),
+        );
+      }
+
+      it.each([
+        [zeus, athena],
+        [athena, zeus],
+      ])(
+        'removes registered parent %s for all common children and keeps unrelated links',
+        async (removed, retained) => {
+          const branch = await familyWithSiblings(registered(athena));
+          const actingChild = pelos;
+          const independent = branchOf(
+            await post(branches(removed), 'owner', 384)
+              .send({ child: manualChild('Otra familia') })
+              .expect(201),
+          );
+          const nonCommon = branchOf(
+            await post(`${branches(zeus)}/${branch.id}/children`, 'owner', 385)
+              .send(manualChild('Filiación parcial'))
+              .expect(201),
+          ).children.at(-1)!;
+          // Model a sibling whose second parent was never approved.
+          f.familyBranches
+            .find(({ id }) => id === branch.id)!
+            .children!.find(({ id }) => id === nonCommon.id)!.parentIds = [
+            retained,
+          ];
+          await f.manual.setFamilyParents(
+            (await f.manual.find(zeus, nonCommon.id))!,
+            [retained],
+            f.session,
+          );
+          const manualSibling = branch.children.find(
+            ({ type }) => type === 'MANUAL',
+          )!;
+          useThreeOwners();
+          f.animals[3].ownerId = 'sibling-tutor';
+          const retainedActor = retained === zeus ? 'owner' : 'other';
+          const removedActor = removed === zeus ? 'owner' : 'other';
+          const unrelatedLink = registeredLink(
+            { id: removed, sex: 'Hembra' },
+            { id: foreign, sex: 'Macho' },
+            'SIBLING',
+            at,
+          );
+          f.linkRows.push(unrelatedLink);
+          await unlink(
+            actingChild,
+            'third',
+            branch.id,
+            removed,
+            'PARENT',
+          ).expect(204);
+          await unlink(
+            actingChild,
+            'third',
+            branch.id,
+            removed,
+            'PARENT',
+          ).expect(204);
+
+          const expected = {
+            id: branch.id,
+            root: { id: retained },
+            partner: null,
+            children: [
+              ...branch.children.map(({ id }) => ({
+                id,
+                parentIds: [retained],
+              })),
+              { id: nonCommon.id, parentIds: [retained] },
+            ],
+          };
+          for (const [id, actor] of [
+            [retained, retainedActor],
+            [pelos, 'third'],
+            [foreign, 'sibling-tutor'],
+          ])
+            await get(branches(id), actor)
+              .expect(200)
+              .expect(({ body }) =>
+                expect(body).toMatchObject({ items: [expected] }),
+              );
+          await get(branches(removed), removedActor).expect(200, {
+            items: [independent],
+          });
+          await get(connected(retained, foreign), retainedActor)
+            .query({ section: 'family-branches' })
+            .expect(200)
+            .expect(({ body }) =>
+              expect(body).toMatchObject({ items: [expected] }),
+            );
+          await get(connected(removed, pelos), removedActor).expect(404);
+          await get(endpoint(pelos), 'third')
+            .expect(200)
+            .expect(({ body }) =>
+              expect(body).toMatchObject({
+                items: [{ relativeAnimalId: retained }],
+              }),
+            );
+          await get(endpoint(foreign), 'sibling-tutor')
+            .expect(200)
+            .expect(({ body }) => {
+              const { items } = body as {
+                items: { relativeAnimalId: string; relationship: string }[];
+              };
+              expect(
+                items.map(({ relativeAnimalId }) => relativeAnimalId).sort(),
+              ).toEqual([removed, retained].sort());
+              expect(
+                items.find(
+                  ({ relativeAnimalId }) => relativeAnimalId === removed,
+                )?.relationship,
+              ).toBe('SIBLING');
+            });
+          expect(f.linkRows).toContainEqual(unrelatedLink);
+          expect(await f.manual.find(zeus, manualSibling.id)).toMatchObject({
+            anchorId: retained,
+          });
+          expect(
+            await f.manual.find(zeus, manualSibling.id),
+          ).not.toHaveProperty('familyPartnerId');
+          notices(
+            branch.id,
+            [
+              ['owner', zeus],
+              ['other', athena],
+              ['third', pelos],
+              ['sibling-tutor', foreign],
+            ],
+            'Tutor de Pelos',
+          );
+        },
+      );
+
+      it.each([false, true])(
+        'keeps all siblings and manual records when removing a parent (retain manual: %s)',
+        async (retainManual) => {
+          const branch = await familyWithSiblings(manualChild('Athena manual'));
+          const manualId = branch.partner!.id;
+          const removed = retainManual ? zeus : manualId;
+          const retained = retainManual ? manualId : zeus;
+          useThreeOwners();
+          f.animals[3].ownerId = 'sibling-tutor';
+          // A sibling transfer reservation must roll back the whole removal.
+          f.reserved.add(foreign);
+          await unlink(pelos, 'third', branch.id, removed, 'PARENT').expect(
+            409,
+          );
+          await get(branches(pelos), 'third')
+            .expect(200)
+            .expect(({ body }) =>
+              expect(body).toMatchObject({ items: [branch] }),
+            );
+          notices(branch.id, [], 'Tutor de Pelos');
+          f.reserved.delete(foreign);
+
+          await unlink(pelos, 'third', branch.id, removed, 'PARENT').expect(
+            204,
+          );
+          const expected = {
+            id: branch.id,
+            root: {
+              id: retained,
+              ...(retainManual && { type: 'MANUAL', treeAnimalId: zeus }),
+            },
+            partner: null,
+            children: branch.children.map(({ id }) => ({
+              id,
+              parentIds: [retained],
+            })),
+          };
+          for (const [id, actor] of [
+            [pelos, 'third'],
+            [foreign, 'sibling-tutor'],
+          ])
+            await get(branches(id), actor)
+              .expect(200)
+              .expect(({ body }) =>
+                expect(body).toMatchObject({ items: [expected] }),
+              );
+          if (retainManual) {
+            await get(branches(zeus), 'owner').expect(200, { items: [] });
+            await get(endpoint(pelos), 'third').expect(200, {
+              animalId: pelos,
+              items: [],
+            });
+          }
+          expect(await f.manual.find(zeus, manualId)).toMatchObject({
+            _id: manualId,
+            detachedPartner: true,
+          });
+          expect(
+            (await f.manual.list(zeus, 10)).map(({ _id }) => _id),
+          ).not.toContain(manualId);
+          notices(
+            branch.id,
+            [
+              ['owner', zeus],
+              ['third', pelos],
+              ['sibling-tutor', foreign],
+            ],
+            'Tutor de Pelos',
+          );
+        },
+      );
+
       it.each([
         [athena, zeus],
         [zeus, athena],
@@ -1402,7 +1629,12 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
             children: [{ id: pelos, parentIds: [zeus] }],
           });
           expect(after.familyBranches[2]).toEqual(after.familyBranches[0]);
-          expect(await f.manual.find(zeus, manualId)).toBeNull();
+          if (relationship === 'PARTNER')
+            expect(await f.manual.find(zeus, manualId)).toBeNull();
+          else
+            expect(await f.manual.find(zeus, manualId)).toMatchObject({
+              detachedPartner: true,
+            });
           expect(
             after.registeredLinks[2].items.map(
               ({ relativeAnimalId }) => relativeAnimalId,

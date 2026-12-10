@@ -5,8 +5,20 @@ Una tarea propuesta no representa funcionalidad implementada.
 
 ## Punto de reanudación actual
 
-Actualizado 2026-12-09. Consultar el detalle técnico enlazado para decisiones o
+Actualizado 2026-12-10. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
+
+- **Retiro de un progenitor desde la cría, 2026-12-10.** Base `2dcc5b0`
+  en `fix/genealogy-branch-parent-approvals`. Si la cría tiene confirmados
+  a ambos progenitores de la rama, `relationship=PARENT` separa a la pareja
+  y retira esa filiación en todas sus crías comunes. Conserva fichas, IDs y
+  relaciones ajenas, y genera un aviso por tutor afectado. Un progenitor
+  manual que permanece conserva su ficha y foto con referencia al árbol de
+  origen. Pasaron compilación, ESLint y 156 pruebas de Genealogía. La revisión
+  amplia de Transferencias y notificaciones reprodujo cuatro fallos también
+  en `2dcc5b0`, en expectativas estáticas de las pruebas.
+  **Siguiente.** Verificar tras desplegar en pruebas la recarga desde cada
+  ficha de la familia y los avisos. [Guía para Flutter](./frontend-genealogy-remove-parent-from-child.md).
 
 - **Progenitor faltante por rama, 2026-12-09.** Base `8c09176` de
   `origin/main` en `fix/genealogy-branch-parent-approvals`. El flujo por ID

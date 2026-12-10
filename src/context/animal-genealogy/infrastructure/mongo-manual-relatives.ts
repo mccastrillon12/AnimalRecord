@@ -99,10 +99,16 @@ export class MongoManualRelatives
     animalId: string,
     limit: number,
     after?: string,
+    scope: 'TREE' | 'TRANSFER' = 'TREE',
   ): Promise<ManualRelativeRecord[]> {
     return this.collection()
       .find(
-        { animalId, ...active, ...(after && { _id: { $gt: after } }) },
+        {
+          animalId,
+          ...active,
+          ...(scope === 'TREE' && { detachedPartner: { $exists: false } }),
+          ...(after && { _id: { $gt: after } }),
+        },
         readOptions,
       )
       .sort({ _id: 1 })
@@ -374,6 +380,22 @@ export class MongoManualRelatives
       throw new ConflictError('A manual child in the family branch is missing');
   }
 
+  async detachFamilyPartner(
+    animalId: string,
+    id: string,
+    session: ClientSession,
+  ) {
+    const result = await this.collection().updateOne(
+      { _id: id, animalId, relationship: 'PARTNER', ...active },
+      { $set: { detachedPartner: true } },
+      { session },
+    );
+    if (!result.matchedCount)
+      throw new ConflictError(
+        'A manual partner in the family branch is missing',
+      );
+  }
+
   async linkFamilyChildren(
     animalId: string,
     childIds: string[],
@@ -545,6 +567,7 @@ export class MongoManualRelatives
         {
           periodId,
           kind: 'RELATIVE',
+          'relative.detachedPartner': { $exists: false },
           ...(after && { _id: { $gt: historyRowId(periodId, after) } }),
         },
         readOptions,

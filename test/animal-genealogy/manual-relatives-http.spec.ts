@@ -31,7 +31,10 @@ import { ConflictError } from '../../src/context/shared/domain/errors/ConflictEr
 import { ExternalServiceError } from '../../src/context/shared/domain/errors/ExternalServiceError';
 import { ForbiddenError } from '../../src/context/shared/domain/errors/ForbiddenError';
 import { REGISTERED_GENEALOGY } from '../../src/context/animal-genealogy/domain/registered-genealogy';
-import { FAMILY_BRANCH_STORE } from '../../src/context/animal-genealogy/domain/family-branch';
+import {
+  FAMILY_BRANCH_STORE,
+  type FamilyBranch,
+} from '../../src/context/animal-genealogy/domain/family-branch';
 
 const animal = '740b6db8-bcb1-4534-8fdb-89f924ed16bd';
 const otherAnimal = '5cf7bd4a-7a15-40ff-8e0e-4b5379ce0863';
@@ -47,6 +50,7 @@ describe('Manual genealogy HTTP and ownership', () => {
   let transferReserved: boolean;
   let rows: Map<string, ManualRelativeRecord>;
   let store: ManualRelativeStore;
+  let sharedBranch: FamilyBranch | undefined;
   let hasConfirmedPartnerPair: jest.MockedFunction<
     (animalId: string, partnerId: string) => Promise<boolean>
   >;
@@ -59,6 +63,7 @@ describe('Manual genealogy HTTP and ownership', () => {
     owner = 'owner';
     transferReserved = false;
     rows = new Map();
+    sharedBranch = undefined;
     hasConfirmedPartnerPair = jest.fn().mockResolvedValue(false);
     const assertOwner = (animalId: string, actor: string) => {
       if (actor !== (animalId === animal ? owner : 'owner'))
@@ -123,6 +128,13 @@ describe('Manual genealogy HTTP and ownership', () => {
         {
           provide: FAMILY_BRANCH_STORE,
           useValue: {
+            findReadable: (animalId: string, id: string) =>
+              Promise.resolve(
+                sharedBranch?.id === id &&
+                  sharedBranch.children.some((child) => child.id === animalId)
+                  ? sharedBranch
+                  : null,
+              ),
             removeManualRelative: (animalId: string, relativeId: string) => {
               if (rows.get(relativeId)?.animalId === animalId)
                 rows.delete(relativeId);
@@ -132,7 +144,11 @@ describe('Manual genealogy HTTP and ownership', () => {
         },
         {
           provide: REGISTERED_GENEALOGY,
-          useValue: { hasConfirmedPartnerPair },
+          useValue: {
+            hasConfirmedPartnerPair,
+            findConnectedAnimalSummaries: (ids: string[]) =>
+              Promise.resolve(ids.map((id) => ({ id }))),
+          },
         },
         { provide: MANUAL_PHOTO_STORAGE, useValue: storage },
         {
@@ -195,6 +211,44 @@ describe('Manual genealogy HTTP and ownership', () => {
       .post(`${url(id)}/manual-relatives`)
       .set('Authorization', `Bearer ${actor}`)
       .set('Idempotency-Key', key(index));
+
+  it('reads the retained manual parent from a child branch using the original tree and photo', async () => {
+    const { id } = (
+      await post(94)
+        .send({ relationship: 'PARTNER', name: 'Athena' })
+        .expect(201)
+    ).body as ManualRelative;
+    await photo(id, 95).expect(200);
+    rows.get(id)!.detachedPartner = true;
+    sharedBranch = {
+      id: key(96),
+      root: { id, type: 'MANUAL', name: 'Athena', treeAnimalId: animal },
+      partner: null,
+      children: [
+        { id: otherAnimal, type: 'REGISTERED', name: 'Pelos', parentIds: [id] },
+      ],
+      revision: 2,
+    };
+    await request(app.getHttpServer())
+      .get(`${url(otherAnimal)}/manual-relatives/${id}`)
+      .set('Authorization', 'Bearer owner')
+      .query({ familyBranchId: sharedBranch.id })
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body).toMatchObject({
+          id,
+          name: 'Athena',
+          treeAnimalId: animal,
+          readOnly: true,
+          photoUrl: 'https://example.invalid/signed',
+        }),
+      );
+    await request(app.getHttpServer())
+      .get(`${url(otherAnimal)}/manual-relatives/${id}`)
+      .set('Authorization', 'Bearer owner')
+      .query({ familyBranchId: key(97) })
+      .expect(404);
+  });
 
   it('edits only profile fields, clears optional data and retains the creator after transfer', async () => {
     const created = await post(91)

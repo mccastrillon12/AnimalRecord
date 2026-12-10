@@ -53,7 +53,7 @@ export class ManualRelativeDetails {
         );
         const member =
           branch &&
-          [branch.partner, ...branch.children].find(
+          [branch.root, branch.partner, ...branch.children].find(
             (entry) => entry?.type === 'MANUAL' && entry.id === relativeId,
           );
         if (!branch || !member) throw this.missing();

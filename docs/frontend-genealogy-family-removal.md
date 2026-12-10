@@ -21,11 +21,9 @@ que devuelve la rama. Envía el DELETE con el cuerpo vacío.
 - `PARTNER` libera la pareja. En las crías compartidas de esa rama,
   retira la filiación de la pareja eliminada y conserva la del progenitor
   que permanece.
-- `PARENT` retira el progenitor elegido. Si ambos progenitores actuales
-  estaban confirmados para esa cría, también libera la pareja. Cuando se
-  retira la raíz y permanece otro progenitor registrado, ese progenitor
-  pasa a `root` y el `familyBranchId` se conserva. Si se retira a la
-  pareja manual de la rama, se retira también su registro manual.
+- `PARENT` retira el progenitor elegido. Cuando la cría tiene a los dos
+  progenitores de la rama confirmados, también se aplica a sus crías en
+  común. [Cambios en la eliminación desde una cría](./frontend-genealogy-remove-parent-from-child.md).
 - `CHILD` retira a la cría de esa unión y conserva la pareja. Las fichas
   registradas siguen disponibles con su UUID.
 - Tras el `204`, recarga `family-branches` y `registered-links`.
@@ -35,9 +33,7 @@ que devuelve la rama. Envía el DELETE con el cuerpo vacío.
 
 Reintenta con la misma clave ante fallos de red. Si hay una pareja
 pendiente o la rama cambió, la API puede devolver `409` y Flutter puede
-recargarla antes de permitir otro intento. Si la separación dejaría
-un progenitor manual como única raíz de la rama, la API devuelve `409`
-porque la raíz de la rama debe ser registrada.
+recargarla antes de permitir otro intento.
 
 ## Aviso en la campanita
 
