@@ -413,6 +413,12 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
   const registered = (animalId: string) => ({ type: 'REGISTERED', animalId });
   const branchOf = (response: request.Response) =>
     response.body as FamilyBranch;
+  const withUnknownSex = (branch: FamilyBranch): FamilyBranch => ({
+    ...branch,
+    root: { ...branch.root, sex: null },
+    partner: branch.partner && { ...branch.partner, sex: null },
+    children: branch.children.map((child) => ({ ...child, sex: null })),
+  });
 
   it('shows a manual child’s edited profile and creator through authorized trees only', async () => {
     const birthDate = '2022-05-06';
@@ -595,16 +601,16 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
       [luna, mango],
     ]);
     expect((await get(path(mango)).expect(200)).body).toEqual({
-      items: [filled],
+      items: [withUnknownSex(filled)],
     });
     expect((await get(path(luna)).expect(200)).body).toEqual({
-      items: [filled],
+      items: [withUnknownSex(filled)],
     });
     const { items } = (await get().expect(200)).body as {
       items: FamilyBranch[];
     };
-    expect(items).toContainEqual(filled);
-    expect(items).toContainEqual(second);
+    expect(items).toContainEqual(withUnknownSex(filled));
+    expect(items).toContainEqual(withUnknownSex(second));
     await get(path(), 'visitor').expect(403);
     await post(15, path() + '/' + second.id + '/partner')
       .send(registered(foreign))
@@ -699,6 +705,7 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
         const { items } = body as { items: FamilyBranch[] };
         expect(items[0].children[0]).toEqual({
           ...created.children[0],
+          sex: null,
           birthDate: '2022-10-04',
           isAlive: false,
           deathDate: '2025-01-15',
@@ -794,7 +801,7 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
     };
     await f.store.confirmPartner(toConfirm, completed, [], f.session);
     expect(f.manuals.get(branch.children[0].id)?.familyPartnerId).toBe(luna);
-    await get().expect(200, { items: [completed] });
+    await get().expect(200, { items: [withUnknownSex(completed)] });
     expect((await f.store.listArchived(period, 10))[0]).toEqual(snapshot);
   });
 
@@ -809,7 +816,7 @@ describe('Family branches over HTTP using the application Mongo adapter', () => 
     );
     const append = path() + '/' + initial.id + '/children';
     await post(11, append).send(registered(mango)).expect(409);
-    await get().expect(200, { items: [initial] });
+    await get().expect(200, { items: [withUnknownSex(initial)] });
     await post(11, append).send(registered(mango)).expect(201);
   });
 

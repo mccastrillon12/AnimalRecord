@@ -1,6 +1,7 @@
 import type {
   AddManualRelative,
   ManualRelativeRecord,
+  ManualRelativeSex,
 } from './manual-relative';
 import type {
   GenealogyAnimalLifeStatus,
@@ -26,6 +27,7 @@ export type FamilyMember = GenealogyAnimalLifeStatus & {
   name: string;
   code?: string;
   ownerName?: string;
+  sex?: ManualRelativeSex | null;
   birthDate?: string;
   treeAnimalId?: string;
   parentIds?: string[];

@@ -1,6 +1,9 @@
 import { v5 as uuidFromKey } from 'uuid';
 import { InvalidArgumentError } from '../../shared/domain/errors/InvalidArgumentError';
-import { MANUAL_RELATIONSHIPS } from './manual-relative';
+import {
+  MANUAL_RELATIONSHIPS,
+  type ManualRelativeSex,
+} from './manual-relative';
 
 export const REGISTERED_GENEALOGY = Symbol('RegisteredGenealogy');
 export const REGISTERED_RELATIONSHIPS = [
@@ -16,6 +19,7 @@ export type GenealogyAnimal = {
   ownerId: string;
   profilePictureUrl?: string;
   birthDate?: string;
+  sex?: string | null;
   unknownBirthDate?: boolean;
   approximateAgeMinMonths?: number;
   approximateAgeMaxMonths?: number;
@@ -29,7 +33,10 @@ export type GenealogyAnimalSummary = Pick<
   GenealogyAnimal,
   'id' | 'name' | 'code' | 'birthDate'
 > &
-  GenealogyAnimalLifeStatus & { ownerName?: string };
+  GenealogyAnimalLifeStatus & {
+    ownerName?: string;
+    sex?: ManualRelativeSex | null;
+  };
 export type ConnectedGenealogyAnimal = Omit<
   GenealogyAnimalSummary,
   'birthDate'
@@ -54,7 +61,10 @@ export function genealogyAnimalSummary({
   isAlive,
   deathDate,
   ownerName,
-}: GenealogyAnimalSummary): GenealogyAnimalSummary {
+  sex,
+}: Omit<GenealogyAnimalSummary, 'sex'> & {
+  sex?: string | null;
+}): GenealogyAnimalSummary {
   return {
     id,
     name,
@@ -63,6 +73,7 @@ export function genealogyAnimalSummary({
     ...(isAlive !== undefined && { isAlive }),
     ...(deathDate !== undefined && { deathDate }),
     ...(ownerName && { ownerName }),
+    ...(sex !== undefined && { sex: genealogySex(sex) }),
   };
 }
 
@@ -133,14 +144,17 @@ export interface RegisteredGenealogyStore {
   ): Promise<RegisteredGenealogyLinkView[]>;
 }
 
-function parentSex(sex: string) {
+export function genealogySex(sex?: string | null): ManualRelativeSex | null {
+  if (typeof sex !== 'string') return null;
   switch (sex.trim().toUpperCase()) {
     case 'MALE':
     case 'MACHO':
-      return 'FATHER';
+      return 'MALE';
     case 'FEMALE':
     case 'HEMBRA':
-      return 'MOTHER';
+      return 'FEMALE';
+    default:
+      return null;
   }
 }
 
@@ -167,7 +181,9 @@ export function registeredLink(
   }
 
   const parent = relationship === 'CHILD' ? animal : relative;
-  const knownRole = parentSex(parent.sex);
+  const sex = genealogySex(parent.sex);
+  const knownRole =
+    sex === 'MALE' ? 'FATHER' : sex === 'FEMALE' ? 'MOTHER' : undefined;
   const parentRole =
     relationship === 'FATHER' || relationship === 'MOTHER'
       ? relationship

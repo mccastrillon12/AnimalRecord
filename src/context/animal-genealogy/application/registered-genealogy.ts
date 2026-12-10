@@ -94,7 +94,7 @@ export class RegisteredGenealogy {
     owner?: GenealogyOwnerPreview,
   ) {
     const preview = {
-      ...genealogyAnimalSummary(animal),
+      ...genealogyAnimalSummary({ ...animal, sex: animal.sex ?? null }),
       ...animalLifeStatus(animal),
       sameOwner: animal.ownerId === actor,
       ...owner,

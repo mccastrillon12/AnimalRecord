@@ -32,3 +32,14 @@ con o sin `via`. Si `unknownBirthDate` es `true`, `birthDate` es `null` y
 guardados en meses. `0` es un límite válido. Si falta uno de los límites,
 Flutter debe tratarlo como dato ausente. Si hay fecha de nacimiento, usa
 `birthDate` como hasta ahora.
+
+## Sexo del familiar
+
+- Ficha conectada de un hermano, progenitor, cría o pareja. Lee `animal.sex`.
+- Vínculos registrados. Lee `items[].animal.sex`.
+- Ramas familiares. Lee `root.sex`, `partner.sex` o `children[].sex` del miembro.
+- Búsqueda por código. Lee `sex` en la coincidencia exacta o `items[].sex` en la búsqueda por prefijo.
+
+Muestra `MALE` como «Macho», `FEMALE` como «Hembra» y `null` como «No disponible».
+El campo corresponde al animal consultado y está disponible entre distintos
+tutores con acceso autorizado.

@@ -8,6 +8,16 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-10. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Sexo en las lecturas de Genealogía, 2026-12-10.** Base `ded6387` en
+  `fix/genealogy-branch-parent-approvals`. La ficha conectada, los vínculos
+  registrados, los miembros de ramas y la búsqueda por código muestran el
+  sexo del animal consultado como `MALE`, `FEMALE` o `null`. Se reconocen
+  `Macho` y `Hembra` de registros anteriores. Pasaron compilación, ESLint y
+  las 165 pruebas de Genealogía, con cobertura entre tutores distintos.
+  **Siguiente.** Tras desplegar en pruebas, volver a abrir las fichas del
+  progenitor y la cría del reporte.
+  [Contrato Flutter](./frontend-genealogy-sibling-detail.md#sexo-del-familiar).
+
 - **Edad aproximada en la ficha conectada, 2026-12-10.** Base `e414c6d` en
   `fix/genealogy-branch-parent-approvals`. `connected` proyecta los meses
   guardados en el bloque `animal` con `birthDate: null` y
