@@ -97,6 +97,9 @@ export type GenealogyRequest = {
     branchId: string;
     children: FamilyMember[];
     registeredChildren: GenealogyParticipant[];
+    manualCandidate?: FamilyMember;
+    manual?: ManualRelativeRecord;
+    manualChildTrees?: GenealogyParticipant[];
     initiatorAnimalId?: string;
     initiator?: GenealogyParticipant;
     approvals?: FamilyChildApproval[];
@@ -175,6 +178,7 @@ export function genealogyParticipants(
         row.target,
         ...(child ? [child] : []),
         ...(row.familyPartner?.registeredChildren ?? []),
+        ...(row.familyPartner?.manualChildTrees ?? []),
       ].map((participant) => [participant.animalId, participant]),
     ).values(),
   ];

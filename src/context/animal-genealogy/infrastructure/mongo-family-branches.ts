@@ -364,8 +364,26 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     branch: FamilyBranch,
     links: RegisteredGenealogyLink[],
     session: ClientSession,
+    manual?: ManualRelativeRecord,
   ) {
     await this.writeBranch(previous, branch, session);
+    if (manual) {
+      await this.manual.addFamilyRelative(manual, session);
+      for (const child of branch.children) {
+        if (
+          child.type === 'MANUAL' &&
+          child.treeAnimalId &&
+          child.treeAnimalId !== branch.root.id &&
+          child.parentIds?.includes(manual._id)
+        )
+          await this.setManualChildParents(
+            child.id,
+            child.treeAnimalId,
+            child.parentIds,
+            session,
+          );
+      }
+    }
     await this.linkManualChildren(branch, session);
     await this.writeRegisteredLinks(branch, links, session);
   }
@@ -577,16 +595,12 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
       );
     }
     for (const { child, parentIds } of plan.changedManualChildren) {
-      const relative = await this.manual.find(
-        child.treeAnimalId ?? previous.root.id,
+      await this.setManualChildParents(
         child.id,
+        child.treeAnimalId ?? previous.root.id,
+        parentIds,
         session,
       );
-      if (!relative)
-        throw new ConflictError(
-          'A manual child in the family branch is missing',
-        );
-      await this.manual.setFamilyParents(relative, parentIds, session);
     }
     for (const member of plan.retired) {
       const relative = await this.manual.find(
@@ -605,6 +619,18 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
       },
       { session },
     );
+  }
+
+  async setManualChildParents(
+    childId: string,
+    treeAnimalId: string,
+    parentIds: string[],
+    session: ClientSession,
+  ) {
+    const relative = await this.manual.find(treeAnimalId, childId, session);
+    if (!relative)
+      throw new ConflictError('A manual child in the family branch is missing');
+    await this.manual.setFamilyParents(relative, parentIds, session);
   }
 
   async apply(
@@ -647,9 +673,12 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
           throw new ConflictError(
             'The family branch changed before publishing',
           );
-        await this.receipts().insertOne(
-          { _id: operationId, rootId, fingerprint, branch: saved },
-          { session },
+        await this.recordOperation(
+          operationId,
+          rootId,
+          fingerprint,
+          saved,
+          session,
         );
         return { branch: saved, created: true };
       }, transactionOptions);
@@ -670,6 +699,19 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
         'The family branch outcome could not be confirmed; retry with the same Idempotency-Key',
       );
     }
+  }
+
+  async recordOperation(
+    operationId: string,
+    rootId: string,
+    fingerprint: string,
+    branch: FamilyBranch,
+    session: ClientSession,
+  ) {
+    await this.receipts().insertOne(
+      { _id: operationId, rootId, fingerprint, branch },
+      { session },
+    );
   }
 
   private async linkManualChildren(

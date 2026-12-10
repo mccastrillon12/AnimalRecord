@@ -63,7 +63,7 @@ class VaccinationReminderReferenceDto implements VaccinationReminderReference {
   @ApiProperty({ format: 'date' }) nextDoseDate: string;
   @ApiProperty({ minimum: 0 }) daysBefore: number;
 }
-class GenealogyRemovalReferenceDto {
+class GenealogyBranchReferenceDto {
   @ApiProperty({ format: 'uuid' }) familyBranchId: string;
   @ApiProperty({ type: String, nullable: true }) actorName: string | null;
 }
@@ -71,8 +71,10 @@ export class NotificationResponseDto {
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiPropertyOptional({ format: 'uuid' }) transferId?: string;
   @ApiPropertyOptional({ format: 'uuid' }) genealogyRequestId?: string;
-  @ApiPropertyOptional({ type: GenealogyRemovalReferenceDto })
-  genealogyRemoval?: GenealogyRemovalReferenceDto;
+  @ApiPropertyOptional({ type: GenealogyBranchReferenceDto })
+  genealogyRemoval?: GenealogyBranchReferenceDto;
+  @ApiPropertyOptional({ type: GenealogyBranchReferenceDto })
+  genealogyAddition?: GenealogyBranchReferenceDto;
   @ApiPropertyOptional({ type: String, nullable: true })
   responderName?: string | null;
   @ApiPropertyOptional({ format: 'uuid' }) animalId?: string;

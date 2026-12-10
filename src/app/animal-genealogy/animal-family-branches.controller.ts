@@ -206,6 +206,7 @@ class FamilyApprovalProgressDto {
 class RequestedFamilyPartnerDto {
   @ApiProperty({ format: 'uuid' }) familyBranchId: string;
   @ApiProperty({ type: [FamilyMemberDto] }) children: FamilyMemberDto[];
+  @ApiPropertyOptional({ type: FamilyMemberDto }) candidate?: FamilyMemberDto;
   @ApiPropertyOptional({ example: true }) inviteChildrenSeparately?: true;
   @ApiPropertyOptional({ type: [String] }) childRequestIds?: string[];
   @ApiPropertyOptional({ format: 'uuid' }) initiatorAnimalId?: string;
@@ -627,6 +628,8 @@ export class AnimalFamilyBranchesController {
   @ApiOperation({
     summary:
       'Fill the open partner slot in a family branch using manual details or an owned animal',
+    description:
+      'When a registered child is supplied for manual parent creation, the branch may return pendingPartner until other tutors approve.',
   })
   @ApiHeader({
     name: 'Idempotency-Key',

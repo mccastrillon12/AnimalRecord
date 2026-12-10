@@ -89,7 +89,12 @@ function view(actorId: string, row: GenealogyRequest) {
     direction:
       row.senderId === actorId ? ('OUTGOING' as const) : ('INCOMING' as const),
     source: animalPreview(row.source),
-    target: animalPreview(row.target),
+    target: row.familyPartner?.manualCandidate
+      ? {
+          animalId: row.familyPartner.manualCandidate.id,
+          name: row.familyPartner.manualCandidate.name,
+        }
+      : animalPreview(row.target),
     relationship: row.relationship,
     status: row.status,
     createdAt: row.createdAt,
@@ -115,6 +120,9 @@ function view(actorId: string, row: GenealogyRequest) {
       familyPartner: {
         familyBranchId: row.familyPartner.branchId,
         children: row.familyPartner.children,
+        ...(row.familyPartner.manualCandidate && {
+          candidate: row.familyPartner.manualCandidate,
+        }),
         ...(row.familyPartner.process && {
           process: row.familyPartner.process,
         }),

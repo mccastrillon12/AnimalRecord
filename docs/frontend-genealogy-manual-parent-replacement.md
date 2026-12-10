@@ -18,11 +18,7 @@
 
 Envía el Bearer del tutor de la cría. Usa una `Idempotency-Key` UUID por
 operación y conserva su clave y cuerpo ante un fallo de red. Con `201`
-o `200`, recarga la rama y dibuja los dos progenitores a partir de
-`children[].parentIds`.
-
-El backend reconoce la aceptación que confirmó el vínculo registrado
-del progenitor que permanece. Si la aprobación corresponde a un vínculo
-anterior o a otro período de propiedad, la API puede devolver `409`.
-En ese caso, refresca la rama y conserva en la vista al progenitor
-confirmado.
+o `200`, recarga la rama. El backend aplica el alta a todas las crías
+elegibles. Si participan otros tutores, `pendingPartner.process` indica
+las solicitudes que deben aprobar antes de actualizar `children[].parentIds`.
+[Contrato de aprobaciones para alta manual](./frontend-genealogy-create-manual-parent.md#completar-desde-pareja-1-o-prog-2).

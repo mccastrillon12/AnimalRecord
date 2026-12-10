@@ -252,13 +252,16 @@ export class AnimalFamilyBranches {
               partner,
               partnerEpoch: operationId,
               revision: previous.revision + 1,
-              children: previous.children.map((member) => ({
-                ...member,
-                parentIds:
-                  member.id === childId
-                    ? [...parents, partner.id]
-                    : familyChildParentIds(previous, member),
-              })),
+              children: previous.children.map((member) => {
+                const confirmed = familyChildParentIds(previous, member);
+                return {
+                  ...member,
+                  parentIds:
+                    confirmed.length === 1 && confirmed[0] === previous.root.id
+                      ? [...confirmed, partner.id]
+                      : confirmed,
+                };
+              }),
             },
             manual,
             registeredLinks: [],

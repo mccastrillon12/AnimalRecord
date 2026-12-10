@@ -40,25 +40,46 @@ POST /animals/{animalId}/genealogy/family-branches/{familyBranchId}/partner
 }
 ```
 
-- `childAnimalId` identifica a Pelos, la cría registrada. El backend
-  valida que su único progenitor confirmado sea la raíz de la rama.
-- El alta responde `201` con el mismo `id` de rama y el nuevo
-  `partner` de tipo `MANUAL`. Pelos queda con ambos IDs en
-  `children[].parentIds`. Si los tutores son distintos, se reutiliza
-  la primera aceptación registrada para ese flujo y los períodos
-  vigentes. Athena aparece al guardar, sin pasar por la bandeja.
-- Si la primera aceptación no se puede verificar o el lugar ya está
-  ocupado, la API devuelve `409`. Refresca la rama y el estado de la
-  primera solicitud. Mantén el espacio disponible si `partner` es `null`.
+- `childAnimalId` identifica a la cría registrada que se usa para iniciar.
+  El backend usa `familyBranchId` para incluir todas las crías cuyo único
+  progenitor confirmado es la raíz. Todas comparten el mismo ID manual.
+- El alta responde `201` con la rama. Si el tutor que actúa es dueño de
+  todos los registros implicados, `partner.type` es `MANUAL` y se actualizan
+  de inmediato los `children[].parentIds` elegibles.
+- Si intervienen otros tutores, `partner` sigue en `null` y
+  `pendingPartner.candidate` contiene la ficha propuesta de tipo `MANUAL`.
+  Lee `pendingPartner.process.children` para obtener cada par
+  `{childId, requestId}` y dibujar sus filiaciones propuestas con línea
+  discontinua. Una cría en `READY` espera al resto de la rama.
+  Conserva las líneas confirmadas según `parentIds`.
+- Abre cada aviso de aprobación por su `genealogyRequestId`. Habilita las
+  acciones si `familyPartner.approvals.canDecide` es `true`. Envía
+  `{"decision":"ACCEPT"}` o `{"decision":"REJECT"}` a
+  `POST /animal-genealogy/requests/{requestId}/decision`. La propuesta ya
+  incluye el consentimiento de quien la inició. Cada cuenta responde una
+  vez por cría que requiera su aprobación.
+- Consulta el estado común en `GET /animal-genealogy/requests/{processId}`
+  usando `pendingPartner.process.id`. El solicitante puede cancelar con
+  `POST /animal-genealogy/requests/{processId}/cancel`. Tras rechazo,
+  cancelación o vencimiento, la recarga muestra las filiaciones previas.
+  Ante un `409`, recarga la rama antes de intentar otra alta.
 - Tras el alta, recarga la rama desde el animal en pantalla. En el árbol
   de Pelos, dibuja a Athena como progenitora según `parentIds`. En el de
   Silvestre, muestra a Athena en `partner`. Abre su ficha manual con
   `partner.id` y `familyBranchId`; respeta `readOnly`. Si
   `partner.treeAnimalId` está presente, identifica el árbol que guarda
-  la ficha. En su ausencia, usa `root.id`.
+  la ficha. En su ausencia, usa `root.id`. Habilita la foto o la edición
+  después de que el candidato esté confirmado en `partner`.
 
-Un reintento con el mismo cuerpo y clave devuelve `200` con la misma
-rama y el mismo ID manual. Para invertir a Silvestre y Athena, conserva
-las rutas y cambia los UUID y los datos del registro.
+Un reintento con el mismo cuerpo y clave devuelve `200` con el resultado
+original. Usa `GET /animals/{animalId}/genealogy/family-branches` para el
+estado vigente.
+
+### Aviso de confirmación
+
+La campanita entrega `ANIMAL_GENEALOGY_LINK_ADDED` una vez por tutor afectado.
+Usa `title` y `text`, o `genealogyAddition.actorName` para construir el mensaje.
+El `animalId` del aviso sirve para abrir la genealogía del animal propio.
+`genealogyAddition.familyBranchId` identifica la rama para la recarga.
 
 [Reemplazar un progenitor registrado desde la cría](./frontend-genealogy-manual-parent-replacement.md).
