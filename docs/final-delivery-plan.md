@@ -8,6 +8,17 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-10. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Edad aproximada en la ficha conectada, 2026-12-10.** Base `e414c6d` en
+  `fix/genealogy-branch-parent-approvals`. `connected` proyecta los meses
+  guardados en el bloque `animal` con `birthDate: null` y
+  `unknownBirthDate: true`. La lectura también reconoce un rango guardado
+  en un registro sin fecha ni indicador. La prueba entre hermanos cubre
+  ambos caminos y un límite de cero meses. Pasaron compilación, ESLint,
+  las 164 pruebas de Genealogía y la repetición de las 79 del flujo registrado.
+  **Siguiente.** Comprobar la visualización del rango desde la ficha de un
+  hermano en el entorno de pruebas.
+  [Contrato Flutter](./frontend-genealogy-sibling-detail.md#edad-aproximada).
+
 - **Lectura entre hermanos y ficha pública del QR, 2026-12-10.**
   Base `84cbdbb` en `fix/genealogy-branch-parent-approvals`. La lectura
   directa entre hermanos verifica un progenitor confirmado en común.

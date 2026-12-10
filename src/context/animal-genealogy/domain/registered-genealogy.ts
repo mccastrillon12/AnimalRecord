@@ -17,6 +17,8 @@ export type GenealogyAnimal = {
   profilePictureUrl?: string;
   birthDate?: string;
   unknownBirthDate?: boolean;
+  approximateAgeMinMonths?: number;
+  approximateAgeMaxMonths?: number;
   isActive?: boolean;
   deactivationReason?: string;
   deathDate?: string | null;
@@ -28,6 +30,15 @@ export type GenealogyAnimalSummary = Pick<
   'id' | 'name' | 'code' | 'birthDate'
 > &
   GenealogyAnimalLifeStatus & { ownerName?: string };
+export type ConnectedGenealogyAnimal = Omit<
+  GenealogyAnimalSummary,
+  'birthDate'
+> & {
+  birthDate?: string | null;
+  unknownBirthDate?: true;
+  approximateAgeMinMonths?: number;
+  approximateAgeMaxMonths?: number;
+};
 export type GenealogyAnimalLifeStatus = {
   isAlive?: boolean;
   deathDate?: string | null;
@@ -80,7 +91,7 @@ export interface RegisteredGenealogyStore {
   findConnectedAnimalSummaries(
     ids: readonly string[],
     actor: string,
-  ): Promise<GenealogyAnimalSummary[]>;
+  ): Promise<ConnectedGenealogyAnimal[]>;
   hasConfirmedConnection(
     animalId: string,
     relativeId: string,

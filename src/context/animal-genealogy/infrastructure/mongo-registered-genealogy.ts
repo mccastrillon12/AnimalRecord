@@ -27,6 +27,7 @@ import {
   registeredLinkIdentity,
   registeredLinkId,
   registeredLinkView,
+  type ConnectedGenealogyAnimal,
   type GenealogyAnimal,
   type GenealogyOwnerPreview,
   type RegisteredGenealogyLink,
@@ -875,7 +876,10 @@ export class MongoRegisteredGenealogy
     );
   }
 
-  async findConnectedAnimalSummaries(ids: readonly string[], actor: string) {
+  async findConnectedAnimalSummaries(
+    ids: readonly string[],
+    actor: string,
+  ): Promise<ConnectedGenealogyAnimal[]> {
     const db = this.db();
     const animals = await db
       .collection<GenealogyAnimal>('animals')
@@ -883,7 +887,13 @@ export class MongoRegisteredGenealogy
         { id: { $in: ids } },
         {
           ...majorityRead,
-          projection: { ...summaryProjection, ownerId: 1 },
+          projection: {
+            ...summaryProjection,
+            ownerId: 1,
+            unknownBirthDate: 1,
+            approximateAgeMinMonths: 1,
+            approximateAgeMaxMonths: 1,
+          },
         },
       )
       .toArray();
@@ -904,13 +914,28 @@ export class MongoRegisteredGenealogy
     const names = await this.findOwnerNames(
       animals.map(({ ownerId }) => ownerId).filter(Boolean),
     );
-    return animals.map((animal) =>
-      genealogyAnimalSummary({
+    return animals.map((animal) => {
+      const { approximateAgeMinMonths, approximateAgeMaxMonths } = animal;
+      const birthDateUnknown =
+        animal.unknownBirthDate === true ||
+        (!animal.birthDate &&
+          (approximateAgeMinMonths !== undefined ||
+            approximateAgeMaxMonths !== undefined));
+      const summary = genealogyAnimalSummary({
         ...animal,
         ...animalLifeStatus(animal),
         ownerName: names.get(animal.ownerId),
-      }),
-    );
+      });
+      return birthDateUnknown
+        ? {
+            ...summary,
+            unknownBirthDate: true,
+            birthDate: null,
+            approximateAgeMinMonths,
+            approximateAgeMaxMonths,
+          }
+        : summary;
+    });
   }
 
   private db() {

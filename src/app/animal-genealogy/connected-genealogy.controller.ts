@@ -27,6 +27,7 @@ import {
 } from '../../context/animal-genealogy/application/connected-genealogy';
 import {
   REGISTERED_RELATIONSHIPS,
+  type ConnectedGenealogyAnimal,
   type GenealogyAnimalSummary,
   type RegisteredRelationship,
 } from '../../context/animal-genealogy/domain/registered-genealogy';
@@ -65,7 +66,7 @@ class ConnectedManualDetailQuery extends PickType(ConnectedGenealogyQuery, [
   familyBranchId: string;
 }
 
-class ConnectedAnimalDto implements GenealogyAnimalSummary {
+class GenealogyAnimalSummaryDto implements GenealogyAnimalSummary {
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiProperty() name: string;
   @ApiProperty() code: string;
@@ -76,14 +77,28 @@ class ConnectedAnimalDto implements GenealogyAnimalSummary {
   deathDate?: string | null;
 }
 
+class ConnectedAnimalDto
+  extends OmitType(GenealogyAnimalSummaryDto, ['birthDate'] as const)
+  implements ConnectedGenealogyAnimal
+{
+  @ApiPropertyOptional({ type: String, format: 'date', nullable: true })
+  birthDate?: string | null;
+  @ApiPropertyOptional({ type: Boolean, example: true })
+  unknownBirthDate?: true;
+  @ApiPropertyOptional({ type: Number, minimum: 0 })
+  approximateAgeMinMonths?: number;
+  @ApiPropertyOptional({ type: Number, minimum: 0 })
+  approximateAgeMaxMonths?: number;
+}
+
 class ConnectedRegisteredLinkDto {
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiProperty({ format: 'uuid' }) relativeAnimalId: string;
   @ApiProperty({ enum: REGISTERED_RELATIONSHIPS })
   relationship: RegisteredRelationship;
   @ApiPropertyOptional({ format: 'date-time' }) createdAt?: string;
-  @ApiPropertyOptional({ type: ConnectedAnimalDto })
-  animal?: ConnectedAnimalDto;
+  @ApiPropertyOptional({ type: GenealogyAnimalSummaryDto })
+  animal?: GenealogyAnimalSummaryDto;
 }
 
 class ConnectedManualRelativeDto extends PickType(ManualRelativeResponseDto, [

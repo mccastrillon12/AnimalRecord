@@ -23,3 +23,12 @@ El tutor autorizado debe ver el nombre vigente y la antigua cuenta debe
 mantener la restricción de acceso. Para diagnosticar el caso de `AR-C072`,
 registra el UUID propio, el del hermano y, si se envía, el del progenitor
 que aparece en ambos `parentIds`.
+
+## Edad aproximada
+
+Lee el bloque `animal` de `GET /animals/{animalPropioId}/genealogy/connected/{hermanoId}`
+con o sin `via`. Si `unknownBirthDate` es `true`, `birthDate` es `null` y
+`approximateAgeMinMonths` y `approximateAgeMaxMonths` devuelven los límites
+guardados en meses. `0` es un límite válido. Si falta uno de los límites,
+Flutter debe tratarlo como dato ausente. Si hay fecha de nacimiento, usa
+`birthDate` como hasta ahora.

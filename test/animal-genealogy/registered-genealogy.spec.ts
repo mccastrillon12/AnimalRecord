@@ -3151,7 +3151,17 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
   it('opens a sibling directly and via the confirmed parent, and respects transfer visibility', async () => {
     restoreBranchList();
     const branchId = uuid(170);
-    Object.assign(f.animals[3], { name: 'Perro Hijo 2', code: 'AR-C072' });
+    Object.assign(f.animals[3], {
+      name: 'Perro Hijo 2',
+      code: 'AR-C072',
+      unknownBirthDate: true,
+      approximateAgeMinMonths: 0,
+      approximateAgeMaxMonths: 9,
+    });
+    const animalFind = jest.spyOn(
+      f.connection.db!.collection('animals'),
+      'find',
+    );
     f.familyBranches.push({
       _id: branchId,
       id: branchId,
@@ -3175,7 +3185,15 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
         .expect(200)
         .expect(({ body }) => {
           expect(body).toMatchObject({
-            animal: { id: foreign, code: 'AR-C072', ownerName: 'Lorena Villa' },
+            animal: {
+              id: foreign,
+              code: 'AR-C072',
+              ownerName: 'Lorena Villa',
+              unknownBirthDate: true,
+              birthDate: null,
+              approximateAgeMinMonths: 0,
+              approximateAgeMaxMonths: 9,
+            },
             items: [
               {
                 id: branchId,
@@ -3192,12 +3210,41 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
           );
         });
     }
+    expect(animalFind).toHaveBeenCalledWith(
+      { id: { $in: [child, mother, foreign] } },
+      expect.objectContaining({
+        projection: expect.objectContaining({
+          unknownBirthDate: 1,
+          approximateAgeMinMonths: 1,
+          approximateAgeMaxMonths: 1,
+        }) as unknown,
+      }) as unknown,
+    );
+    Object.assign(f.animals[3], {
+      birthDate: undefined,
+      unknownBirthDate: undefined,
+    });
+    await get(connected(child, foreign), 'owner')
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          animal: {
+            unknownBirthDate: true,
+            birthDate: null,
+            approximateAgeMinMonths: 0,
+            approximateAgeMaxMonths: 9,
+          },
+        });
+      });
     await get(connected(foreign, child), 'other')
       .expect(200)
       .expect(({ body }) => {
         expect(body).toMatchObject({
           animal: { id: child, ownerName: 'Tutor propio' },
         });
+        expect((body as ConnectedPage).animal).not.toHaveProperty(
+          'approximateAgeMinMonths',
+        );
       });
     await get(connected(child, grandchild), 'owner').expect(404);
     await get(connected(child, foreign), 'owner')
