@@ -233,6 +233,9 @@ ruta, `animalId` sigue siendo el animal propio que abrió el árbol y
   `isAlive` y `deathDate`. Usar `nextCursor` como
   `cursor` de la misma ruta y sección. El `limit` va de 1 a 50 y por
   defecto es 20.
+- En el `animal` consultado, `unknownBirthDate: true` se devuelve junto con
+  `birthDate: null` y `approximateAgeMinMonths` y `approximateAgeMaxMonths`
+  cuando esos valores están guardados.
 - La vista ampliada es de solo lectura. Usar las rutas habituales del
   animal propio para editar. Las solicitudes pendientes, las fichas, los
   datos de contacto y las fotos privadas quedan bajo sus permisos

@@ -12,7 +12,6 @@ import {
   type ManualRelativeStore,
 } from '../domain/manual-relative';
 import {
-  genealogyAnimalSummary,
   REGISTERED_GENEALOGY,
   type RegisteredGenealogyStore,
 } from '../domain/registered-genealogy';
@@ -133,8 +132,7 @@ export class ConnectedGenealogy {
             actor,
           );
           const sibling = visible.find(({ id }) => id === path[1]);
-          if (sibling && visible.length === through.length)
-            return genealogyAnimalSummary(sibling);
+          if (sibling && visible.length === through.length) return sibling;
         }
         throw missing();
       }
@@ -145,7 +143,7 @@ export class ConnectedGenealogy {
     );
     const target = animals.find(({ id }) => id === path[path.length - 1]);
     if (!target || animals.length !== path.length) throw missing();
-    return genealogyAnimalSummary(target);
+    return target;
   }
 
   private async readSection(
