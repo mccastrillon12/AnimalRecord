@@ -35,6 +35,17 @@ export type PendingFamilyPartner = {
   candidate: FamilyMember;
   expiresAt: string;
   allowsChildWrites?: true;
+  process?: FamilyParentProcess;
+};
+
+export type FamilyParentProcess = {
+  id: string;
+  status: 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED';
+  children: {
+    childId: string;
+    requestId: string;
+    status: FamilyParentProcess['status'] | 'READY';
+  }[];
 };
 
 export type FamilyBranch = {

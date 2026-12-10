@@ -5,6 +5,7 @@ import type {
   FamilyBranchStore,
   FamilyMember,
   FamilyMemberInput,
+  FamilyParentProcess,
 } from './family-branch';
 import type { ManualRelativeRecord } from './manual-relative';
 import type { FamilyRemovalCommand } from './family-removal';
@@ -97,9 +98,14 @@ export type GenealogyRequest = {
     children: FamilyMember[];
     registeredChildren: GenealogyParticipant[];
     initiatorAnimalId?: string;
+    initiator?: GenealogyParticipant;
     approvals?: FamilyChildApproval[];
     inviteChildrenSeparately?: true;
     separateRequested?: boolean;
+    process?: FamilyParentProcess;
+    initiallyReadyChildIds?: string[];
+    processId?: string;
+    selection?: { id: string; type: FamilyMember['type'] };
   };
   activeLinkId?: string;
   status: GenealogyStatus;
@@ -107,7 +113,7 @@ export type GenealogyRequest = {
   expiresAt: string;
   resolvedAt?: string;
   responderName?: string | null;
-  closureReason?: 'OWNER_CHANGED' | 'BRANCH_CHANGED';
+  closureReason?: 'OWNER_CHANGED' | 'BRANCH_CHANGED' | 'PROCESS_CLOSED';
   inboundPushRevision?: number;
   replayInitialStatus?: true;
 };
@@ -127,6 +133,7 @@ export function genealogyApprovers(row: GenealogyRequest) {
 }
 
 export function genealogyInitiator(row: GenealogyRequest) {
+  if (row.familyPartner?.initiator) return row.familyPartner.initiator;
   const animalId = row.familyPartner?.initiatorAnimalId;
   return (
     genealogyParticipants(row).find((animal) => animal.animalId === animalId) ??

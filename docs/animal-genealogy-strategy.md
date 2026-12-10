@@ -610,24 +610,18 @@ en `registered-links` directo y conectado. El ID canónico deduplica
 varias ramas de una pareja y su vínculo independiente, si existe.
 Las parejas de ramas antiguas pueden carecer de `createdAt`.
 
-Para completar una pareja y una cría registrada específica en una sola
-solicitud, incluye `childAnimalId` junto con `candidateAnimalId` al llamar
-`partner-requests`. La cría debe tener a la raíz como único progenitor
-confirmado en la rama y en el grafo. Si la raíz inicia, el backend
-puede reutilizar la aceptación anterior de la cría en esa misma rama y
-en los períodos vigentes. Si no hay evidencia de esa aceptación, se
-solicita a su tutor una decisión dentro de la misma propuesta. También
-pueden iniciar la cría o la pareja propuesta, con la aprobación de las
-otras cuentas. Se confirma todo en la decisión final. El campo se limita
-a la cría seleccionada. `family-completion-requests` permite iniciar
-con los tres UUID cuando el cliente aún carece del ID de rama.
-[Flujo para Flutter](./frontend-genealogy-family-completion.md).
-
-Para una cría manual, el tutor del árbol de origen usa `manualChildId`
-en `partner-requests` de la rama existente. La aceptación del candidato
-registrado agrega su ID a `parentIds` de la cría seleccionada y sincroniza
-la ficha manual con la pareja dentro de la misma transacción.
-[Instrucciones para Flutter](./frontend-genealogy-manual-child-completion.md).
+Al completar una rama con un progenitor registrado, `partner-requests`
+identifica por `familyBranchId` las crías cuyo único progenitor confirmado
+es la raíz. `childAnimalId` y `manualChildId` validan la ficha de inicio.
+`family-completion-requests` permite localizar la rama con tres UUID si el
+cliente aún carece de su ID. Con varias crías elegibles, la API crea una
+solicitud por cría y deduplica a los aprobadores por cuenta dentro de cada
+solicitud. Todos los participantes consultan el progreso común. La última
+aprobación confirma la pareja y todos los nuevos `parentIds` en una
+transacción. Rechazar, cancelar o vencer libera la rama y conserva las
+filiaciones anteriores. El flujo de reemplazo que solicita explícitamente
+`inviteChildrenSeparately` conserva su comportamiento.
+[Contrato para Flutter](./frontend-genealogy-branch-parent-approvals.md).
 
 El DELETE de miembros con `familyBranchId` aplica las eliminaciones
 de pareja, progenitor y cría en la rama seleccionada. Guarda los cambios

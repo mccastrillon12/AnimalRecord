@@ -115,6 +115,12 @@ function view(actorId: string, row: GenealogyRequest) {
       familyPartner: {
         familyBranchId: row.familyPartner.branchId,
         children: row.familyPartner.children,
+        ...(row.familyPartner.process && {
+          process: row.familyPartner.process,
+        }),
+        ...(row.familyPartner.processId && {
+          processId: row.familyPartner.processId,
+        }),
         ...(row.familyPartner.initiatorAnimalId && {
           initiatorAnimalId: row.familyPartner.initiatorAnimalId,
           approvals: progress,

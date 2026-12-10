@@ -75,10 +75,11 @@ La foto se firma con la identidad del propietario vigente del árbol de origen
 después de validar el acceso del tutor al miembro de la rama.
 La lectura de vínculos registrados incluye las parejas confirmadas de la
 colección de ramas y las deduplica por el mismo ID de vínculo.
-La solicitud conjunta consulta el vínculo registrado y el antecedente de
-consentimiento de la cría, y guarda la pareja y la filiación en la misma
-transacción. El índice de aprobadores de pareja se prepara en el arranque
-de genealogía.
+La rama y las solicitudes de progenitor comparten el estado del proceso.
+El almacén de solicitudes conserva un registro de proceso y un aviso por
+cría para cada aprobador. La última decisión confirma el grafo y la rama
+en una transacción. Las transferencias cierran el proceso al cambiar un
+período de propiedad y el arranque prepara los índices de consulta.
 La eliminación por rama escribe sus cambios de vínculos y los avisos
 informativos en la misma transacción. La campanita guarda el nombre de
 quien eliminó y el animal propio desde el que cada tutor puede abrir
