@@ -8,6 +8,19 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-09. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Progenitor faltante por rama, 2026-12-09.** Base `8c09176` de
+  `origin/main` en `fix/genealogy-branch-parent-approvals`. El flujo por ID
+  incluye todas las crías elegibles, conserva una solicitud por cría y
+  publica el mismo progreso en los árboles participantes. La última
+  aprobación confirma la filiación del grupo. Rechazar, cancelar, vencer
+  o transferir un integrante libera la propuesta y conserva la filiación
+  previa. Siguen disponibles las rutas y las solicitudes anteriores.
+  Pasaron compilación, ESLint y 150 pruebas de Genealogía, con cobertura
+  HTTP sobre Mongo simulado para dos y cinco crías, avisos por tutor,
+  reintentos y cierre del proceso.
+  **Siguiente.** Integrar `pendingPartner.process` y probar los avisos y
+  la recarga desde Flutter tras desplegar. [Guía de este cambio](./frontend-genealogy-branch-parent-approvals.md).
+
 - **Permisos por QR de animal, 2026-12-09.** Base `4ed98f0` de `origin/main`
   en `fix/animal-qr-contact-visibility`. Cada combinación de celular y correo
   tiene su URL. Los enlaces ya emitidos conservan sus permisos y los QR de

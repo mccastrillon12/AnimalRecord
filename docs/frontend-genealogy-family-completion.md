@@ -1,5 +1,8 @@
 # Flutter · Completar la familia de Silvestre, Athena y Pelos
 
+Este ejemplo usa una única cría explícita. Si la rama contiene varias crías
+elegibles, usa el [proceso conjunto de la rama](./frontend-genealogy-branch-parent-approvals.md).
+
 Usa los UUID de las fichas, el Bearer del tutor que actúa y una
 `Idempotency-Key` UUID por intención en los POST de creación. Conserva la
 clave y el cuerpo al reintentar un envío. Lee el estado vigente con
@@ -84,7 +87,7 @@ ubica la rama ya confirmada de Silvestre y Pelos y devuelve
 consentimiento en esa rama mediante `first-parent-requests`, solo decide
 Athena. En los demás casos la API determina si también requiere a
 Silvestre. Si Athena inicia, aprueban Silvestre y Pelos. Si dos animales
-tienen el mismo tutor, este decide una sola vez.
+tienen el mismo tutor, este decide una sola vez por solicitud.
 [Flujo completo desde Pelos](./frontend-genealogy-child-first-and-search.md).
 Para cargar los pendientes, usa
 `GET /animal-genealogy/requests?direction=INCOMING&status=PENDING&familyBranchId={id}`

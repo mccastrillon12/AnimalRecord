@@ -135,11 +135,32 @@ class FamilyMemberDto implements FamilyMember {
   parentIds?: string[];
 }
 
+class FamilyParentProcessChildDto {
+  @ApiProperty({ format: 'uuid' }) childId: string;
+  @ApiProperty({ format: 'uuid' }) requestId: string;
+  @ApiProperty({
+    enum: ['PENDING', 'READY', 'ACCEPTED', 'REJECTED', 'CANCELLED', 'EXPIRED'],
+  })
+  status: string;
+}
+
+class FamilyParentProcessDto {
+  @ApiProperty({ format: 'uuid' }) id: string;
+  @ApiProperty({
+    enum: ['PENDING', 'ACCEPTED', 'REJECTED', 'CANCELLED', 'EXPIRED'],
+  })
+  status: string;
+  @ApiProperty({ type: [FamilyParentProcessChildDto] })
+  children: FamilyParentProcessChildDto[];
+}
+
 class PendingFamilyPartnerDto {
   @ApiProperty({ format: 'uuid' }) requestId: string;
   @ApiProperty({ type: FamilyMemberDto }) candidate: FamilyMemberDto;
   @ApiProperty({ format: 'date-time' }) expiresAt: string;
   @ApiPropertyOptional({ example: true }) allowsChildWrites?: true;
+  @ApiPropertyOptional({ type: FamilyParentProcessDto })
+  process?: FamilyParentProcessDto;
 }
 
 class FamilyPartnerApprovalInputDto {
@@ -150,7 +171,7 @@ class FamilyPartnerApprovalInputDto {
   @ApiPropertyOptional({
     format: 'uuid',
     description:
-      'Confirmed child in the selected branch. Requests the pair and parentage together.',
+      'Confirmed child used to open the branch. All eligible children are included in the proposal.',
   })
   @ValidateIf((_, value: unknown) => value !== undefined)
   @IsUUID()
@@ -188,6 +209,9 @@ class RequestedFamilyPartnerDto {
   @ApiPropertyOptional({ example: true }) inviteChildrenSeparately?: true;
   @ApiPropertyOptional({ type: [String] }) childRequestIds?: string[];
   @ApiPropertyOptional({ format: 'uuid' }) initiatorAnimalId?: string;
+  @ApiPropertyOptional({ format: 'uuid' }) processId?: string;
+  @ApiPropertyOptional({ type: FamilyParentProcessDto })
+  process?: FamilyParentProcessDto;
   @ApiPropertyOptional({ type: FamilyApprovalProgressDto })
   approvals?: FamilyApprovalProgressDto;
 }

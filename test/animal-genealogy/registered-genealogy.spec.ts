@@ -613,7 +613,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
         f.animals[1].ownerId = 'other';
       });
 
-      it('confirms only the selected manual child with the pair and preserves the branch on replay', async () => {
+      it('confirms both manual children together and preserves the branch on replay', async () => {
         const first = branchOf(await createBranch().expect(201));
         const manualId = first.children[0].id;
         const url = `${branches(rootId)}/${first.id}`;
@@ -631,8 +631,10 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
           status: 'PENDING',
           familyPartner: {
             familyBranchId: first.id,
-            children: [{ id: manualId, type: 'MANUAL', name: 'Pelos' }],
-            approvals: { required: 1, canDecide: false },
+            children: [
+              { id: manualId, type: 'MANUAL', name: 'Pelos' },
+              { id: siblingId, type: 'MANUAL', name: 'Luna' },
+            ],
           },
         });
         await ask(first.id, manualId).expect(200, pending.body as object);
@@ -657,14 +659,41 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
         expect(await f.manual.find(rootId, manualId)).not.toHaveProperty(
           'familyPartnerId',
         );
-        await get(branches(candidateId), 'other').expect(200, { items: [] });
+        const {
+          familyPartner: { process },
+        } = pending.body as {
+          familyPartner: { process: { children: { requestId: string }[] } };
+        };
+        const [firstRequest, secondRequest] = process.children;
         await decide(requestId, 'owner').expect(403);
-        const accepted = await decide(requestId, 'other').expect(200);
+        await get(branches(candidateId), 'other')
+          .expect(200)
+          .expect(({ body }) => {
+            expect((body as { items: FamilyBranch[] }).items[0]).toMatchObject({
+              id: first.id,
+              partner: null,
+              pendingPartner: { process },
+            });
+          });
+        await decide(firstRequest.requestId, 'other')
+          .expect(200)
+          .expect(({ body }) => {
+            expect(body).toMatchObject({ status: 'PENDING' });
+          });
+        expect(await f.manual.find(rootId, manualId)).not.toHaveProperty(
+          'familyPartnerId',
+        );
+        const accepted = await decide(secondRequest.requestId, 'other').expect(
+          200,
+        );
         expect(accepted.body).toMatchObject({ status: 'ACCEPTED' });
         expect(
           (accepted.body as { familyPartner: object }).familyPartner,
         ).not.toHaveProperty('childRequestIds');
-        await decide(requestId, 'other').expect(200, accepted.body as object);
+        await decide(secondRequest.requestId, 'other').expect(
+          200,
+          accepted.body as object,
+        );
         await ask(first.id, manualId).expect(200, pending.body as object);
 
         const { items } = (await get(branches(rootId)).expect(200)).body as {
@@ -681,7 +710,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
               birthDate: date,
               parentIds: [rootId, candidateId],
             },
-            { id: siblingId, parentIds: [rootId] },
+            { id: siblingId, parentIds: [rootId, candidateId] },
           ],
         });
         await get(branches(candidateId), 'other').expect(200, { items });
@@ -690,9 +719,9 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
           createdByUserId: 'owner',
           familyPartnerId: candidateId,
         });
-        expect(await f.manual.find(rootId, siblingId)).not.toHaveProperty(
-          'familyPartnerId',
-        );
+        expect(await f.manual.find(rootId, siblingId)).toMatchObject({
+          familyPartnerId: candidateId,
+        });
         expect(f.linkRows).toEqual([]);
         for (const [id, other, owner] of [
           [rootId, candidateId, 'owner'],
@@ -926,7 +955,10 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
         await decide(first.id, 'third').expect(200);
 
         const partnerPath = `${branches(zeus)}/${branchId}/partner-requests`;
-        const partnerBody = { candidateAnimalId: athena };
+        const partnerBody = {
+          candidateAnimalId: athena,
+          inviteChildrenSeparately: true,
+        };
         const partnerRequest = await post(partnerPath, 'owner', 302)
           .send(partnerBody)
           .expect(201);

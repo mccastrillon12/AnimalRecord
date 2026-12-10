@@ -40,6 +40,10 @@ const branches: FlowCollection = {
   indexes: [
     { id: 'GENEALOGY_BRANCH_ROOT', key: { 'root.id': 1, _id: 1 } },
     { id: 'GENEALOGY_BRANCH_PARTNER', key: { 'partner.id': 1, _id: 1 } },
+    {
+      id: 'GENEALOGY_BRANCH_PENDING_CANDIDATE',
+      key: { 'pendingPartner.candidate.id': 1, _id: 1 },
+    },
     { id: 'GENEALOGY_BRANCH_PARENT', key: { 'children.parentIds': 1, _id: 1 } },
     {
       id: 'GENEALOGY_BRANCH_CHILD',
@@ -333,6 +337,20 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     );
   }
 
+  async updatePartnerProcess(
+    branchId: string,
+    process: NonNullable<PendingFamilyPartner['process']>,
+    session: ClientSession,
+  ) {
+    const updated = await this.rows().updateOne(
+      { _id: branchId, 'pendingPartner.requestId': process.id },
+      { $set: { 'pendingPartner.process': process }, $inc: { revision: 1 } },
+      { session },
+    );
+    if (updated.modifiedCount !== 1)
+      throw new ConflictError('The pending family process changed');
+  }
+
   async confirmPartner(
     previous: FamilyBranch,
     branch: FamilyBranch,
@@ -372,13 +390,26 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     count: number,
     after?: string,
   ): Promise<FamilyBranch[]> {
-    const rows = await this.listRows(animalId, count, after);
     const at = new Date().toISOString();
+    const rows = await this.listRows(animalId, count, after, undefined, at);
     return this.withMemberDetails(
       rows.map((row) => {
         const branch = view(row);
         if (branch.pendingPartner && branch.pendingPartner.expiresAt <= at)
           delete branch.pendingPartner;
+        if (
+          branch.pendingPartner?.candidate.id === animalId &&
+          branch.pendingPartner.process
+        ) {
+          const eligibleIds = new Set(
+            branch.pendingPartner.process.children.map(
+              ({ childId }) => childId,
+            ),
+          );
+          branch.children = branch.children.filter(({ id }) =>
+            eligibleIds.has(id),
+          );
+        }
         return branch;
       }),
     );
@@ -757,6 +788,7 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     count: number,
     after?: string,
     session?: ClientSession,
+    pendingAt?: string,
   ): Promise<BranchRow[]> {
     return this.rows()
       .find(
@@ -766,6 +798,17 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
             { 'partner.id': animalId },
             { 'children.parentIds': animalId },
             { 'children.id': animalId },
+            ...(pendingAt
+              ? [
+                  {
+                    'pendingPartner.candidate.id': animalId,
+                    'pendingPartner.process.status': 'PENDING' as const,
+                    'pendingPartner.expiresAt': {
+                      $gt: pendingAt,
+                    },
+                  },
+                ]
+              : []),
           ],
           ...(after && { _id: { $gt: after } }),
         },

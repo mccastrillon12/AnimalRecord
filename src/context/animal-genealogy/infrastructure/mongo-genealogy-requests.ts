@@ -68,6 +68,7 @@ import {
   type FamilyBranch,
   type FamilyBranchChange,
   type FamilyMember,
+  type FamilyParentProcess,
 } from '../domain/family-branch';
 import { MongoFamilyBranches } from './mongo-family-branches';
 import {
@@ -128,6 +129,11 @@ const requests: FlowCollection = {
     {
       id: 'GENEALOGY_REQUEST_BRANCH_PARTNER',
       key: { 'familyPartner.branchId': 1, status: 1, createdAt: -1, _id: -1 },
+    },
+    {
+      id: 'GENEALOGY_REQUEST_PARENT_PROCESS',
+      key: { 'familyPartner.processId': 1 },
+      sparse: true,
     },
   ],
 };
@@ -265,6 +271,7 @@ export class MongoGenealogyRequests
             input,
             session,
           );
+          if (row.familyPartner?.process) return { row, created: true };
           if (row.status === 'ACCEPTED')
             await rows.insertOne(row, { session, ignoreUndefined: true });
           else await this.publish([row], session);
@@ -606,9 +613,11 @@ export class MongoGenealogyRequests
         );
     if (
       !branch ||
-      (childAnimalId
-        ? ![branch.root.id, candidateAnimalId, childAnimalId].includes(animalId)
-        : branch.root.id !== animalId)
+      (branch.root.id !== animalId &&
+        !(childAnimalId && candidateAnimalId === animalId) &&
+        !branch.children.some(
+          (child) => child.id === animalId && child.type === 'REGISTERED',
+        ))
     )
       throw new ResourceNotFoundError('Family branch was not found');
     const familyBranchId = branch.id;
@@ -624,7 +633,7 @@ export class MongoGenealogyRequests
       const parents = familyChildParentIds(branch, child);
       return parents.length === 1 && parents[0] === branch.root.id;
     });
-    const children = selectedChildId
+    const selection = selectedChildId
       ? eligible.filter(
           (child) =>
             child.id === selectedChildId &&
@@ -634,10 +643,15 @@ export class MongoGenealogyRequests
               : child.type === 'REGISTERED'),
         )
       : eligible;
-    if (selectedChildId && !children.length)
+    if (selectedChildId && !selection.length)
       throw new ConflictError(
         'Select a confirmed child with only the branch root as parent',
       );
+    const grouped =
+      !input.inviteChildrenSeparately &&
+      (eligible.length > 1 ||
+        (!selectedChildId && eligible[0]?.type === 'REGISTERED'));
+    const children = grouped ? eligible : selection;
     const childIds = children
       .filter(({ type }) => type === 'REGISTERED')
       .map(({ id }) => id);
@@ -658,7 +672,7 @@ export class MongoGenealogyRequests
       (input.inviteChildrenSeparately ||
         eligible.length !== branch.children.length ||
         childIds.some((id) => animals.get(id)!.ownerId !== actorId));
-    if (!selectedChildId && target.ownerId === actorId)
+    if (!grouped && !selectedChildId && target.ownerId === actorId)
       throw new ConflictError(
         'Use the direct family branch operation for animals of the same owner',
       );
@@ -669,6 +683,22 @@ export class MongoGenealogyRequests
     const registeredChildren = childIds.map((id) =>
       participant(animals.get(id)!, owners.get(id)!),
     );
+    if (grouped)
+      return this.prepareParentProcess(
+        {
+          actorId,
+          requestId,
+          animalId,
+          selection: selectedChildId ? selection[0] : undefined,
+        },
+        branch,
+        root,
+        candidate,
+        children,
+        registeredChildren,
+        animals,
+        session,
+      );
     let approvals: NonNullable<GenealogyRequest['familyPartner']>['approvals'];
     if (manualChildId) {
       if (
@@ -774,6 +804,138 @@ export class MongoGenealogyRequests
     if (!needsDecision)
       await this.acceptFamilyPartner(row, target, animals, at, session);
     return row;
+  }
+
+  private async prepareParentProcess(
+    {
+      actorId,
+      requestId,
+      animalId,
+      selection,
+    }: {
+      actorId: string;
+      requestId: string;
+      animalId: string;
+      selection?: FamilyMember;
+    },
+    branch: FamilyBranch,
+    root: GenealogyParticipant,
+    candidate: GenealogyParticipant,
+    children: FamilyMember[],
+    registeredChildren: GenealogyParticipant[],
+    animals: ReadonlyMap<string, AnimalRow>,
+    session: ClientSession,
+  ) {
+    const now = new Date();
+    const at = now.toISOString();
+    const expiresAt = genealogyExpiresAt(now);
+    const activeLinkId = 'family-partner:' + branch.id;
+    await this.ensureRequestSlotIsFree(activeLinkId, at, session);
+    const available = await this.branches.findInTransaction(branch.id, session);
+    if (!available)
+      throw new ResourceNotFoundError('Family branch was not found');
+    const registered = new Map(
+      registeredChildren.map((child) => [child.animalId, child]),
+    );
+    const initiator =
+      [root, candidate, ...registeredChildren].find(
+        (animal) => animal.animalId === animalId,
+      ) ?? root;
+    const process: FamilyParentProcess = {
+      id: requestId,
+      status: 'PENDING',
+      children: [],
+    };
+    const header: GenealogyRequest = {
+      _id: requestId,
+      senderId: actorId,
+      recipientId: candidate.ownerId,
+      source: root,
+      target: candidate,
+      relationship: 'PARTNER',
+      activeLinkId,
+      status: 'PENDING',
+      createdAt: at,
+      expiresAt,
+      familyPartner: {
+        branchId: branch.id,
+        children,
+        registeredChildren,
+        initiatorAnimalId: animalId,
+        initiator,
+        process,
+        ...(selection && {
+          selection: { id: selection.id, type: selection.type },
+        }),
+      },
+    };
+    const rows: GenealogyRequest[] = [];
+    for (const child of children) {
+      const registeredChild = registered.get(child.id);
+      const linkId = registeredChild
+        ? registeredLinkId(candidate.animalId, child.id, 'PARENT')
+        : undefined;
+      if (registeredChild && linkId) {
+        const parents = await this.graph.confirmedParentIds(child.id, session);
+        if (parents.length !== 1 || parents[0] !== root.animalId)
+          throw new ConflictError(
+            'A child’s confirmed parents changed while opening the family process',
+          );
+        await this.ensureRequestSlotIsFree(linkId, at, session);
+      }
+      const approvals = [
+        ...new Map(
+          [root, candidate, ...(registeredChild ? [registeredChild] : [])]
+            .filter(({ ownerId }) => ownerId !== actorId)
+            .map(({ ownerId, animalId }) => [ownerId, { ownerId, animalId }]),
+        ).values(),
+      ];
+      const id = replacementChildRequestId(requestId, child.id);
+      process.children.push({
+        childId: child.id,
+        requestId: id,
+        status: approvals.length ? 'PENDING' : 'READY',
+      });
+      rows.push({
+        ...header,
+        _id: id,
+        recipientId: approvals[0]?.ownerId ?? actorId,
+        activeLinkId: linkId,
+        familyPartner: {
+          branchId: branch.id,
+          children: [child],
+          registeredChildren: registeredChild ? [registeredChild] : [],
+          initiatorAnimalId: animalId,
+          initiator,
+          approvals,
+          processId: requestId,
+        },
+      });
+    }
+    const target = animals.get(candidate.animalId)!;
+    if (process.children.some(({ status }) => status === 'PENDING')) {
+      header.replayInitialStatus = true;
+      header.familyPartner!.initiallyReadyChildIds = process.children
+        .filter(({ status }) => status === 'READY')
+        .map(({ childId }) => childId);
+    }
+    await this.branches.reservePartner(
+      available,
+      { requestId, candidate: registeredMember(target), expiresAt, process },
+      session,
+    );
+    await this.rows().insertOne(header, { session, ignoreUndefined: true });
+    await this.publish(rows, session);
+    if (process.children.every(({ status }) => status === 'READY')) {
+      await this.acceptFamilyPartner(header, target, animals, at, session);
+      return this.closeParentProcess(
+        header,
+        { status: 'ACCEPTED' },
+        at,
+        session,
+      );
+    }
+    return header;
   }
 
   private async hasPriorFirstParentConsent(
@@ -1182,8 +1344,11 @@ export class MongoGenealogyRequests
         throw new ConflictError(
           'There is already a pending request for this relationship',
         );
+      const resolving = pending.familyPartner?.processId
+        ? await this.parentProcess(pending, session)
+        : pending;
       await this.resolve(
-        pending,
+        resolving,
         {
           status: current.status,
           ...(current.closureReason && {
@@ -1204,6 +1369,7 @@ export class MongoGenealogyRequests
         receivedGenealogyNotice(row, recipient),
       ),
     );
+    if (!notices.length) return;
     await this.notices().insertMany(
       notices.map(({ received }) => received),
       { session },
@@ -1265,7 +1431,10 @@ export class MongoGenealogyRequests
       ],
     };
     const branchId = filter?.familyBranchId;
-    const scope: mongo.Filter<GenealogyRequest>[] = [owner];
+    const scope: mongo.Filter<GenealogyRequest>[] = [
+      owner,
+      { 'familyPartner.process': { $exists: false } },
+    ];
     if (pageAfter) scope.push(pageAfter);
     if (branchId)
       scope.push({
@@ -1280,7 +1449,7 @@ export class MongoGenealogyRequests
         expiresAt: { $gt: new Date().toISOString() },
       });
     const page = await this.rows()
-      .find(scope.length === 1 ? owner : { $and: scope }, majority)
+      .find({ $and: scope }, majority)
       .sort({ createdAt: -1, _id: -1 })
       .limit(limit)
       .toArray();
@@ -1295,14 +1464,18 @@ export class MongoGenealogyRequests
       const authorized =
         action === 'CANCEL'
           ? actorId === row.senderId
-          : approvals
-            ? !!approval
-            : actorId === row.recipientId;
+          : row.familyPartner?.process
+            ? false
+            : approvals
+              ? !!approval
+              : actorId === row.recipientId;
       if (!authorized)
         throw new ForbiddenError(
           'This participant cannot perform the requested genealogy action',
         );
       if (row.status !== 'PENDING') return row;
+      if (row.familyPartner?.processId || row.familyPartner?.process)
+        return this.actOnParentProcess(row, actorId, action, session);
       const ids = genealogyParticipants(row).map(({ animalId }) => animalId);
       const owners = await this.owners(ids, session);
       const at = new Date().toISOString();
@@ -1420,6 +1593,170 @@ export class MongoGenealogyRequests
     });
   }
 
+  private async parentProcess(row: GenealogyRequest, session: ClientSession) {
+    if (row.familyPartner?.process) return row;
+    const header = await this.rows().findOne(
+      {
+        _id: row.familyPartner!.processId,
+        'familyPartner.process': { $exists: true },
+      },
+      { session },
+    );
+    if (!header) throw unavailable();
+    return header;
+  }
+
+  private async actOnParentProcess(
+    row: GenealogyRequest,
+    actorId: string,
+    action: GenealogyAction,
+    session: ClientSession,
+  ) {
+    const header = await this.parentProcess(row, session);
+    const proposal = header.familyPartner!;
+    const process = proposal.process!;
+    const ids = genealogyParticipants(header).map(({ animalId }) => animalId);
+    const owners = await this.owners(ids, session);
+    let at = new Date().toISOString();
+    const state = genealogyRequestState(header, at, owners);
+    if (
+      state.status !== 'PENDING' ||
+      !(await this.hasCurrentProposal(header, session))
+    ) {
+      const outcome =
+        state.status !== 'PENDING'
+          ? state
+          : {
+              status: 'CANCELLED' as const,
+              closureReason: 'BRANCH_CHANGED' as const,
+            };
+      await this.closeParentProcess(header, outcome, at, session);
+      return (await this.rows().findOne({ _id: row._id }, { session }))!;
+    }
+    const animals = await this.animals(ids, session);
+    await this.fenceOwners(ids, animals, owners, session);
+    at = new Date().toISOString();
+    if (header.expiresAt <= at || action === 'CANCEL') {
+      await this.closeParentProcess(
+        header,
+        { status: header.expiresAt <= at ? 'EXPIRED' : 'CANCELLED' },
+        at,
+        session,
+      );
+      return (await this.rows().findOne({ _id: row._id }, { session }))!;
+    }
+    const approvals = row.familyPartner!.approvals!;
+    const approval = approvals.find(({ ownerId }) => ownerId === actorId)!;
+    if (approval.decision) {
+      if (approval.decision !== action)
+        throw new ConflictError('This tutor already recorded a decision');
+      return row;
+    }
+    approval.decision = action;
+    const responderName = await this.userName(actorId, session);
+    const updated = await this.rows().updateOne(
+      { _id: row._id, status: 'PENDING' },
+      { $set: { 'familyPartner.approvals': approvals, responderName } },
+      { session },
+    );
+    if (updated.modifiedCount !== 1)
+      throw new ConflictError('The genealogy request was already resolved');
+    row.responderName = responderName;
+    if (action === 'REJECT') {
+      await this.resolveRow(
+        row,
+        { status: 'REJECTED', responderName },
+        at,
+        session,
+      );
+      await this.closeParentProcess(
+        header,
+        { status: 'REJECTED' },
+        at,
+        session,
+      );
+      return { ...row, status: 'REJECTED' as const, resolvedAt: at };
+    }
+    if (approvals.every(({ decision }) => decision === 'ACCEPT')) {
+      const child = process.children.find(
+        ({ requestId }) => requestId === row._id,
+      );
+      if (!child) throw unavailable();
+      child.status = 'READY';
+      if (process.children.every(({ status }) => status === 'READY')) {
+        await this.acceptFamilyPartner(
+          header,
+          animals.get(header.target.animalId)!,
+          animals,
+          at,
+          session,
+        );
+        await this.closeParentProcess(
+          header,
+          { status: 'ACCEPTED' },
+          at,
+          session,
+        );
+        return { ...row, status: 'ACCEPTED' as const, resolvedAt: at };
+      }
+      const progress = await this.rows().updateOne(
+        { _id: header._id, status: 'PENDING' },
+        { $set: { 'familyPartner.process': process } },
+        { session },
+      );
+      if (progress.modifiedCount !== 1) throw unavailable();
+      await this.branches.updatePartnerProcess(
+        proposal.branchId,
+        process,
+        session,
+      );
+    }
+    await this.notices().insertOne(
+      genealogyPartialApprovalNotice(row, actorId, responderName, at),
+      { session },
+    );
+    return row;
+  }
+
+  private async closeParentProcess(
+    header: GenealogyRequest,
+    state: Resolution,
+    at: string,
+    session: ClientSession,
+  ) {
+    const process = header.familyPartner!.process!;
+    const children = await this.rows()
+      .find({ 'familyPartner.processId': header._id }, { session })
+      .toArray();
+    const childrenById = new Map(children.map((child) => [child._id, child]));
+    if (childrenById.size !== process.children.length) throw unavailable();
+    process.status = state.status;
+    const terminal: Resolution =
+      state.status === 'REJECTED' ||
+      (state.status === 'CANCELLED' && !state.closureReason)
+        ? { status: 'CANCELLED', closureReason: 'PROCESS_CLOSED' }
+        : state;
+    for (const member of process.children) {
+      const child = childrenById.get(member.requestId);
+      if (
+        !child ||
+        child.familyPartner?.children[0]?.id !== member.childId ||
+        (state.status === 'ACCEPTED' &&
+          (child.status !== 'PENDING' ||
+            !child.familyPartner.approvals?.every(
+              ({ decision }) => decision === 'ACCEPT',
+            )))
+      )
+        throw unavailable();
+      const resolved =
+        child.status === 'PENDING'
+          ? await this.resolveRow(child, terminal, at, session)
+          : child;
+      member.status = resolved.status;
+    }
+    return this.resolveRow(header, state, at, session);
+  }
+
   private async acceptFamilyPartner(
     row: GenealogyRequest,
     target: AnimalRow,
@@ -1436,7 +1773,15 @@ export class MongoGenealogyRequests
       throw new ConflictError(
         'The proposed family branch changed while pending',
       );
-    if (
+    if (proposal.process) {
+      for (const { animalId } of proposal.registeredChildren) {
+        const parents = await this.graph.confirmedParentIds(animalId, session);
+        if (parents.length !== 1 || parents[0] !== branch.root.id)
+          throw new ConflictError(
+            'A child’s confirmed parents changed while pending',
+          );
+      }
+    } else if (
       proposal.initiatorAnimalId &&
       proposal.children[0].type === 'REGISTERED'
     ) {
@@ -1499,7 +1844,8 @@ export class MongoGenealogyRequests
     return (
       branch.root.id === row.source.animalId &&
       !branch.partner &&
-      branch.pendingPartner?.requestId === row._id &&
+      branch.pendingPartner?.requestId ===
+        (row.familyPartner!.processId ?? row._id) &&
       branch.pendingPartner.candidate.id === row.target.animalId &&
       row.familyPartner!.children.every((proposed) => {
         const child = branch.children.find(({ id }) => id === proposed.id);
@@ -1755,7 +2101,18 @@ export class MongoGenealogyRequests
         { ...read, session },
       )
       .toArray();
-    for (const row of reserved) await this.releaseFamilyPartner(row, session);
+    for (const row of reserved) {
+      if (row.familyPartner?.process) {
+        await this.closeParentProcess(
+          row,
+          { status: 'CANCELLED', closureReason: 'OWNER_CHANGED' },
+          at,
+          session,
+        );
+      } else {
+        await this.releaseFamilyPartner(row, session);
+      }
+    }
     await this.rows().updateMany(
       { ...filter, expiresAt: { $gt: at } },
       {
@@ -1780,11 +2137,17 @@ export class MongoGenealogyRequests
       ...filter,
       status: 'PENDING' as const,
       expiresAt: { $lte: at },
+      'familyPartner.processId': { $exists: false },
     };
     const cursor = this.rows()
       .find(dueFilter, { ...read, session })
       .sort({ expiresAt: 1, _id: 1 });
-    const due = await (limit ? cursor.limit(limit) : cursor).toArray();
+    const candidates = await (limit ? cursor.limit(limit) : cursor).toArray();
+    for (const row of candidates) {
+      if (row.familyPartner?.process)
+        await this.closeParentProcess(row, { status: 'EXPIRED' }, at, session);
+    }
+    const due = candidates.filter((row) => !row.familyPartner?.process);
     if (!due.length) return;
     const result = await this.rows().updateMany(
       { ...dueFilter, _id: { $in: due.map(({ _id }) => _id) } },
@@ -1860,9 +2223,11 @@ export class MongoGenealogyRequests
     input: GenealogyRequestCommand,
     session?: ClientSession,
   ) {
-    const selectedChild = row.familyPartner?.initiatorAnimalId
-      ? row.familyPartner.children[0]
-      : undefined;
+    const selectedChild = row.familyPartner?.process
+      ? row.familyPartner.selection
+      : row.familyPartner?.initiatorAnimalId
+        ? row.familyPartner.children[0]
+        : undefined;
     const same =
       'candidateAnimalId' in input
         ? !!row.familyPartner &&
@@ -1899,6 +2264,26 @@ export class MongoGenealogyRequests
       const original = { ...row };
       delete original.resolvedAt;
       delete original.closureReason;
+      if (row.familyPartner?.process) {
+        const { process, initiallyReadyChildIds } = row.familyPartner;
+        return {
+          ...original,
+          status: 'PENDING' as const,
+          familyPartner: {
+            ...row.familyPartner,
+            process: {
+              ...process,
+              status: 'PENDING' as const,
+              children: process.children.map((child) => ({
+                ...child,
+                status: initiallyReadyChildIds?.includes(child.childId)
+                  ? ('READY' as const)
+                  : ('PENDING' as const),
+              })),
+            },
+          },
+        };
+      }
       return {
         ...original,
         status: 'PENDING' as const,
@@ -2042,10 +2427,27 @@ export class MongoGenealogyRequests
     at: string,
     session: ClientSession,
   ) {
+    return row.familyPartner?.process
+      ? this.closeParentProcess(row, state, at, session)
+      : this.resolveRow(row, state, at, session);
+  }
+
+  private async resolveRow(
+    row: GenealogyRequest,
+    state: Resolution,
+    at: string,
+    session: ClientSession,
+  ) {
     const update = await this.rows().updateOne(
       { _id: row._id, status: 'PENDING' },
       {
-        $set: { ...state, resolvedAt: at },
+        $set: {
+          ...state,
+          resolvedAt: at,
+          ...(row.familyPartner?.process && {
+            'familyPartner.process': row.familyPartner.process,
+          }),
+        },
         $unset: { activeLinkId: '' },
       },
       { session },
@@ -2055,7 +2457,9 @@ export class MongoGenealogyRequests
     if (state.status !== 'ACCEPTED')
       await this.releaseFamilyPartner(row, session);
     const resolved = { ...row, ...state, resolvedAt: at };
-    const notices = genealogyResolutionNotices(resolved, state.status, at);
+    const notices = row.familyPartner?.process
+      ? []
+      : genealogyResolutionNotices(resolved, state.status, at);
     if (notices.length) await this.notices().insertMany(notices, { session });
     return resolved;
   }
@@ -2064,7 +2468,7 @@ export class MongoGenealogyRequests
     row: GenealogyRequest,
     session: ClientSession,
   ) {
-    if (row.familyPartner)
+    if (row.familyPartner && !row.familyPartner.processId)
       await this.branches.releasePartner(
         row.familyPartner.branchId,
         row._id,

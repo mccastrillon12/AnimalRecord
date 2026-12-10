@@ -1,5 +1,8 @@
 # Flutter · Completar la pareja con una cría manual
 
+Este ejemplo usa una única cría. Para incluir a las crías elegibles de una
+rama con varias, sigue el [proceso conjunto](./frontend-genealogy-branch-parent-approvals.md).
+
 Desde **Pareja 1** en la rama de Athena, usa **Buscar ID** para seleccionar
 al Silvestre registrado. Conserva el `id` de la rama y el `id` manual de
 Pelos en `children`.
@@ -19,8 +22,8 @@ Idempotency-Key: <uuid>
 
 - Envía `manualChildId` para una cría `MANUAL` de la rama de origen con
   Athena como único progenitor. Para una cría `REGISTERED`, usa
-  `childAnimalId`. Cada solicitud selecciona un solo ID de cría e integra
-  la filiación en la aceptación de la pareja.
+  `childAnimalId`. La rama determina cuáles crías tienen un lugar parental
+  disponible.
 - En `PENDING`, usa `pendingPartner.candidate` para mostrar a Silvestre
   como propuesta. Sigue dibujando la filiación de Pelos desde el
   `parentIds` vigente. Si Silvestre pertenece al mismo tutor, la API
@@ -35,8 +38,7 @@ Idempotency-Key: <uuid>
 - Tras `ACCEPTED`, recarga
   `GET /animals/{animalId}/genealogy/family-branches`. En los árboles de
   Athena y Silvestre, la rama y Pelos conservan sus IDs. Pelos devuelve
-  `parentIds: ["<athenaId>", "<silvestreId>"]`. Las otras crías conservan
-  su propia filiación. Usa el árbol de origen para gestionar la ficha
+  `parentIds: ["<athenaId>", "<silvestreId>"]`. Usa el árbol de origen para gestionar la ficha
   manual y `readOnly` para controlar la edición compartida.
 
 Repite el envío con el mismo cuerpo y la misma clave si hay un fallo de

@@ -139,7 +139,9 @@ export function genealogyResolutionNotices(
   const child = request.familyChild?.member;
   const partner = request.familyPartner;
   const subject = partner
-    ? `agregar a ${target.name} como segundo progenitor en la rama de ${source.name}`
+    ? partner.processId
+      ? `confirmar a ${target.name} como progenitor de ${partner.children[0].name}`
+      : `agregar a ${target.name} como segundo progenitor en la rama de ${source.name}`
     : child
       ? `agregar a ${child.name} como cría de ${proposedParents(request)}`
       : `enlazar a ${source.name} y ${target.name}`;

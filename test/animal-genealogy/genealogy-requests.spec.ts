@@ -28,6 +28,7 @@ import type { MongoFamilyBranches } from '../../src/context/animal-genealogy/inf
 import {
   openPartnerSlot,
   type FamilyBranch,
+  type FamilyParentProcess,
   type PendingFamilyPartner,
 } from '../../src/context/animal-genealogy/domain/family-branch';
 import type { RegisteredGenealogyLink } from '../../src/context/animal-genealogy/domain/registered-genealogy';
@@ -286,6 +287,13 @@ function fixture() {
     appendApprovedChild,
     reservePartner,
     releasePartner,
+    updatePartnerProcess: jest.fn(
+      (id: string, process: FamilyParentProcess) => {
+        const current = branchRows.get(id)!;
+        current.pendingPartner!.process = structuredClone(process);
+        return Promise.resolve();
+      },
+    ),
     confirmPartner,
     confirmReplacementChild,
     fenceChildProposal: () => Promise.resolve(),
@@ -415,6 +423,7 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
     key: number,
     branch = openBranchId,
     inviteChildrenSeparately?: boolean,
+    childAnimalId?: string,
   ) =>
     request(app.getHttpServer())
       .post(
@@ -426,12 +435,23 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
       )
       .set('Authorization', 'Bearer ' + actor)
       .set('Idempotency-Key', uuid(key))
-      .send({ candidateAnimalId: target, inviteChildrenSeparately });
+      .send({
+        candidateAnimalId: target,
+        inviteChildrenSeparately,
+        childAnimalId,
+      });
 
   it('reserves only the selected branch, sends one notice and confirms its children on approval', async () => {
     const chosen = openBranch();
+    chosen.children.shift();
+    f.confirmedParentIds.mockResolvedValue([source]);
     const other = openBranch(uuid(6), false);
-    const pending = await askForPartner(23).expect(201);
+    const pending = await askForPartner(
+      23,
+      chosen.id,
+      undefined,
+      another,
+    ).expect(201);
     const id = idOf(pending);
     expect(pending.body).toMatchObject({
       status: 'PENDING',
@@ -447,8 +467,11 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
       genealogyRequestId: id,
       title: 'Solicitud para completar una rama familiar',
     });
-    await askForPartner(23).expect(200, pending.body);
-    await askForPartner(24).expect(409);
+    await askForPartner(23, chosen.id, undefined, another).expect(
+      200,
+      pending.body,
+    );
+    await askForPartner(24, chosen.id, undefined, another).expect(409);
     expect(f.outbox).toHaveLength(1);
     expect(f.confirmPartner).not.toHaveBeenCalled();
     await decide(id, actor, 'ACCEPT').expect(403);
@@ -471,6 +494,108 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
     expect(f.branchRows.get(chosen.id)?.pendingPartner).toBeUndefined();
     expect(f.branchRows.get(other.id)).toEqual(other);
   });
+
+  it.each([2, 5])(
+    'includes all %i eligible children and waits for every decision',
+    async (count) => {
+      const branch = openBranch(openBranchId, false);
+      const childIds = Array.from({ length: count }, (_, i) => uuid(100 + i));
+      const tutorFor = (i: number) =>
+        i < 3 ? 'siblings-tutor' : `child-tutor-${i}`;
+      for (const [i, id] of childIds.entries()) {
+        const ownerId = tutorFor(i);
+        f.controls.push({
+          animalId: id,
+          ownerId,
+          ownershipVersion: 1,
+          transferLock: undefined,
+        });
+        f.animals.push({
+          id,
+          ownerId,
+          name: `Cría ${i}`,
+          code: `AR-TEST${i}`,
+          sex: 'Macho',
+        });
+      }
+      branch.children = childIds.map((id, i) => ({
+        id,
+        type: 'REGISTERED',
+        name: `Cría ${i}`,
+        parentIds: [source],
+      }));
+      const alreadyConfirmed = {
+        id: uuid(119),
+        type: 'MANUAL' as const,
+        name: 'Otra cría',
+        parentIds: [source, uuid(118)],
+      };
+      branch.children.push(alreadyConfirmed);
+      f.confirmedParentIds.mockResolvedValue([source]);
+      const fromChild = count === 5;
+      const initiator = fromChild ? childIds[4] : source;
+      const sender = fromChild ? tutorFor(4) : actor;
+      const ask = () =>
+        request(app.getHttpServer())
+          .post(
+            `/animals/${initiator}/genealogy/family-branches/${branch.id}/partner-requests`,
+          )
+          .set('Authorization', `Bearer ${sender}`)
+          .set('Idempotency-Key', uuid(120))
+          .send({
+            candidateAnimalId: target,
+            ...(fromChild && { childAnimalId: initiator }),
+          });
+      const created = await ask().expect(201);
+      const processId = idOf(created);
+      const process = f.stored(processId).familyPartner!.process!;
+      expect(process.children.map(({ childId }) => childId)).toEqual(childIds);
+      await ask().expect(200, created.body);
+      await get(tutorFor(0), processId).expect(200);
+      await decide(processId, recipient, 'ACCEPT').expect(403);
+      expect(
+        f.notices.filter((notice) => notice.userId === tutorFor(0)),
+      ).toHaveLength(Math.min(count, 3));
+      for (const [index, entry] of process.children.entries()) {
+        for (const owner of [actor, recipient, tutorFor(index)].filter(
+          (candidate) => candidate !== sender,
+        )) {
+          expect(
+            f.branchRows
+              .get(branch.id)
+              ?.children.filter(({ id }) => childIds.includes(id))
+              .every(({ parentIds }) => parentIds?.length === 1),
+          ).toBe(true);
+          await decide(entry.requestId, owner, 'ACCEPT').expect(200);
+        }
+        if (index < count - 1) {
+          expect(
+            f.stored(processId).familyPartner?.process?.children[index].status,
+          ).toBe('READY');
+          expect(
+            f.branchRows.get(branch.id)?.pendingPartner?.process?.status,
+          ).toBe('PENDING');
+          expect(f.confirmPartner).not.toHaveBeenCalled();
+        }
+      }
+      expect(f.confirmPartner).toHaveBeenCalledTimes(1);
+      expect(
+        f.branchRows.get(branch.id)?.children.map(({ parentIds }) => parentIds),
+      ).toEqual([
+        ...childIds.map(() => [source, target]),
+        alreadyConfirmed.parentIds,
+      ]);
+      await ask().expect(200, created.body);
+      await get(sender, processId)
+        .expect(200)
+        .expect(({ body }) =>
+          expect(body).toMatchObject({
+            status: 'ACCEPTED',
+            familyPartner: { process: { status: 'ACCEPTED' } },
+          }),
+        );
+    },
+  );
 
   it.each(['REGISTERED', 'MANUAL'] as const)(
     'requests consent from the existing child’s tutor after completing a %s parent',
@@ -681,6 +806,7 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
 
   it('reopens the slot on rejection, cancellation and expiration without dropping children', async () => {
     const chosen = openBranch();
+    f.confirmedParentIds.mockResolvedValue([source]);
     const assertOpen = () => {
       const current = f.branchRows.get(chosen.id);
       expect(current).toMatchObject({
@@ -690,7 +816,18 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
       expect(current?.pendingPartner).toBeUndefined();
     };
     const rejected = idOf(await askForPartner(23).expect(201));
-    await decide(rejected, recipient, 'REJECT').expect(200);
+    const rejectedChildren =
+      f.stored(rejected).familyPartner!.process!.children;
+    await decide(rejectedChildren[0].requestId, recipient, 'ACCEPT').expect(
+      200,
+    );
+    await decide(rejectedChildren[1].requestId, recipient, 'REJECT').expect(
+      200,
+    );
+    expect(f.stored(rejected).familyPartner?.process).toMatchObject({
+      status: 'REJECTED',
+      children: [{ status: 'CANCELLED' }, { status: 'REJECTED' }],
+    });
     assertOpen();
     const cancelled = idOf(await askForPartner(24).expect(201));
     await cancel(cancelled, actor).expect(200);
@@ -705,6 +842,7 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
 
   it('reopens a reserved slot when a registered child is transferred', async () => {
     const chosen = openBranch();
+    f.confirmedParentIds.mockResolvedValue([source]);
     const id = idOf(await askForPartner(23).expect(201));
     f.controls[2].ownershipVersion++;
     await f.store.closeForOwnershipChange(
@@ -717,7 +855,14 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
       status: 'CANCELLED',
       closureReason: 'OWNER_CHANGED',
     });
-    await decide(id, recipient, 'ACCEPT').expect(409);
+    const process = f.stored(id).familyPartner!.process!;
+    for (const child of process.children) {
+      expect(f.stored(child.requestId)).toMatchObject({
+        status: 'CANCELLED',
+        closureReason: 'OWNER_CHANGED',
+      });
+      await decide(child.requestId, recipient, 'ACCEPT').expect(409);
+    }
     expect(f.branchRows.get(chosen.id)?.pendingPartner).toBeUndefined();
     expect(f.branchRows.get(chosen.id)?.children).toEqual(chosen.children);
     expect(f.confirmPartner).not.toHaveBeenCalled();
@@ -819,7 +964,7 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
     const branch = openBranch();
     f.controls[2].ownerId = f.animals[2].ownerId = 'child-tutor';
     branch.children[0].parentIds = [source, uuid(9)];
-    const pending = await askForPartner(31, branch.id).expect(201);
+    const pending = await askForPartner(31, branch.id, true).expect(201);
     expect(pending.body).toMatchObject({
       familyPartner: {
         inviteChildrenSeparately: true,
@@ -851,7 +996,7 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
       [source, uuid(9)],
       [source, target],
     ]);
-    await askForPartner(31, branch.id).expect(200, pending.body);
+    await askForPartner(31, branch.id, true).expect(200, pending.body);
   });
 
   it('notifies the other tutor and only confirms a registered child when that tutor accepts', async () => {
