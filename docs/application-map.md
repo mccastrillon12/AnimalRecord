@@ -56,9 +56,11 @@ persisten en `users.weightPreferences`. La exportación lee un corte consistente
 del historial propio. [Plan del módulo](./animal-weight-plan.md).
 
 El cierre de un traspaso `direct-s3` importa `CalendarStorageModule` para
-copiar los eventos futuros en la misma transacción de propiedad. Agenda
-agrupa por evento original y traspaso y vincula las copias al período del
-destinatario. El índice usa tutor, animal asociado y fecha de inicio.
+dividir las citas que aún no han terminado en la transacción de propiedad.
+Agenda agrupa las copias por evento original y traspaso y las vincula al
+período del destinatario. El original pierde la asociación transferida y
+sale de la agenda cuando pierde la última. El índice usa tutor, animal
+asociado y fecha de inicio.
 
 `DewormingModule` usa el peso vigente de la ficha, la política de acceso y
 el coordinador de escrituras de `AnimalModule`. Valida el tipo de producto

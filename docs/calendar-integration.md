@@ -6,11 +6,11 @@ las rutas de este documento. Reutiliza el cliente HTTP autenticado, el selector
 de animales propios y los componentes de notificaciones de la app.
 
 El usuario puede crear, consultar, editar y eliminar eventos manuales de su
-agenda, con cero, uno o varios animales propios. La agenda del creador conserva
-el evento, el nombre y las notas tras un traspaso. La asociación deja de aparecer
-al terminar el período de propiedad, incluso si el mismo usuario vuelve a
-adquirir el animal. Al confirmarse el traspaso, Agenda agrega al destinatario
-las copias de los eventos futuros de los animales aceptados.
+agenda, con cero, uno o varios animales propios. Al confirmarse un traspaso,
+las citas que aún no han terminado se copian al destinatario con los animales
+aceptados. El original conserva las demás asociaciones vigentes y sale de la
+agenda del tutor anterior cuando pierde la última. Las citas terminadas quedan
+en la agenda anterior y sus asociaciones siguen ligadas a su período de propiedad.
 [Guía de integración de citas transferidas](./frontend-calendar-transfer-events.md).
 Los recordatorios de próximas dosis siguen en el flujo de
 vacunación. «Compartir con» queda fuera de esta primera versión.

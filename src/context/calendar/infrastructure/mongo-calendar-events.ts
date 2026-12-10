@@ -170,7 +170,10 @@ export class MongoCalendarEvents implements OnModuleInit {
       majority,
     );
     if (!row) throw missing();
-    return this.view(ownerId, row);
+    const event = await this.view(ownerId, row);
+    if (!this.showEvent(row, event.animalIds.length, new Date().toISOString()))
+      throw missing();
+    return event;
   }
 
   async copyForOwnershipChange(
@@ -195,7 +198,7 @@ export class MongoCalendarEvents implements OnModuleInit {
       {
         ownerId,
         deletedAt: { $exists: false },
-        startsAt: { $gt: effectiveAt },
+        endsAt: { $gt: effectiveAt },
         associations: { $elemMatch: { animalId, ownershipVersion } },
       },
       {
@@ -211,11 +214,18 @@ export class MongoCalendarEvents implements OnModuleInit {
           endDate: 1,
           timeZone: 1,
           reminder: 1,
+          associations: 1,
+          version: 1,
         },
       },
     );
     const association = { animalId, ownershipVersion: ownershipVersion + 1 };
-    for await (const { _id: sourceId, ...fields } of upcoming) {
+    for await (const {
+      _id: sourceId,
+      associations,
+      version,
+      ...fields
+    } of upcoming) {
       const identity = JSON.stringify([
         'calendar-transfer',
         transferId,
@@ -261,6 +271,29 @@ export class MongoCalendarEvents implements OnModuleInit {
           { session },
         );
       }
+
+      const remaining = associations.filter(
+        (entry) =>
+          entry.animalId !== animalId ||
+          entry.ownershipVersion !== ownershipVersion,
+      );
+      const saved = await rows.updateOne(
+        { _id: sourceId, ownerId, version, deletedAt: { $exists: false } },
+        {
+          $set: {
+            associations: remaining,
+            updatedAt: effectiveAt,
+            ...(!remaining.length && {
+              deletedAt: effectiveAt,
+              reminderJobs: [],
+            }),
+          },
+          ...(!remaining.length && { $unset: { nextReminderAt: '' } }),
+          $inc: { version: 1 },
+        },
+        { session },
+      );
+      if (saved.matchedCount !== 1) throw changed();
     }
   }
 
@@ -284,33 +317,57 @@ export class MongoCalendarEvents implements OnModuleInit {
         },
       ],
     };
-    const page = after && {
-      $or: [
-        { startsAt: { $gt: after.startsAt } },
-        { startsAt: after.startsAt, _id: { $gt: after.id } },
-      ],
-    };
-    const rows = await this.rows()
-      .find(
-        {
-          ownerId,
-          deletedAt: { $exists: false },
-          ...(page ? { $and: [overlap, page] } : overlap),
-        },
-        majority,
-      )
-      .sort({ startsAt: 1, _id: 1 })
-      .limit(limit + 1)
-      .toArray();
-    const selected = rows.slice(0, limit);
-    const animals = await this.visibleAnimals(ownerId, selected);
-    const tail = selected[selected.length - 1];
+    const at = new Date().toISOString();
+    const selected: {
+      row: EventRow;
+      event: ReturnType<MongoCalendarEvents['present']>;
+    }[] = [];
+    let cursor = after;
+    while (selected.length <= limit) {
+      const page = cursor && {
+        $or: [
+          { startsAt: { $gt: cursor.startsAt } },
+          { startsAt: cursor.startsAt, _id: { $gt: cursor.id } },
+        ],
+      };
+      const rows = await this.rows()
+        .find(
+          {
+            ownerId,
+            deletedAt: { $exists: false },
+            ...(page ? { $and: [overlap, page] } : overlap),
+          },
+          majority,
+        )
+        .sort({ startsAt: 1, _id: 1 })
+        .limit(limit + 1)
+        .toArray();
+      const animals = await this.visibleAnimals(ownerId, rows);
+      for (const row of rows) {
+        const event = this.present(row, animals);
+        if (this.showEvent(row, event.animalIds.length, at))
+          selected.push({ row, event });
+      }
+      if (rows.length <= limit) break;
+      const last = rows[rows.length - 1];
+      cursor = { startsAt: last.startsAt, id: last._id };
+    }
+    const tail = selected[limit - 1]?.row;
     return {
-      items: selected.map((row) => this.present(row, animals)),
-      ...(rows.length > limit && {
+      items: selected.slice(0, limit).map(({ event }) => event),
+      ...(selected.length > limit && {
         after: { startsAt: tail.startsAt, id: tail._id },
       }),
     };
+  }
+
+  private showEvent(row: EventRow, visibleAnimalCount: number, at: string) {
+    // Before transfers removed associations, the sender could keep a future appointment with only stale ownership stamps.
+    return (
+      row.endsAt <= at ||
+      row.associations.length === 0 ||
+      visibleAnimalCount > 0
+    );
   }
 
   async update(
@@ -412,7 +469,13 @@ export class MongoCalendarEvents implements OnModuleInit {
         { ...read, session },
       );
       if (!row) return;
-      const future = row.reminderJobs.filter((job) => job.at > at);
+      const visible = await this.visibleAnimals(row.ownerId, [row], session);
+      const show = this.showEvent(
+        row,
+        this.present(row, visible).animalIds.length,
+        at,
+      );
+      const future = show ? row.reminderJobs.filter((job) => job.at > at) : [];
       await this.rows().updateOne(
         { _id: id },
         {
@@ -424,6 +487,7 @@ export class MongoCalendarEvents implements OnModuleInit {
         },
         { session },
       );
+      if (!show) return;
       const db = this.db();
       for (const job of row.reminderJobs) {
         if (job.at > at || job.expiresAt <= at) continue;
@@ -486,6 +550,19 @@ export class MongoCalendarEvents implements OnModuleInit {
       )
     )
       return false;
+    const visible = await this.visibleAnimals(
+      notice.userId,
+      [current],
+      session,
+    );
+    if (
+      !this.showEvent(
+        current,
+        this.present(current, visible).animalIds.length,
+        at,
+      )
+    )
+      return false;
     const fenced = await this.rows().updateOne(
       { ...filter, version: current.version },
       { $inc: { pushFence: 1 } },
@@ -529,7 +606,11 @@ export class MongoCalendarEvents implements OnModuleInit {
     return associations;
   }
 
-  private async visibleAnimals(ownerId: string, rows: EventRow[]) {
+  private async visibleAnimals(
+    ownerId: string,
+    rows: EventRow[],
+    session?: ClientSession,
+  ) {
     const ids = [
       ...new Set(
         rows.flatMap(({ associations }) =>
@@ -542,18 +623,19 @@ export class MongoCalendarEvents implements OnModuleInit {
       AnimalSummary & { ownershipVersion: number }
     >();
     if (!ids.length) return visible;
+    const options = session ? { ...read, session } : majority;
     const names = await this.db()
       .collection<AnimalSummary & { ownerId: string }>('animals')
       .find(
         { id: { $in: ids }, ownerId },
-        { ...majority, projection: { _id: 0, id: 1, name: 1, code: 1 } },
+        { ...options, projection: { _id: 0, id: 1, name: 1, code: 1 } },
       )
       .toArray();
     const versions = await this.controls()
       .find(
         { animalId: { $in: ids }, ownerId },
         {
-          ...majority,
+          ...options,
           projection: { animalId: 1, ownershipVersion: 1 },
         },
       )
