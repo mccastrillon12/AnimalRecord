@@ -7660,6 +7660,18 @@ describe('Agenda on a per-animal ownership commit', () => {
         animalIds,
         ready,
       );
+      const { event: individual } = await calendar.create(
+        otpActor,
+        id(502),
+        calendarFields({
+          name: 'Cita individual en curso',
+          allDay: true,
+          startDate: '2099-01-01',
+          endDate: '2099-01-02',
+        }),
+        [moved[0]],
+        ready,
+      );
       await calendar.create(
         otpActor,
         id(501),
@@ -7713,7 +7725,15 @@ describe('Agenda on a per-animal ownership commit', () => {
       );
       expect(await recipientEvents()).toEqual([]);
       await finish(moved[0]);
-      const [copy] = await recipientEvents();
+      const receivedFirst = await recipientEvents();
+      expect(receivedFirst).toHaveLength(2);
+      expect(
+        receivedFirst.find(({ name }) => name === individual.name),
+      ).toMatchObject({ animalIds: [moved[0]] });
+      await expect(calendar.find(otpActor, individual.id)).rejects.toThrow(
+        'Calendar event was not found',
+      );
+      const copy = receivedFirst.find(({ name }) => name === original.name)!;
       expect(copy).toMatchObject({
         name: original.name,
         startDate: '2099-01-03',
@@ -7760,22 +7780,22 @@ describe('Agenda on a per-animal ownership commit', () => {
 
       for (const animalId of moved.slice(1)) await finish(animalId);
       await finish(moved[0]);
-      expect(await recipientEvents()).toEqual([
-        expect.objectContaining({
-          id: copy.id,
-          name: 'Control confirmado',
-          notes: 'Nota propia',
-          reminder: { enabled: false, daysBefore: [] },
-          animalIds: moved,
-          version: 6,
-        }),
-      ]);
+      const receivedLast = await recipientEvents();
+      expect(receivedLast).toHaveLength(2);
+      expect(receivedLast.find(({ id }) => id === copy.id)).toMatchObject({
+        id: copy.id,
+        name: 'Control confirmado',
+        notes: 'Nota propia',
+        reminder: { enabled: false, daysBefore: [] },
+        animalIds: moved,
+        version: 6,
+      });
       await expect(calendar.find(otpActor, original.id)).resolves.toMatchObject(
         {
           name: original.name,
           notes: original.notes,
           animalIds: retained,
-          version: original.version,
+          version: original.version + moved.length,
         },
       );
     } finally {

@@ -43,6 +43,7 @@ type Update = {
   $set?: Row;
   $unset?: Row;
   $inc?: Record<string, number>;
+  $push?: Row;
   $setOnInsert?: Row;
 };
 function matches(row: Row, filter: Row): boolean {
@@ -58,10 +59,16 @@ function matches(row: Row, filter: Row): boolean {
       $gt?: string;
       $lt?: string;
       $lte?: string;
+      $elemMatch?: Row;
     };
     if (checks.$exists !== undefined) return key in row === checks.$exists;
     if (checks.$in) return checks.$in.includes(row[key]);
     const found = row[key];
+    if (checks.$elemMatch)
+      return (
+        Array.isArray(found) &&
+        found.some((entry: Row) => matches(entry, checks.$elemMatch!))
+      );
     if (typeof found !== 'string') return false;
     if (checks.$gt !== undefined) return found > checks.$gt;
     if (checks.$lt !== undefined) return found < checks.$lt;
@@ -117,6 +124,8 @@ function fixture() {
             delete row[field];
           for (const [field, by] of Object.entries(change.$inc ?? {}))
             row[field] = Number(row[field] ?? 0) + by;
+          for (const [field, value] of Object.entries(change.$push ?? {}))
+            (row[field] as unknown[]).push(structuredClone(value));
         };
         return {
           listIndexes: () => ({ toArray: () => Promise.resolve([]) }),
@@ -124,8 +133,23 @@ function fixture() {
             Promise.resolve(indexes.push(options.name)),
           findOne: (filter: Row) =>
             Promise.resolve(structuredClone(findOne(filter) ?? null)),
-          find: (filter: Row) => {
+          find: (
+            filter: Row,
+            options?: { projection?: Record<string, number> },
+          ) => {
             let selection = table(name).filter((row) => matches(row, filter));
+            if (options?.projection) {
+              const projection = options.projection;
+              selection = selection.map((row) =>
+                Object.fromEntries(
+                  Object.entries(row).filter(([key]) =>
+                    key === '_id'
+                      ? projection._id !== 0
+                      : projection[key] === 1,
+                  ),
+                ),
+              );
+            }
             const cursor = {
               sort: (by: Record<string, number>) => {
                 selection.sort((a, b) =>
@@ -144,6 +168,10 @@ function fixture() {
                 return cursor;
               },
               toArray: () => Promise.resolve(structuredClone(selection)),
+              [Symbol.asyncIterator]: () => {
+                const iterator = structuredClone(selection)[Symbol.iterator]();
+                return { next: () => Promise.resolve(iterator.next()) };
+              },
             };
             return cursor;
           },
@@ -256,6 +284,8 @@ describe('Calendar event routes and reminder persistence with simulated Mongo', 
     reply.body as {
       id: string;
       animalIds: string[];
+      name: string;
+      notes: string;
       version: number;
       nextCursor?: string;
       items?: { id: string }[];
@@ -365,6 +395,149 @@ describe('Calendar event routes and reminder persistence with simulated Mongo', 
         f.table('animal_ownership_controls')[0].ownershipVersion = 3;
         expect(bodyOf(await get(path).expect(200)).animalIds).toEqual([luna]);
       });
+  });
+
+  it('splits active appointments across agendas and retires an individual original atomically', async () => {
+    const shared = bodyOf(
+      await post(31)
+        .send({
+          ...allDay,
+          animalIds: [thor, luna],
+          notes: 'Llevar resultados',
+          reminder: { enabled: true, daysBefore: [0] },
+        })
+        .expect(201),
+    );
+    const individual = bodyOf(
+      await post(32)
+        .send({
+          ...timed,
+          animalIds: [thor],
+          reminder: { enabled: true, daysBefore: [1] },
+        })
+        .expect(201),
+    );
+    const finished = bodyOf(
+      await post(33)
+        .send({
+          ...timed,
+          name: 'Consulta anterior',
+          startsAt: '2020-01-13T15:00:00.000Z',
+          endsAt: '2020-01-13T16:00:00.000Z',
+          animalIds: [thor],
+        })
+        .expect(201),
+    );
+    const personal = bodyOf(
+      await post(34)
+        .send({ ...timed, name: 'Personal', animalIds: [] })
+        .expect(201),
+    );
+    const at = '2099-01-14T12:00:00.000Z';
+    const finish = (abort = false) =>
+      f.connection.transaction(async (session) => {
+        await f.events.copyForOwnershipChange(
+          {
+            transferId: uuid(40),
+            animalId: thor,
+            ownerId: owner,
+            recipientId: other,
+            ownershipVersion: 1,
+            id: uuid(41),
+            periodId: uuid(42),
+          },
+          at,
+          session,
+          f.connection,
+        );
+        if (abort) throw new Error('Ownership write failed');
+        f.table('animals')[0].ownerId = other;
+        Object.assign(f.table('animal_ownership_controls')[0], {
+          ownerId: other,
+          ownershipVersion: 2,
+        });
+      });
+    const query = { from: '2099-01-13', to: '2099-01-17' };
+    await expect(finish(true)).rejects.toThrow('Ownership write failed');
+    expect(
+      bodyOf(await get(base, other).query(query).expect(200)).items,
+    ).toEqual([]);
+    await get(`${base}/${individual.id}`).expect(200);
+    await finish();
+    await finish();
+    const recipient = bodyOf(
+      await get(base, other).query(query).expect(200),
+    ).items!;
+    expect(recipient).toMatchObject([
+      {
+        name: shared.name,
+        notes: shared.notes,
+        animalIds: [thor],
+        reminder: { enabled: true, daysBefore: [0] },
+      },
+      {
+        name: individual.name,
+        animalIds: [thor],
+        reminder: { enabled: true, daysBefore: [1] },
+      },
+    ]);
+    const sender = bodyOf(await get(base).query(query).expect(200)).items!;
+    expect(sender.map(({ id }) => id)).toEqual([shared.id, personal.id]);
+    await get(`${base}/${finished.id}`).expect(200);
+    expect(bodyOf(await get(`${base}/${shared.id}`).expect(200))).toMatchObject(
+      { animalIds: [luna], version: shared.version + 1 },
+    );
+    await get(`${base}/${individual.id}`).expect(404);
+    expect(
+      f.table('calendar_events').find(({ _id }) => _id === individual.id),
+    ).toMatchObject({ deletedAt: at, reminderJobs: [] });
+    expect(
+      f.table('calendar_events').find(({ _id }) => _id === individual.id),
+    ).not.toHaveProperty('nextReminderAt');
+  });
+
+  it('skips a legacy orphan with stale stamps when paging through future events', async () => {
+    const orphan = bodyOf(
+      await post(31)
+        .send({ ...timed, animalIds: [thor] })
+        .expect(201),
+    );
+    const kept = bodyOf(
+      await post(32)
+        .send({
+          ...timed,
+          startsAt: '2099-01-15T21:00:00.000Z',
+          endsAt: '2099-01-15T22:00:00.000Z',
+          animalIds: [luna],
+        })
+        .expect(201),
+    );
+    const personal = bodyOf(
+      await post(33)
+        .send({
+          ...timed,
+          startsAt: '2099-01-15T22:00:00.000Z',
+          endsAt: '2099-01-15T23:00:00.000Z',
+        })
+        .expect(201),
+    );
+    f.table('animals')[0].ownerId = other;
+    Object.assign(f.table('animal_ownership_controls')[0], {
+      ownerId: other,
+      ownershipVersion: 2,
+    });
+    await get(`${base}/${orphan.id}`).expect(404);
+    const query = { from: '2099-01-15', to: '2099-01-16', limit: 1 };
+    const page = bodyOf(await get(base).query(query).expect(200));
+    expect(page.items?.map(({ id }) => id)).toEqual([kept.id]);
+    expect(page.nextCursor).toBeDefined();
+    const next = bodyOf(
+      await get(base)
+        .query({ ...query, cursor: page.nextCursor })
+        .expect(200),
+    );
+    expect(next.items?.map(({ id }) => id)).toEqual([personal.id]);
+    expect(next.nextCursor).toBeUndefined();
   });
 
   it('rejects an unsupported interval, malformed dates and sharing fields', async () => {

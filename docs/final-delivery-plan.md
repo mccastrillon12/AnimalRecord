@@ -8,6 +8,20 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-10. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Reparto de citas de Agenda durante el traspaso, 2026-12-10.** Base
+  `24d6587` en `fix/genealogy-branch-parent-approvals`. En la transacción del
+  cambio de dueño, se copian las citas que aún no han terminado y se retira
+  la asociación transferida del original. La cita compartida conserva sus
+  demás animales y el original individual se retira junto con sus avisos
+  pendientes. Las lecturas filtran los eventos anteriores que aún no terminan
+  y quedaron con asociaciones vencidas en su totalidad. Pasaron compilación,
+  ESLint, 60 pruebas de Agenda y avisos, y la integración local con MongoDB
+  para la copia de cinco de diez animales, la cita individual en curso, el
+  rollback y los reintentos.
+  **Siguiente.** Validar tras desplegar con una cita compartida y una
+  individual; identificar el traspaso reportado si requiere recuperar
+  copias que faltan. [Guía de Flutter](./frontend-calendar-transfer-events.md).
+
 - **Sexo en las lecturas de Genealogía, 2026-12-10.** Base `ded6387` en
   `fix/genealogy-branch-parent-approvals`. La ficha conectada, los vínculos
   registrados, los miembros de ramas y la búsqueda por código muestran el
