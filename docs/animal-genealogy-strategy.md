@@ -217,14 +217,18 @@ ruta, `animalId` sigue siendo el animal propio que abrió el árbol y
   la cría como destino y `via={uuidDeLaPareja}`. Para varios intermedios,
   mandar sus UUID separados por comas en orden. Se admiten hasta tres
   intermedios distintos y cada salto debe tener un vínculo confirmado.
-  Una pareja registrada de una rama ya confirmada cuenta como vínculo.
+  La pareja registrada y las filiaciones confirmadas de una rama cuentan
+  como vínculos. Dos hermanos con un progenitor confirmado en común pueden
+  consultarse directamente. Si el progenitor es registrado, también puede
+  indicarse como `via`. La inferencia solo autoriza lectura.
 - `section` indica qué se quiere cargar. `registered-links` es el valor
   predeterminado y usa la forma de los vínculos directos.
   `family-branches` devuelve las ramas del nodo con sus parejas y crías
   confirmadas. `manual-relatives` devuelve los registros manuales con
   `id`, `name`, `relationship`, `anchorId`, `birthDate` y `familyPartnerId` cuando aplican.
   La respuesta devuelve `{ rootAnimalId, animal, readOnly: true, section, items, nextCursor? }`.
-  `animal` contiene `id`, `name`, `code`, `isAlive`, `deathDate` y `birthDate`
+  `animal` contiene `id`, `name`, `code`, `isAlive`, `deathDate`, `ownerName`
+  autorizado y `birthDate`
   cuando existe. Los integrantes registrados de `family-branches` incluyen
   `isAlive` y `deathDate`. Usar `nextCursor` como
   `cursor` de la misma ruta y sección. El `limit` va de 1 a 50 y por

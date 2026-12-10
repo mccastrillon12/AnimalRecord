@@ -415,6 +415,7 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     animalId: string,
     count: number,
     after?: string,
+    actor?: string,
   ): Promise<FamilyBranch[]> {
     const at = new Date().toISOString();
     const rows = await this.listRows(animalId, count, after, undefined, at);
@@ -438,12 +439,15 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
         }
         return branch;
       }),
+      undefined,
+      actor,
     );
   }
 
   private async withMemberDetails(
     items: FamilyBranch[],
     session?: ClientSession,
+    actor?: string,
   ) {
     const ids = new Set<string>();
     const manualIds = new Set<string>();
@@ -462,7 +466,7 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     const [animals, relatives] = await Promise.all([
       this.db()
         .collection<
-          { id: string; birthDate?: string } & Parameters<
+          { id: string; birthDate?: string; ownerId?: string } & Parameters<
             typeof animalLifeStatus
           >[0]
         >('animals')
@@ -474,6 +478,7 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
               _id: 0,
               id: 1,
               birthDate: 1,
+              ...(actor && { ownerId: 1 }),
               ...animalLifeProjection,
             },
           },
@@ -482,10 +487,17 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
       manualIds.size ? this.manual.findSummaries([...manualIds], session) : [],
     ]);
     const byId = new Map(animals.map((animal) => [animal.id, animal]));
+    const names = actor
+      ? await this.registered.visibleOwnerNames(animals, actor)
+      : new Map<string, string>();
     const manuals = new Map(
       relatives.map((relative) => [relative._id, relative]),
     );
-    function withDetails(member: FamilyMember, rootId: string): FamilyMember {
+    function withDetails(
+      member: FamilyMember,
+      rootId: string,
+      includeOwner = true,
+    ): FamilyMember {
       if (member.type === 'MANUAL') {
         const relative = manuals.get(member.id);
         if (relative?.animalId !== (member.treeAnimalId ?? rootId))
@@ -497,7 +509,12 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
       }
       const animal = byId.get(member.id);
       if (!animal) return member;
-      const result = { ...member, ...animalLifeStatus(animal) };
+      const ownerName = includeOwner ? names.get(member.id) : undefined;
+      const result = {
+        ...member,
+        ...animalLifeStatus(animal),
+        ...(ownerName && { ownerName }),
+      };
       if (animal.birthDate) result.birthDate = animal.birthDate;
       else delete result.birthDate;
       return result;
@@ -511,7 +528,7 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
         ...(pendingPartner && {
           pendingPartner: {
             ...pendingPartner,
-            candidate: withDetails(pendingPartner.candidate, root.id),
+            candidate: withDetails(pendingPartner.candidate, root.id, false),
           },
         }),
       }),

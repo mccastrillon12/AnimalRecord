@@ -190,6 +190,60 @@ export class MongoRegisteredGenealogy
     );
   }
 
+  private async findOwnerNames(ownerIds: readonly string[]) {
+    if (!ownerIds.length) return new Map<string, string>();
+    const users = await this.db()
+      .collection<{ id: string; name?: string }>('users')
+      .find(
+        { id: { $in: [...new Set(ownerIds)] } },
+        {
+          ...majorityRead,
+          projection: { _id: 0, id: 1, name: 1 },
+        },
+      )
+      .toArray();
+    return new Map(
+      users.flatMap(({ id, name }) =>
+        typeof name === 'string' && name.trim()
+          ? [[id, name.trim()] as const]
+          : [],
+      ),
+    );
+  }
+
+  async visibleOwnerNames(
+    animals: { id: string; ownerId?: string }[],
+    actor?: string,
+  ) {
+    if (!actor) return new Map<string, string>();
+    const foreign = animals.filter(
+      ({ ownerId }) => ownerId && ownerId !== actor,
+    );
+    const closed = foreign.length
+      ? await this.db()
+          .collection<AnimalOwnershipPeriodEntity>('animal_ownership_periods')
+          .find(
+            {
+              animalId: { $in: foreign.map(({ id }) => id) },
+              ownerId: actor,
+              status: AnimalOwnershipPeriodStatus.Closed,
+            },
+            { ...majorityRead, projection: { _id: 0, animalId: 1 } },
+          )
+          .toArray()
+      : [];
+    const blocked = new Set(closed.map(({ animalId }) => animalId));
+    const names = await this.findOwnerNames(
+      animals.map(({ ownerId }) => ownerId).filter((id): id is string => !!id),
+    );
+    return new Map(
+      animals.flatMap(({ id, ownerId }) => {
+        const name = ownerId && names.get(ownerId);
+        return name && !blocked.has(id) ? [[id, name] as const] : [];
+      }),
+    );
+  }
+
   findAnimalsByCodePrefix(
     prefix: string,
     excludeAnimalId: string,
@@ -430,7 +484,54 @@ export class MongoRegisteredGenealogy
     const branch = await db
       .collection<FamilyBranch>(FAMILY_BRANCH_COLLECTION)
       .findOne(confirmedBranchPair(animalId, relativeId), options);
-    return !!branch;
+    if (branch) return true;
+    const [animalParents, relativeParents] = await Promise.all([
+      this.readBranchParents(animalId),
+      this.readBranchParents(relativeId),
+    ]);
+    return (
+      animalParents.some(({ id, manual }) => id === relativeId && !manual) ||
+      relativeParents.some(({ id, manual }) => id === animalId && !manual)
+    );
+  }
+
+  async connectedSiblingParents(animalId: string, relativeId: string) {
+    const parentsOf = async (id: string) => {
+      const [links, branchParents] = await Promise.all([
+        this.confirmedParentIds(id),
+        this.readBranchParents(id),
+      ]);
+      return [
+        ...new Map(
+          [...links.map((id) => ({ id, manual: false })), ...branchParents].map(
+            (parent) => [parent.id, parent],
+          ),
+        ).values(),
+      ];
+    };
+    const [left, right] = await Promise.all([
+      parentsOf(animalId),
+      parentsOf(relativeId),
+    ]);
+    return left.filter((parent) => right.some(({ id }) => parent.id === id));
+  }
+
+  private async readBranchParents(animalId: string) {
+    const row = await this.db()
+      .collection<BranchRow>(FAMILY_BRANCH_COLLECTION)
+      .findOne({ 'children.id': animalId }, majorityRead);
+    const children = row?.children ?? [];
+    const child = children.find(
+      ({ id, type }) => id === animalId && type === 'REGISTERED',
+    );
+    if (!row || !child) return [];
+    const { root, partner } = row;
+    return familyChildParentIds({ ...row, children }, child).map((id) => ({
+      id,
+      manual: [root, partner].some(
+        (member) => member?.id === id && member.type === 'MANUAL',
+      ),
+    }));
   }
 
   async hasLink(id: string, session?: ClientSession, createdThrough?: string) {
@@ -630,8 +731,13 @@ export class MongoRegisteredGenealogy
     }
   }
 
-  async listLinks(animalId: string, limit: number, after?: string) {
-    return this.readLinks(animalId, limit, after);
+  async listLinks(
+    animalId: string,
+    limit: number,
+    after?: string,
+    actor?: string,
+  ) {
+    return this.readLinks(animalId, limit, after, undefined, actor);
   }
 
   async listArchivedLinks(periodId: string, limit: number, after?: string) {
@@ -685,6 +791,7 @@ export class MongoRegisteredGenealogy
     limit: number,
     after?: string,
     session?: ClientSession,
+    actor?: string,
   ) {
     const db = this.db();
     const options = session ? { ...readOptions, session } : majorityRead;
@@ -744,12 +851,23 @@ export class MongoRegisteredGenealogy
     );
     const animals = await db
       .collection<GenealogyAnimal>('animals')
-      .find({ id: { $in: ids } }, { ...options, projection: summaryProjection })
+      .find(
+        { id: { $in: ids } },
+        {
+          ...options,
+          projection: { ...summaryProjection, ...(!session && { ownerId: 1 }) },
+        },
+      )
       .toArray();
+    const names = await this.visibleOwnerNames(animals, actor);
     const byId = new Map(
       animals.map((animal) => [
         animal.id,
-        { ...genealogyAnimalSummary(animal), ...animalLifeStatus(animal) },
+        genealogyAnimalSummary({
+          ...animal,
+          ...animalLifeStatus(animal),
+          ownerName: names.get(animal.id),
+        }),
       ]),
     );
     return links.map((link, index) =>
@@ -783,10 +901,16 @@ export class MongoRegisteredGenealogy
           { ...majorityRead, projection: { _id: 1 } },
         ));
     if (previousPeriod) return [];
-    return animals.map((animal) => ({
-      ...genealogyAnimalSummary(animal),
-      ...animalLifeStatus(animal),
-    }));
+    const names = await this.findOwnerNames(
+      animals.map(({ ownerId }) => ownerId).filter(Boolean),
+    );
+    return animals.map((animal) =>
+      genealogyAnimalSummary({
+        ...animal,
+        ...animalLifeStatus(animal),
+        ownerName: names.get(animal.ownerId),
+      }),
+    );
   }
 
   private db() {

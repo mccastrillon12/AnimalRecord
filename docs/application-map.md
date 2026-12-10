@@ -75,6 +75,9 @@ La foto se firma con la identidad del propietario vigente del árbol de origen
 después de validar el acceso del tutor al miembro de la rama.
 La lectura de vínculos registrados incluye las parejas confirmadas de la
 colección de ramas y las deduplica por el mismo ID de vínculo.
+La exploración entre hermanos usa la filiación confirmada del grafo o de
+la rama. Las lecturas de genealogía autorizadas consultan solo el nombre del
+tutor en `users`; el historial conserva las proyecciones de su propio corte.
 La rama y las solicitudes de progenitor comparten el estado del proceso.
 El almacén de solicitudes conserva un registro de proceso y un aviso por
 cría para cada aprobador. La última decisión confirma el grafo y la rama

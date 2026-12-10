@@ -57,7 +57,7 @@ export class AnimalFamilyBranches {
 
   async list(actor: string, animalId: string, limit: number, cursor?: string) {
     await this.access.findOwnedAnimal(animalId, actor);
-    const rows = await this.store.list(animalId, limit + 1, cursor);
+    const rows = await this.store.list(animalId, limit + 1, cursor, actor);
     await this.access.findOwnedAnimal(animalId, actor);
     return this.page(rows, limit);
   }

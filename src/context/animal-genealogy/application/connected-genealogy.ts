@@ -57,6 +57,7 @@ export class ConnectedGenealogy {
       targetId,
       query.limit + 1,
       query.cursor,
+      actor,
     );
     // Recheck the path and the viewer's ownership before returning a live page.
     const animal = await this.assertConnected(path, actor);
@@ -119,8 +120,24 @@ export class ConnectedGenealogy {
           path[index - 1],
           path[index],
         ))
-      )
+      ) {
+        if (path.length !== 2) throw missing();
+        const parents = await this.registered.connectedSiblingParents(
+          path[0],
+          path[1],
+        );
+        for (const parent of parents) {
+          const through = parent.manual ? path : [path[0], parent.id, path[1]];
+          const visible = await this.registered.findConnectedAnimalSummaries(
+            through,
+            actor,
+          );
+          const sibling = visible.find(({ id }) => id === path[1]);
+          if (sibling && visible.length === through.length)
+            return genealogyAnimalSummary(sibling);
+        }
         throw missing();
+      }
     }
     const animals = await this.registered.findConnectedAnimalSummaries(
       path,
@@ -136,12 +153,18 @@ export class ConnectedGenealogy {
     animalId: string,
     count: number,
     cursor?: string,
+    actor?: string,
   ) {
     switch (section) {
       case 'registered-links':
-        return this.registered.listLinks(animalId, count, cursor);
+        return this.registered.listLinks(animalId, count, cursor, actor);
       case 'family-branches': {
-        const branches = await this.branches.list(animalId, count, cursor);
+        const branches = await this.branches.list(
+          animalId,
+          count,
+          cursor,
+          actor,
+        );
         return branches.map(
           ({ id, root, partner, children, revision, partnershipEnded }) => ({
             id,

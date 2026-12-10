@@ -23,6 +23,7 @@ import {
 } from '@nestjs/swagger';
 import { IsBoolean } from 'class-validator';
 import type { Response } from 'express';
+import { join } from 'node:path';
 import { validate as isUuid } from 'uuid';
 import { AnimalAccessPolicy } from '../../context/animal/application/animal-access-policy';
 import {
@@ -67,6 +68,19 @@ const reproductiveLabels = new Map([
   ['NEUTERED', 'Esterilizado'],
 ]);
 const maxPhotoBytes = 5 * 1024 * 1024;
+const shareAssets = new Set([
+  'background-gradient.svg',
+  'R.svg',
+  'Imagotipo_blanco.png',
+  'dog_icon.svg',
+  'cat_icon.svg',
+  'bovino_icon.svg',
+  'equino_icon.svg',
+  'NotoSans-Regular.ttf',
+  'NotoSans-SemiBold.ttf',
+  'TitilliumWeb-Bold.ttf',
+  'photo-fallback.js',
+]);
 
 class SharingDto implements SharingSettings {
   @ApiProperty() @IsBoolean() showPhone: boolean;
@@ -154,13 +168,21 @@ function age(animal: SharedAnimal, now = new Date()) {
   const date = animal.birthDate;
   const today = countryDate.format(now);
   if (!animal.unknownBirthDate && isCivilDate(date) && today >= date) {
+    const days = (Date.parse(today) - Date.parse(date)) / 86_400_000;
+    if (days < 30) return `${days} ${days === 1 ? 'día' : 'días'}`;
+    if (days < 365) {
+      const months = Math.max(1, Math.floor(days / 30.4167));
+      return `${months} ${months === 1 ? 'mes' : 'meses'}`;
+    }
     const [year, month, day] = date.split('-').map(Number);
     const [thisYear, thisMonth, thisDay] = today.split('-').map(Number);
-    const months =
-      (thisYear - year) * 12 + thisMonth - month - Number(thisDay < day);
-    return months < 12
-      ? `${months} ${months === 1 ? 'mes' : 'meses'}`
-      : `${Math.floor(months / 12)} ${months < 24 ? 'año' : 'años'}`;
+    const years = Math.max(
+      1,
+      thisYear -
+        year -
+        Number(thisMonth < month || (thisMonth === month && thisDay < day)),
+    );
+    return `${years} ${years === 1 ? 'año' : 'años'}`;
   }
   const { approximateAgeMinMonths: min, approximateAgeMaxMonths: max } = animal;
   if (
@@ -194,7 +216,7 @@ function publicHeaders(response: Response) {
     'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff',
     'Content-Security-Policy':
-      "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+      "default-src 'none'; img-src 'self'; font-src 'self'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
   });
 }
 
@@ -209,6 +231,19 @@ export class PublicAnimalSharingController {
     @Inject('IStorageService')
     private readonly images: AnimalMediaDownloadStorage,
   ) {}
+
+  @Get('assets/:filename')
+  asset(@Param('filename') filename: string, @Res() response: Response) {
+    if (!shareAssets.has(filename)) {
+      response.sendStatus(404);
+      return;
+    }
+    response.set('X-Content-Type-Options', 'nosniff');
+    response.sendFile(filename, {
+      root: join(__dirname, 'assets'),
+      maxAge: '1h',
+    });
+  }
 
   @Get(':token')
   async page(@Param('token') token: string, @Res() response: Response) {
@@ -244,6 +279,8 @@ export class PublicAnimalSharingController {
         animalSharePage({
           animalName: animal.name,
           ownerName: owner.name,
+          family:
+            family?.name ?? speciesLabels.get(animal.species) ?? animal.species,
           photoPath: photoKey ? `/a/${token}/photo` : undefined,
           fields: [
             ['Animal Record ID', animal.code],

@@ -27,7 +27,7 @@ export type GenealogyAnimalSummary = Pick<
   GenealogyAnimal,
   'id' | 'name' | 'code' | 'birthDate'
 > &
-  GenealogyAnimalLifeStatus;
+  GenealogyAnimalLifeStatus & { ownerName?: string };
 export type GenealogyAnimalLifeStatus = {
   isAlive?: boolean;
   deathDate?: string | null;
@@ -42,6 +42,7 @@ export function genealogyAnimalSummary({
   birthDate,
   isAlive,
   deathDate,
+  ownerName,
 }: GenealogyAnimalSummary): GenealogyAnimalSummary {
   return {
     id,
@@ -50,6 +51,7 @@ export function genealogyAnimalSummary({
     ...(birthDate && { birthDate }),
     ...(isAlive !== undefined && { isAlive }),
     ...(deathDate !== undefined && { deathDate }),
+    ...(ownerName && { ownerName }),
   };
 }
 
@@ -83,6 +85,10 @@ export interface RegisteredGenealogyStore {
     animalId: string,
     relativeId: string,
   ): Promise<boolean>;
+  connectedSiblingParents(
+    animalId: string,
+    relativeId: string,
+  ): Promise<{ id: string; manual: boolean }[]>;
   hasConfirmedPartnerPair(
     animalId: string,
     partnerId: string,
@@ -107,6 +113,7 @@ export interface RegisteredGenealogyStore {
     animalId: string,
     limit: number,
     after?: string,
+    actor?: string,
   ): Promise<RegisteredGenealogyLinkView[]>;
   listArchivedLinks(
     periodId: string,

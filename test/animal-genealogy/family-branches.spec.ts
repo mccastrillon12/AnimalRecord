@@ -203,6 +203,8 @@ function fixture() {
     return Promise.resolve();
   });
   const registered = {
+    visibleOwnerNames: () => Promise.resolve(new Map()),
+    connectedSiblingParents: () => Promise.resolve([]),
     saveFamilyLinksInTransaction: saveLinks,
     lockTopology: () => Promise.resolve(),
     confirmedParentIds: (childId: string) =>
