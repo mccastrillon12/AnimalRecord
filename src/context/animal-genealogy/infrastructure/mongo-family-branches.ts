@@ -188,12 +188,20 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
 
         const row = await this.rows().findOne(
           {
-            $or: [{ 'partner.id': relativeId }, { 'children.id': relativeId }],
+            $or: [
+              { 'root.id': relativeId, 'children.0': { $exists: true } },
+              { 'partner.id': relativeId },
+              { 'children.id': relativeId },
+            ],
           },
           { ...readOptions, session },
         );
         if (row) {
           const branch = view(row);
+          if (branch.root.id === relativeId)
+            throw new ConflictError(
+              'The manual parent still has children in this branch',
+            );
           const isPartner = branch.partner?.id === relativeId;
           const member = isPartner
             ? branch.partner
@@ -560,6 +568,14 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
       session,
     );
     await this.writeBranch(previous, plan.branch, session);
+    if (plan.detachedManualPartner) {
+      const { id, treeAnimalId } = plan.detachedManualPartner;
+      await this.manual.detachFamilyPartner(
+        treeAnimalId ?? previous.root.id,
+        id,
+        session,
+      );
+    }
     for (const { child, parentIds } of plan.changedManualChildren) {
       const relative = await this.manual.find(
         child.treeAnimalId ?? previous.root.id,

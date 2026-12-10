@@ -120,7 +120,13 @@ function fixture() {
         );
         return key === '$or' ? any : !any;
       }
-      const actual = (row as Record<string, unknown>)[key];
+      const actual = key
+        .split('.')
+        .reduce<unknown>(
+          (value, part) =>
+            (value as Record<string, unknown> | undefined)?.[part],
+          row,
+        );
       if (expected && typeof expected === 'object') {
         if ('$exists' in expected)
           return (actual !== undefined) === expected.$exists;
@@ -177,12 +183,8 @@ function fixture() {
           }),
           insertOne,
           insertMany,
-          find: ({ periodId, kind }: { periodId: string; kind: string }) =>
-            cursor(
-              [...history.values()].filter(
-                (row) => row.periodId === periodId && row.kind === kind,
-              ),
-            ),
+          find: (filter: Record<string, unknown>) =>
+            cursor([...history.values()].filter((row) => match(row, filter))),
           findOne: (filter: Record<string, unknown>) =>
             Promise.resolve(
               [...history.values()].find((row) => match(row, filter)) ?? null,
@@ -257,6 +259,29 @@ function fixture() {
 }
 
 describe('Genealogy across consecutive ownership periods', () => {
+  it('keeps a detached manual partner and its photo transferable without restoring its former link', async () => {
+    const f = fixture();
+    await f.store.onModuleInit();
+    f.live.set(parent._id, {
+      ...parent,
+      relationship: 'PARTNER',
+      detachedPartner: true,
+    });
+    expect(await f.store.list(first.animalId, 20)).toEqual([]);
+    const cut = await f.transfers.prepare(first, target);
+    expect(cut.rows).toHaveLength(1);
+    expect(cut.rows[0].recipientPhoto?.ownerId).toBe('B');
+    await f.store.commitCut(cut, first, at, f.connectionSession, f.connection);
+    f.close(first);
+    expect(await f.store.find(first.animalId, parent._id)).toMatchObject({
+      detachedPartner: true,
+      photo: { ownerId: 'B' },
+    });
+    expect((await f.reader.list('A', first.periodId, 20)).items).toEqual([]);
+    expect(
+      await f.store.findArchived(first.periodId, parent._id),
+    ).toMatchObject({ photo: { ownerId: 'A' } });
+  });
   it('rejects a manual add whose validated anchor was removed before the save', async () => {
     const f = fixture();
     await f.store.onModuleInit();

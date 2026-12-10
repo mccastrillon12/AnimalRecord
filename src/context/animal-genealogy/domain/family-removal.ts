@@ -69,11 +69,15 @@ export function planFamilyRemoval(
       (relationship === 'PARENT' &&
         !!actingChild &&
         pair.every(({ id }) => priorParents(actingChild).includes(id))));
-  const remainingRoot = splitPair && memberId === root.id ? partner : root;
-  if (remainingRoot.type !== 'REGISTERED')
+  const retained = splitPair && memberId === root.id ? partner : root;
+  if (retained.type !== 'REGISTERED' && relationship === 'PARTNER')
     throw new ConflictError(
       'The remaining family branch needs a registered root',
     );
+  const remainingRoot =
+    retained.type === 'MANUAL' && retained.id !== root.id
+      ? { ...retained, treeAnimalId: retained.treeAnimalId ?? root.id }
+      : retained;
 
   const affected = new Set([animalId]);
   const linkIds = new Set<string>();
@@ -91,12 +95,16 @@ export function planFamilyRemoval(
   const retired = [
     relationship === 'CHILD'
       ? selectedChild
-      : splitPair
+      : splitPair && relationship === 'PARTNER'
         ? pairMember
         : undefined,
   ].filter((member): member is FamilyMember => member?.type === 'MANUAL');
+  const detachedManualPartner =
+    relationship === 'PARENT' && splitPair && partner.type === 'MANUAL'
+      ? partner
+      : undefined;
   const manualIds = new Set(
-    [branch.partner, ...branch.children]
+    [root, partner, ...branch.children]
       .filter((member) => member?.type === 'MANUAL')
       .map((member) => member!.id),
   );
@@ -106,9 +114,11 @@ export function planFamilyRemoval(
     const parents = priorParents(child);
     const removeChild = relationship === 'CHILD' && child.id === memberId;
     const removeParent =
-      (relationship === 'PARENT' && child.id === animalId) ||
-      (splitPair && pairMember.type === 'MANUAL') ||
-      (relationship === 'PARTNER' && parents.includes(remainingRoot.id));
+      (relationship === 'PARENT' &&
+        (child.id === animalId ||
+          (splitPair && pair.every(({ id }) => parents.includes(id))))) ||
+      (relationship === 'PARTNER' &&
+        (pairMember?.type === 'MANUAL' || parents.includes(remainingRoot.id)));
     const remaining = removeChild
       ? child.type === 'MANUAL'
         ? []
@@ -149,9 +159,11 @@ export function planFamilyRemoval(
   });
 
   const manualOrigins = new Set(
-    [...retired, ...changedManualChildren.map(({ child }) => child)].map(
-      (member) => member.treeAnimalId ?? root.id,
-    ),
+    [
+      ...retired,
+      ...(detachedManualPartner ? [detachedManualPartner] : []),
+      ...changedManualChildren.map(({ child }) => child),
+    ].map((member) => member.treeAnimalId ?? root.id),
   );
   return {
     branch: {
@@ -165,6 +177,7 @@ export function planFamilyRemoval(
     linkIds: [...linkIds],
     pairLinkId,
     retired,
+    detachedManualPartner,
     changedManualChildren,
   };
 }

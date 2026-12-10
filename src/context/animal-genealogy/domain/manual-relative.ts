@@ -48,6 +48,7 @@ export type ManualRelativeRecord = Omit<
   detailsRevision?: number;
   photo?: ManualRelativePhoto;
   removedAt?: string;
+  detachedPartner?: true;
 };
 
 export type EditManualRelative = {
@@ -78,6 +79,7 @@ export interface ManualRelativeStore {
     animalId: string,
     limit: number,
     after?: string,
+    scope?: 'TREE' | 'TRANSFER',
   ): Promise<ManualRelativeRecord[]>;
   save(
     relative: ManualRelativeRecord,

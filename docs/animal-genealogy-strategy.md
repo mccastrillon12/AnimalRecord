@@ -624,11 +624,14 @@ filiaciones anteriores. El flujo de reemplazo que solicita explícitamente
 [Contrato para Flutter](./frontend-genealogy-branch-parent-approvals.md).
 
 El DELETE de miembros con `familyBranchId` aplica las eliminaciones
-de pareja, progenitor y cría en la rama seleccionada. Guarda los cambios
-de filiación, el retiro manual cuando corresponde y un aviso por tutor
-en una transacción. La operación conserva el ID de la rama y las fichas
-registradas. El aviso informativo guarda el nombre visible de quien
-eliminó. [Contrato de eliminación para Flutter](./frontend-genealogy-family-removal.md).
+de pareja, progenitor y cría en la rama seleccionada. Cuando una cría
+retira a uno de sus dos progenitores confirmados, se separa la pareja y
+se retira esa filiación de las crías en común. La rama y el grafo guardan
+el cambio junto a un aviso por tutor afectado, con el nombre de quien
+eliminó. Se conservan la rama, las fichas y los vínculos ajenos a la
+separación. Si permanece un progenitor manual, figura como `root` con
+`treeAnimalId` del origen, que sigue administrando su ficha y foto.
+[Contrato de eliminación para Flutter](./frontend-genealogy-family-removal.md).
 
 Para crear manualmente el segundo progenitor desde el primer progenitor
 o la cría registrada, usa `/family-branches/{id}/partner` con

@@ -621,6 +621,10 @@ export class MongoGenealogyRequests
     )
       throw new ResourceNotFoundError('Family branch was not found');
     const familyBranchId = branch.id;
+    if (branch.root.type === 'MANUAL')
+      throw new ConflictError(
+        'Adding a parent requires a registered branch root',
+      );
     if (
       branch.partner ||
       branch.root.id === candidateAnimalId ||
