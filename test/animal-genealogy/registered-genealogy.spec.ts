@@ -1266,9 +1266,11 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
               .expect(({ body }) =>
                 expect(body).toMatchObject({ items: [expected] }),
               );
-          await get(branches(removed), removedActor).expect(200, {
-            items: [independent],
-          });
+          await get(branches(removed), removedActor)
+            .expect(200)
+            .expect(({ body }) => {
+              expect(body).toMatchObject({ items: [independent] });
+            });
           await get(connected(retained, foreign), retainedActor)
             .query({ section: 'family-branches' })
             .expect(200)
@@ -3073,7 +3075,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
     await get(connected(mother, child)).expect(200);
   });
 
-  it('expands confirmed connections by path and paginates the linked animals without profile or owner data', async () => {
+  it('expands confirmed connections by path and paginates with the visible owner name', async () => {
     f.animals[1].ownerId = 'other';
     f.animals[2].ownerId = 'other';
     await f.store.saveLink(
@@ -3131,6 +3133,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       id: child,
       name: 'Pino',
       code: 'AR-F002',
+      ownerName: 'Lorena Villa',
       isAlive: true,
       deathDate: null,
     });
@@ -3143,6 +3146,113 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
     expect(second).not.toHaveProperty('nextCursor');
     await get(endpoint(child)).expect(403);
     await link(child, foreign, 'PARTNER').expect(403);
+  });
+
+  it('opens a sibling directly and via the confirmed parent, and respects transfer visibility', async () => {
+    restoreBranchList();
+    const branchId = uuid(170);
+    Object.assign(f.animals[3], { name: 'Perro Hijo 2', code: 'AR-C072' });
+    f.familyBranches.push({
+      _id: branchId,
+      id: branchId,
+      revision: 1,
+      root: { id: mother, type: 'REGISTERED', name: 'Madera' },
+      partner: null,
+      children: [
+        { id: child, type: 'REGISTERED', name: 'Pino', parentIds: [mother] },
+        {
+          id: foreign,
+          type: 'REGISTERED',
+          name: 'Perro Hijo 2',
+          parentIds: [mother],
+        },
+        { id: grandchild, type: 'REGISTERED', name: 'Nogal', parentIds: [] },
+      ],
+    });
+    for (const via of [undefined, mother]) {
+      await get(connected(child, foreign), 'owner')
+        .query({ section: 'family-branches', ...(via && { via }) })
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({
+            animal: { id: foreign, code: 'AR-C072', ownerName: 'Lorena Villa' },
+            items: [
+              {
+                id: branchId,
+                children: [
+                  { id: child },
+                  { id: foreign, ownerName: 'Lorena Villa' },
+                  { id: grandchild },
+                ],
+              },
+            ],
+          });
+          expect((body as ConnectedPage).animal).not.toHaveProperty(
+            'ownerEmail',
+          );
+        });
+    }
+    await get(connected(foreign, child), 'other')
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          animal: { id: child, ownerName: 'Tutor propio' },
+        });
+      });
+    await get(connected(child, grandchild), 'owner').expect(404);
+    await get(connected(child, foreign), 'owner')
+      .query({ via: grandchild })
+      .expect(404);
+    f.linkRows.push(
+      registeredLink(
+        { id: mother, sex: 'Hembra' },
+        { id: foreign, sex: 'Macho' },
+        'CHILD',
+        at,
+      ),
+    );
+    await get(endpoint(mother), 'owner')
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          items: [
+            {
+              relativeAnimalId: foreign,
+              animal: { ownerName: 'Lorena Villa' },
+            },
+          ],
+        });
+      });
+
+    f.animals[3].ownerId = 'third';
+    f.ownershipPeriods.push({
+      animalId: foreign,
+      ownerId: 'other',
+      status: 'CLOSED',
+    });
+    await get(connected(child, foreign), 'owner')
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          animal: { id: foreign, ownerName: 'Tutor de Pelos' },
+        });
+      });
+    await get(connected(foreign, child), 'third')
+      .query({ via: mother })
+      .expect(200);
+    f.animals[1].ownerId = 'other';
+    for (const via of [undefined, mother])
+      await get(connected(child, foreign), 'other')
+        .query(via ? { via } : {})
+        .expect(404);
+    await get(endpoint(child, 'family-branches'), 'other')
+      .expect(200)
+      .expect(({ body }) => {
+        const { items } = body as { items: FamilyBranch[] };
+        expect(
+          items[0].children.find(({ id }) => id === foreign),
+        ).not.toHaveProperty('ownerName');
+      });
   });
 
   it('opens completed branches and keeps pending candidates and manual storage private', async () => {
@@ -3194,6 +3304,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       id: foreign,
       name: 'Cedro',
       code: 'AR-F004',
+      ownerName: 'Lorena Villa',
       birthDate: '2022-08-10',
       isAlive: true,
       deathDate: null,
@@ -3259,7 +3370,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       readOnly: true,
       items: [first, other],
     });
-    expect(f.branchList).toHaveBeenCalledWith(kiara.id, 21, undefined);
+    expect(f.branchList).toHaveBeenCalledWith(kiara.id, 21, undefined, 'owner');
     await get(connected(spot.id, eithan.id)).expect(404);
     await get(connected(spot.id, eithan.id))
       .query({ via: kiara.id })

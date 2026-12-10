@@ -2,7 +2,7 @@
 
 ## Arquitectura y datos de operación
 
-La imagen del backend contiene la plantilla HTML/CSS de la ficha. NestJS sirve `GET /a/{token}` y `GET /a/{token}/photo`. Nginx Proxy Manager publica las dos rutas por HTTPS en la instancia Lightsail existente. Flutter consume la API autenticada en su host actual y usa la URL absoluta devuelta por `POST /animals/{animalId}/share` para construir el QR. El proyecto publica su imagen Docker en GHCR a partir de `main`. [Despliegue actual](./application-map.md#despliegue-y-almacenamiento) · [Workflow](../.github/workflows/deploy.yml)
+La imagen del backend contiene la plantilla HTML/CSS, las fuentes, el degradado, la marca y las siluetas. NestJS sirve `GET /a/{token}`, `GET /a/{token}/photo` y los recursos de marca bajo `GET /a/assets/{nombre}`. El proxy HTTPS existente en Lightsail publica ese mismo prefijo `/a/`. Flutter consume la API autenticada en su host actual y usa la URL absoluta devuelta por `POST /animals/{animalId}/share` para construir el QR. El proyecto publica su imagen Docker en GHCR a partir de `main`. [Despliegue actual](./application-map.md#despliegue-y-almacenamiento) · [Workflow](../.github/workflows/deploy.yml)
 
 La ficha pública muestra la foto, nombre, código AR, familia, raza, sexo, estado reproductivo, edad, peso, temperamento, alergias, propósito y tipo de alimentación cuando existen. Del propietario muestra el nombre y los datos de contacto que active. La publicación de diagnósticos queda pendiente de confirmación.
 
@@ -56,6 +56,7 @@ Al arrancar, el backend prepara `animal_public_shares`, con índices para el tok
 ## Pruebas posteriores al despliegue
 
 1. Probar el host de la ficha con `curl -I https://ficha.animalrecord.app/a/prueba-inexistente`, sustituyendo el dominio de ejemplo. Debe responder `404`, con `Cache-Control: private, no-store` y `X-Robots-Tag` que incluya `noindex`. Un `502` apunta al upstream de Nginx. Un error de certificado apunta al host TLS o al DNS.
+   Comprueba también que `/a/assets/Imagotipo_blanco.png` y `/a/assets/NotoSans-Regular.ttf` respondan `200`. Abre una ficha con foto y otra sin foto para comprobar el encuadre y la silueta.
 2. Desde Flutter, generar un QR de prueba con ambos interruptores apagados y guardar su URL. Activar ambos y comprobar que el QR tiene una URL distinta. Abrir ambas URLs en incógnito y comprobar que solo la segunda muestra celular y correo. Repetir con cada interruptor por separado. Volver a la primera combinación debe recuperar su URL y conservar la visibilidad de los QR ya compartidos.
 3. Usar dos cuentas y un animal de prueba para confirmar un traspaso. La URL y la foto anteriores deben devolver `404`. El nuevo tutor puede generar otra URL. Si el animal vuelve al tutor anterior, el QR de su primer período sigue inválido.
 4. Enviar un mensaje con cada tipo de cuenta de prueba (correo, SSO y celular). En el buzón de AR, comprobar que los dos primeros incluyan `Correo: …` en el cuerpo y la misma dirección en `Reply-To`. El de celular incluye `Celular de contacto: …`. Repetir uno con el mismo `Idempotency-Key` y comprobar que se recibe una sola vez. `503` desde Contáctanos indica configuración ausente, almacenamiento indisponible o falta de confirmación SMTP. Mantener la clave del intento al consultar el resultado.

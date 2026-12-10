@@ -25,6 +25,7 @@ export type FamilyMember = GenealogyAnimalLifeStatus & {
   id: string;
   name: string;
   code?: string;
+  ownerName?: string;
   birthDate?: string;
   treeAnimalId?: string;
   parentIds?: string[];
@@ -115,6 +116,7 @@ export interface FamilyBranchStore {
     animalId: string,
     count: number,
     after?: string,
+    actor?: string,
   ): Promise<FamilyBranch[]>;
   listArchived(
     periodId: string,

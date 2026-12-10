@@ -1,4 +1,4 @@
-type TextField = readonly [label: string, value: string | undefined];
+export type TextField = readonly [label: string, value: string | undefined];
 
 const escapes: Record<string, string> = {
   '&': '&amp;',
@@ -9,9 +9,37 @@ const escapes: Record<string, string> = {
 };
 const html = (text: string) =>
   text.replace(/[&<>"']/g, (char) => escapes[char]);
+const ASSETS = '/a/assets';
+const initialCapital = (value: string) => {
+  const text = value.trim();
+  return text.charAt(0).toLocaleUpperCase('es') + text.slice(1);
+};
+const fieldValue = (label: string, value: string) =>
+  /correo|email|e-mail/i.test(label) ? value.trim() : initialCapital(value);
 
-function details(fields: TextField[]) {
-  return `<dl>${fields.map(([label, value]) => (value ? `<div><dt>${html(label)}</dt><dd>${html(value)}</dd></div>` : '')).join('')}</dl>`;
+function details(fields: readonly TextField[]) {
+  const rows = fields.flatMap(([label, value]) => {
+    if (!value?.trim()) return [];
+    const displayed = html(fieldValue(label, value));
+    const email = /correo|email|e-mail/i.test(label);
+    return [
+      `<div class="detail"><dt>${html(initialCapital(label))}</dt><dd${email ? ` class="email" title="${displayed}"` : ''}>${displayed}</dd></div>`,
+    ];
+  });
+  return rows.length ? `<dl>${rows.join('')}</dl>` : '';
+}
+
+function familyIcon(family: string) {
+  const normalized = family.toLocaleLowerCase('es');
+  if (/felino|gato|feline|cat/.test(normalized)) return 'cat_icon.svg';
+  if (/bovino|vaca|bovine|cattle/.test(normalized)) return 'bovino_icon.svg';
+  if (/equino|caballo|equine|horse/.test(normalized)) return 'equino_icon.svg';
+  return 'dog_icon.svg';
+}
+
+function photoUrl(value?: string) {
+  const path = value?.trim();
+  return path && /^\/a\/[\w-]+\/photo$/.test(path) ? path : undefined;
 }
 
 function layout(title: string, content: string) {
@@ -20,29 +48,47 @@ function layout(title: string, content: string) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${title} | Animal Record</title>
+  <meta name="color-scheme" content="light">
+  <script src="${ASSETS}/photo-fallback.js"></script>
+  <title>${html(title)} | Animal Record</title>
   <style>
-    :root{color-scheme:light;font-family:system-ui,sans-serif;color:#162437;background:#0e2744}
+    @font-face{font-family:"Noto Sans";font-style:normal;font-weight:400;font-display:swap;src:url("${ASSETS}/NotoSans-Regular.ttf") format("truetype")}
+    @font-face{font-family:"Noto Sans";font-style:normal;font-weight:600 700;font-display:swap;src:url("${ASSETS}/NotoSans-SemiBold.ttf") format("truetype")}
+    @font-face{font-family:"Titillium Web";font-style:normal;font-weight:700;font-display:swap;src:url("${ASSETS}/TitilliumWeb-Bold.ttf") format("truetype")}
+    :root{color-scheme:light;font-family:"Noto Sans",sans-serif;color:#2e3949;background:#091534;font-synthesis:none}
     *{box-sizing:border-box}
-    body{margin:0;min-height:100vh;background:linear-gradient(145deg,#101d37,#113f65)}
-    header,footer{color:#fff;text-align:center;padding:1.3rem 1rem}
-    header p,footer{font-weight:700;letter-spacing:.06em}
-    h1{font-size:clamp(1.4rem,5vw,2rem);margin:.4rem 0}
-    main{width:min(calc(100% - 1.5rem),39rem);margin:auto;padding:clamp(.75rem,3vw,1.25rem);border-radius:1rem;background:#edf6fc}
-    .photo{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:.75rem;background:#dbeaf6;margin:0 0 1rem}
-    section{background:white;border-radius:.75rem;padding:1rem clamp(1rem,4vw,1.75rem);box-shadow:0 2px 8px #122c4012}
-    section+section{margin-top:1rem}
-    h2{font-size:1.12rem;overflow-wrap:anywhere;margin:.2rem 0 .8rem}
-    h2 span{color:#075d90}
-    dl{margin:0}
-    dl div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:.75rem;padding:.5rem 0;border-top:1px solid #ebf0f5}
-    dt{color:#496074}dd{margin:0;overflow-wrap:anywhere}
+    body{margin:0;min-height:100vh;min-height:100dvh;isolation:isolate;position:relative;font-size:14px;line-height:20px;background:#091534 url("${ASSETS}/background-gradient.svg") center/100% 100% no-repeat}
+    body::before{content:"";position:absolute;inset:0 0 auto;height:210px;background:url("${ASSETS}/R.svg") center bottom/min(100%,480px) auto no-repeat;pointer-events:none;z-index:-1}
+    .header{height:166px;padding:60px 16px 0;text-align:center;color:#fff}
+    .brand{display:block;width:40px;height:30px;object-fit:contain;margin:0 auto}
+    h1{font-family:"Titillium Web",sans-serif;font-size:20px;font-weight:700;line-height:25px;margin:14px 0 0}
+    main{width:calc(100% - 44px);max-width:480px;margin:0 auto;padding:16px;border-radius:18px;background:#f0f8ff}
+    .photo{aspect-ratio:1.64;margin:0 0 20px;border-radius:14px;overflow:hidden;position:relative;display:grid;place-items:center;background:#e8f3fb}
+    .silhouette{width:72px;height:72px;background:#0072bb;mask:var(--family-icon) center/contain no-repeat;-webkit-mask:var(--family-icon) center/contain no-repeat}
+    .animal-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;color:transparent}
+    .silhouette:has(+ .animal-photo:not([hidden])){visibility:hidden}
+    .information{background:#fff;border-radius:8px;padding:32px 16px;box-shadow:0 3px 8px #00000016}
+    .information+.information{margin-top:20px}
+    h2{font:600 14px/20px "Noto Sans",sans-serif;margin:0;overflow-wrap:anywhere}
+    h2 span{color:#67c1ff}
+    dl{margin:16px 0 0}
+    .detail{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:8px;align-items:start}
+    .detail+.detail{margin-top:8px}
+    .contacts .detail{grid-template-columns:minmax(0,.9fr) minmax(0,1fr)}
+    .contacts .email{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    dt{color:#a8afbd}dd{margin:0;color:#2e3949}dt,dd{overflow-wrap:anywhere}
+    hr{border:0;border-top:1px solid #e8e9ec;margin:16px 0}
+    footer{padding:22px 16px 34px;text-align:center;color:white}
+    footer .brand{width:32px;height:22px}
+    footer p{font-size:12px;font-weight:600;line-height:18px;letter-spacing:1.5px;margin:4px 0 0}
+    .unavailable p{margin:0}
+    @media(max-width:340px){main{width:calc(100% - 30px);padding:12px}.information{padding:24px 12px}}
   </style>
 </head>
 <body>
-  <header><p>ANIMAL RECORD</p><h1>${title}</h1></header>
+  <header class="header"><img class="brand" src="${ASSETS}/Imagotipo_blanco.png" alt="Animal Record" width="40" height="30"><h1>${html(title)}</h1></header>
   <main>${content}</main>
-  <footer>Animal Record</footer>
+  <footer><img class="brand" src="${ASSETS}/Imagotipo_blanco.png" alt="" width="32" height="22"><p>ANIMAL RECORD</p></footer>
 </body>
 </html>`;
 }
@@ -53,25 +99,42 @@ export function animalSharePage({
   fields,
   contacts,
   photoPath,
+  family,
 }: {
   animalName: string;
   ownerName: string;
-  fields: TextField[];
-  contacts: TextField[];
+  fields: readonly TextField[];
+  contacts: readonly TextField[];
   photoPath?: string;
+  family?: string;
 }) {
+  const animalFamily =
+    family ??
+    fields.find(
+      ([label]) => label.trim().toLocaleLowerCase('es') === 'familia',
+    )?.[1] ??
+    '';
+  const icon = familyIcon(animalFamily);
+  const photo = photoUrl(photoPath);
+  const secondGroup = fields.findIndex(([label]) => label === 'Temperamento');
+  const basic = secondGroup < 0 ? fields : fields.slice(0, secondGroup);
+  const additional = secondGroup < 0 ? '' : details(fields.slice(secondGroup));
   return layout(
     'Información animal',
-    `${photoPath ? `<img class="photo" src="${html(photoPath)}" alt="Foto de ${html(animalName)}">` : ''}
-    <section aria-labelledby="animal"><h2 id="animal">Nombre <span>${html(animalName)}</span></h2>${details(fields)}</section>
-    <section aria-labelledby="owner"><h2 id="owner">Propietario <span>${html(ownerName)}</span></h2>${details(contacts)}</section>`,
+    `
+    <div class="photo">
+      <div class="silhouette" role="img" aria-label="Silueta del animal" style="--family-icon:url('${ASSETS}/${icon}')"></div>
+      ${photo ? `<img class="animal-photo" src="${html(photo)}" alt="Foto de ${html(animalName)}">` : ''}
+    </div>
+    <section class="information" aria-labelledby="animal"><h2 id="animal">Nombre <span>${html(initialCapital(animalName))}</span></h2>${details(basic)}${additional ? `<hr>${additional}` : ''}</section>
+    <section class="information contacts" aria-labelledby="owner"><h2 id="owner">Propietario <span>${html(initialCapital(ownerName))}</span></h2>${details(contacts)}</section>`,
   );
 }
 
 export function unavailableSharePage(temporary = false) {
   return layout(
     'Ficha no disponible',
-    `<section><p>${
+    `<section class="information unavailable"><p>${
       temporary
         ? 'No pudimos cargar la ficha. Intenta de nuevo en unos minutos.'
         : 'El enlace de esta ficha ya no está disponible.'

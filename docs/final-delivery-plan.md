@@ -8,6 +8,20 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-10. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Lectura entre hermanos y ficha pública del QR, 2026-12-10.**
+  Base `84cbdbb` en `fix/genealogy-branch-parent-approvals`. La lectura
+  directa entre hermanos verifica un progenitor confirmado en común.
+  El nombre autorizado del tutor se entrega como `ownerName` en el nodo
+  registrado y se respeta la restricción del período anterior. Pasaron las
+  pruebas HTTP de Genealogía y compartir, con un caso simulado de `AR-C072`.
+  La ficha web reproduce el diseño de dos tarjetas del mockup con fuentes,
+  degradado, marca y siluetas empaquetados en `/a/assets/`. Conserva los
+  permisos del QR y el proxy de foto. Chrome a 375 px comprobó los recursos
+  y la silueta al fallar la imagen.
+  **Siguiente.** Tras desplegar en pruebas, abrir un QR real con foto y
+  validar `AR-C072` con los UUID y las cuentas del reporte.
+  [Flutter](./frontend-genealogy-sibling-detail.md) · [Despliegue QR](./deployment-contact-animal-sharing.md).
+
 - **Alta manual del segundo progenitor para toda la rama, 2026-12-10.**
   Base `71dd1ea` en `fix/genealogy-branch-parent-approvals`. El alta con
   `childAnimalId` incluye todas las crías elegibles. Si participa una sola

@@ -118,6 +118,7 @@ class CreateFamilyBranchDto {
 }
 
 class FamilyMemberDto implements FamilyMember {
+  @ApiPropertyOptional() ownerName?: string;
   @ApiProperty({ enum: memberTypes }) type: FamilyMember['type'];
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiProperty() name: string;
