@@ -8,6 +8,19 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-10. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Alta manual del segundo progenitor para toda la rama, 2026-12-10.**
+  Base `71dd1ea` en `fix/genealogy-branch-parent-approvals`. El alta con
+  `childAnimalId` incluye todas las crías elegibles. Si participa una sola
+  cuenta, confirma directamente. Con otros tutores, se abre el proceso de
+  aprobaciones por cría. La última aprobación guarda una ficha manual,
+  confirma la pareja y las filiaciones y avisa una vez a cada tutor afectado.
+  El rechazo, la cancelación, el vencimiento y el traspaso liberan la rama
+  sin confirmar la propuesta. Pasaron compilación, ESLint y 211 pruebas
+  de Genealogía y notificaciones, incluido el flujo por ID.
+  **Siguiente.** Verificar en Flutter la diferenciación de `partner` y
+  `pendingPartner`, la campanita y la recarga desde varias crías.
+  [Guía del alta manual](./frontend-genealogy-create-manual-parent.md#completar-desde-pareja-1-o-prog-2).
+
 - **Retiro de un progenitor desde la cría, 2026-12-10.** Base `2dcc5b0`
   en `fix/genealogy-branch-parent-approvals`. Si la cría tiene confirmados
   a ambos progenitores de la rama, `relationship=PARENT` separa a la pareja

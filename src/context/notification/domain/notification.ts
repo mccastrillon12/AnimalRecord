@@ -18,7 +18,8 @@ export const GENEALOGY_NOTICE_TYPES = [
 export type GenealogyNoticeType = (typeof GENEALOGY_NOTICE_TYPES)[number];
 export const GENEALOGY_REMOVAL_NOTICE =
   'ANIMAL_GENEALOGY_LINK_REMOVED' as const;
-export type GenealogyRemovalReference = {
+export const GENEALOGY_ADDITION_NOTICE = 'ANIMAL_GENEALOGY_LINK_ADDED' as const;
+export type GenealogyBranchReference = {
   familyBranchId: string;
   actorName: string | null;
 };
@@ -62,6 +63,7 @@ export const NOTIFICATION_TYPES = [
   'ANIMAL_TRANSFER_EXPIRED',
   ...GENEALOGY_NOTICE_TYPES,
   GENEALOGY_REMOVAL_NOTICE,
+  GENEALOGY_ADDITION_NOTICE,
   VACCINATION_REMINDER_NOTICE,
   CALENDAR_REMINDER_NOTICE,
   DEWORMING_REMINDER_NOTICE,
@@ -76,7 +78,8 @@ export type NotificationRecord = {
   userId: string;
   transferId?: string;
   genealogyRequestId?: string;
-  genealogyRemoval?: GenealogyRemovalReference;
+  genealogyRemoval?: GenealogyBranchReference;
+  genealogyAddition?: GenealogyBranchReference;
   responderName?: string | null;
   animalId?: string;
   vaccinationReminder?: VaccinationReminderReference;

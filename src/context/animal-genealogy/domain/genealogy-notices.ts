@@ -67,6 +67,7 @@ export function receivedGenealogyNotice(
 ) {
   const child = request.familyChild?.member;
   const partner = request.familyPartner;
+  const candidateName = partner?.manualCandidate?.name ?? request.target.name;
   const received = notice(
     request,
     recipient,
@@ -80,10 +81,10 @@ export function receivedGenealogyNotice(
         : 'Solicitud de parentesco',
     partner
       ? partner.inviteChildrenSeparately
-        ? `¿Confirmas a ${request.target.name} como segundo progenitor en la rama de ${request.source.name}? Cada cría se confirmará con su propia solicitud.`
+        ? `¿Confirmas a ${candidateName} como segundo progenitor en la rama de ${request.source.name}? Cada cría se confirmará con su propia solicitud.`
         : partner.initiatorAnimalId
-          ? `¿Confirmas a ${request.target.name} como pareja de ${request.source.name} y como progenitor de ${partner.children[0].name}?`
-          : `¿Confirmas a ${request.target.name} como segundo progenitor en la rama de ${request.source.name}? Consulta las crías en la solicitud.`
+          ? `¿Confirmas a ${candidateName} como pareja de ${request.source.name} y como progenitor de ${partner.children[0].name}?`
+          : `¿Confirmas a ${candidateName} como segundo progenitor en la rama de ${request.source.name}? Consulta las crías en la solicitud.`
       : child
         ? `¿Confirmas que ${child.name} es cría de ${proposedParents(request)}?`
         : `¿Confirmas que ${request.target.name} es ${roles[request.relationship]} de ${request.source.name}?`,
@@ -138,10 +139,11 @@ export function genealogyResolutionNotices(
   const initiator = genealogyInitiator(request);
   const child = request.familyChild?.member;
   const partner = request.familyPartner;
+  const candidateName = partner?.manualCandidate?.name ?? target.name;
   const subject = partner
     ? partner.processId
-      ? `confirmar a ${target.name} como progenitor de ${partner.children[0].name}`
-      : `agregar a ${target.name} como segundo progenitor en la rama de ${source.name}`
+      ? `confirmar a ${candidateName} como progenitor de ${partner.children[0].name}`
+      : `agregar a ${candidateName} como segundo progenitor en la rama de ${source.name}`
     : child
       ? `agregar a ${child.name} como cría de ${proposedParents(request)}`
       : `enlazar a ${source.name} y ${target.name}`;

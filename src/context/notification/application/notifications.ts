@@ -11,6 +11,8 @@ import {
   GENEALOGY_SENDER_DECISION_NOTICES,
   genealogyNoticeType,
   GENEALOGY_REMOVAL_NOTICE,
+  GENEALOGY_ADDITION_NOTICE,
+  type GenealogyBranchReference,
   validVaccinationReminder,
   CALENDAR_REMINDER_NOTICE,
   DEWORMING_REMINDER_NOTICE,
@@ -29,6 +31,10 @@ const canonicalDate = (value: unknown): value is string =>
   typeof value === 'string' &&
   Number.isFinite(Date.parse(value)) &&
   new Date(value).toISOString() === value;
+const validGenealogyBranch = (reference?: GenealogyBranchReference) =>
+  !!reference &&
+  isUuid(reference.familyBranchId) &&
+  (reference.actorName === null || typeof reference.actorName === 'string');
 const encode = (userId: string, after: NotificationAfter) =>
   Buffer.from(JSON.stringify({ userId, ...after })).toString('base64url');
 function decode(raw: string, userId: string): NotificationAfter {
@@ -80,6 +86,7 @@ function response(
     throw corrupt();
   const genealogy = genealogyNoticeType(row.type);
   const removal = row.type === GENEALOGY_REMOVAL_NOTICE;
+  const addition = row.type === GENEALOGY_ADDITION_NOTICE;
   const genealogyDecision = GENEALOGY_SENDER_DECISION_NOTICES.some(
     (type) => type === row.type,
   );
@@ -98,11 +105,12 @@ function response(
     genealogy !== isUuid(row.genealogyRequestId ?? '') ||
     (!genealogy && row.genealogyRequestId !== undefined) ||
     (removal
-      ? !isUuid(row.genealogyRemoval?.familyBranchId ?? '') ||
-        (row.genealogyRemoval?.actorName !== null &&
-          typeof row.genealogyRemoval?.actorName !== 'string')
+      ? !validGenealogyBranch(row.genealogyRemoval)
       : row.genealogyRemoval !== undefined) ||
-    (genealogy || vaccination || removal || deworming
+    (addition
+      ? !validGenealogyBranch(row.genealogyAddition)
+      : row.genealogyAddition !== undefined) ||
+    (genealogy || vaccination || removal || addition || deworming
       ? !isUuid(row.animalId ?? '') ||
         row.transferId !== undefined ||
         row.itemIds.length !== 0
@@ -122,6 +130,12 @@ function response(
         actorName: row.genealogyRemoval!.actorName,
       },
     }),
+    ...(addition && {
+      genealogyAddition: {
+        familyBranchId: row.genealogyAddition!.familyBranchId,
+        actorName: row.genealogyAddition!.actorName,
+      },
+    }),
     ...(genealogyDecision && {
       responderName:
         typeof row.responderName === 'string' ? row.responderName : null,
@@ -129,7 +143,7 @@ function response(
     ...(vaccination && { vaccinationReminder: row.vaccinationReminder }),
     ...(calendar && { calendarEventId: row.calendarEventId }),
     ...(deworming && { dewormingRecordId: row.dewormingRecordId }),
-    ...(genealogy || vaccination || removal || deworming
+    ...(genealogy || vaccination || removal || addition || deworming
       ? { animalId: row.animalId }
       : !calendar && { transferId: row.transferId }),
     type: row.type,

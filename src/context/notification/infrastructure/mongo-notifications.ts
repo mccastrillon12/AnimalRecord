@@ -20,6 +20,7 @@ const projection = {
   transferId: 1,
   genealogyRequestId: 1,
   genealogyRemoval: 1,
+  genealogyAddition: 1,
   responderName: 1,
   animalId: 1,
   vaccinationReminder: 1,

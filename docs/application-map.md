@@ -80,6 +80,9 @@ El almacén de solicitudes conserva un registro de proceso y un aviso por
 cría para cada aprobador. La última decisión confirma el grafo y la rama
 en una transacción. Las transferencias cierran el proceso al cambiar un
 período de propiedad y el arranque prepara los índices de consulta.
+El alta del segundo progenitor manual desde una cría reutiliza ese proceso
+cuando participan otras cuentas. La confirmación inserta una sola ficha
+manual y publica `ANIMAL_GENEALOGY_LINK_ADDED` en la campanita.
 La eliminación por rama escribe sus cambios de vínculos y los avisos
 informativos en la misma transacción. La campanita guarda el nombre de
 quien eliminó y el animal propio desde el que cada tutor puede abrir

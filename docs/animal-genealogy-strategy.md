@@ -635,17 +635,18 @@ separación. Si permanece un progenitor manual, figura como `root` con
 
 Para crear manualmente el segundo progenitor desde el primer progenitor
 o la cría registrada, usa `/family-branches/{id}/partner` con
-`type: "MANUAL"` y `childAnimalId`. La operación verifica la filiación
-vigente y, si hay dos tutores, la primera aceptación en esa rama para
-esa dirección de inicio. Guarda el pariente manual en el árbol de quien
-actúa y actualiza la rama y la filiación seleccionada en la misma
-transacción. [Llamados para Flutter](./frontend-genealogy-create-manual-parent.md).
+`type: "MANUAL"` y `childAnimalId`. La rama determina todas las crías
+elegibles, cada una con la raíz como único progenitor confirmado. Si los
+registros son de la cuenta que actúa, el alta es directa. Cuando intervienen
+otras cuentas, existe una solicitud por cría con los tutores afectados que
+deben decidir. El envío expresa la conformidad del iniciador. Al finalizar
+se guarda una sola ficha manual en el árbol de quien inició, se confirma
+la pareja con todas las nuevas filiaciones y se informa a los tutores.
+[Llamados para Flutter](./frontend-genealogy-create-manual-parent.md).
 
-Tras retirar por ID a uno de los progenitores, el alta manual también
-reconoce la solicitud que creó el vínculo registrado del progenitor que
-permanece, con sus períodos de propiedad vigentes. La aceptación de la
-pareja por sí sola no sirve como evidencia cuando las crías requerían
-aceptaciones separadas.
+El mismo flujo aplica tras retirar un progenitor por ID. La filiación que
+permanece identifica a las crías elegibles y los períodos de propiedad
+vigentes determinan quién aprueba el vínculo manual nuevo.
 [Reemplazo manual desde la cría](./frontend-genealogy-manual-parent-replacement.md).
 
 La cría registrada puede iniciar su primera filiación con

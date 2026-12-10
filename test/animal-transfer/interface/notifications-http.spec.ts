@@ -180,6 +180,39 @@ describe('Notification inbox HTTP with real service/adapter and simulated storag
       });
   });
 
+  it('returns the manual-parent confirmation notice to the recipient with the original actor name', async () => {
+    const id = f.id(240);
+    const animalId = f.id(241);
+    const genealogyAddition = {
+      familyBranchId: f.id(242),
+      actorName: 'María Ruiz',
+    };
+    f.rows.push({
+      _id: id,
+      userId: otpActor,
+      type: 'ANIMAL_GENEALOGY_LINK_ADDED',
+      animalId,
+      genealogyAddition,
+      itemIds: [],
+      title: 'Progenitor agregado',
+      text: 'María Ruiz agregó un progenitor manual a la rama familiar.',
+      createdAt: '2026-10-30T14:00:00.000Z',
+    });
+    const client = request(app.getHttpServer());
+    await client
+      .get(`/notifications/${id}`)
+      .set('Authorization', 'Bearer actor')
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({ id, animalId, genealogyAddition });
+        expect(body).not.toHaveProperty('genealogyRequestId');
+      });
+    await client
+      .get(`/notifications/${id}`)
+      .set('Authorization', 'Bearer other')
+      .expect(404);
+  });
+
   it('shares the inbox and unread count with genealogy while keeping its public references separate', async () => {
     const id = f.id(200);
     f.rows.push({
