@@ -9,7 +9,10 @@ import { mongo, type ClientSession, type Connection } from 'mongoose';
 import { animalLifeStatus } from '../../animal/domain/animal-life-status';
 import type { ArchiveDefinition } from '../../animal-transfer/domain/ownership-archive';
 import type { ManualRelativeRecord } from '../domain/manual-relative';
-import type { RegisteredGenealogyLink } from '../domain/registered-genealogy';
+import {
+  genealogySex,
+  type RegisteredGenealogyLink,
+} from '../domain/registered-genealogy';
 import type { FlowCollection } from '../../animal-transfer/domain/transfer-flow-mongo-requirements';
 import { prepareTransferFlowStorage } from '../../animal-transfer/infrastructure/persistence/mongo/prepare-transfer-flow-storage';
 import { DomainError } from '../../shared/domain/DomainError';
@@ -462,13 +465,16 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
         if (member?.type === 'MANUAL') manualIds.add(member.id);
       }
     }
-    if (!ids.size) return items;
+    if (!ids.size && !manualIds.size) return items;
     const [animals, relatives] = await Promise.all([
       this.db()
         .collection<
-          { id: string; birthDate?: string; ownerId?: string } & Parameters<
-            typeof animalLifeStatus
-          >[0]
+          {
+            id: string;
+            birthDate?: string;
+            ownerId?: string;
+            sex?: string | null;
+          } & Parameters<typeof animalLifeStatus>[0]
         >('animals')
         .find(
           { id: { $in: [...ids] } },
@@ -479,6 +485,7 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
               id: 1,
               birthDate: 1,
               ...(actor && { ownerId: 1 }),
+              ...(!session && { sex: 1 }),
               ...animalLifeProjection,
             },
           },
@@ -501,19 +508,27 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
       if (member.type === 'MANUAL') {
         const relative = manuals.get(member.id);
         if (relative?.animalId !== (member.treeAnimalId ?? rootId))
-          return member;
-        const result = { ...member, name: relative.name };
+          return session
+            ? member
+            : { ...member, sex: genealogySex(member.sex) };
+        const result = {
+          ...member,
+          name: relative.name,
+          ...(!session && { sex: genealogySex(relative.sex) }),
+        };
         if (relative.birthDate) result.birthDate = relative.birthDate;
         else delete result.birthDate;
         return result;
       }
       const animal = byId.get(member.id);
-      if (!animal) return member;
+      if (!animal)
+        return session ? member : { ...member, sex: genealogySex(member.sex) };
       const ownerName = includeOwner ? names.get(member.id) : undefined;
       const result = {
         ...member,
         ...animalLifeStatus(animal),
         ...(ownerName && { ownerName }),
+        ...(!session && { sex: genealogySex(animal.sex) }),
       };
       if (animal.birthDate) result.birthDate = animal.birthDate;
       else delete result.birthDate;

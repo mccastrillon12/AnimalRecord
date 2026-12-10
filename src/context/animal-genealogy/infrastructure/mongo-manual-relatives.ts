@@ -123,7 +123,7 @@ export class MongoManualRelatives
         {
           ...readOptions,
           ...(session && { session }),
-          projection: { _id: 1, animalId: 1, name: 1, birthDate: 1 },
+          projection: { _id: 1, animalId: 1, name: 1, birthDate: 1, sex: 1 },
         },
       )
       .toArray();

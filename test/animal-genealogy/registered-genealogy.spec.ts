@@ -2483,6 +2483,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       name: 'Cedro',
       code: 'AR-F004',
       sameOwner: false,
+      sex: 'MALE',
       birthDate: '2022-08-10',
       isAlive: true,
       deathDate: null,
@@ -2500,6 +2501,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
           code: 1,
           ownerId: 1,
           profilePictureUrl: 1,
+          sex: 1,
           birthDate: 1,
           unknownBirthDate: 1,
           isActive: 1,
@@ -2619,6 +2621,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
           name: 'Cedro',
           code: 'AR-F004',
           sameOwner: false,
+          sex: 'MALE',
           birthDate: '2022-08-10',
           isAlive: true,
           deathDate: null,
@@ -2643,6 +2646,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       name: 'Cedro',
       code: 'AR-F004',
       sameOwner: false,
+      sex: 'MALE',
       birthDate: '2022-08-10',
       isAlive: true,
       deathDate: null,
@@ -3134,6 +3138,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       name: 'Pino',
       code: 'AR-F002',
       ownerName: 'Lorena Villa',
+      sex: 'MALE',
       isAlive: true,
       deathDate: null,
     });
@@ -3302,6 +3307,78 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       });
   });
 
+  it('returns the stored sex of registered relatives across tutors and read routes', async () => {
+    restoreBranchList();
+    Object.assign(f.animals[1], { ownerId: 'third', sex: 'MALE' });
+    Object.assign(f.animals[2], { ownerId: 'other', sex: null });
+    Object.assign(f.animals[3], { sex: 'Hembra' });
+    const branchId = uuid(171);
+    f.familyBranches.push({
+      _id: branchId,
+      id: branchId,
+      revision: 1,
+      root: { id: mother, type: 'REGISTERED', name: 'Madera' },
+      partner: { id: grandchild, type: 'REGISTERED', name: 'Nogal' },
+      children: [
+        { id: child, type: 'REGISTERED', name: 'Pino', parentIds: [mother] },
+        { id: foreign, type: 'REGISTERED', name: 'Cedro', parentIds: [mother] },
+      ],
+    });
+    f.linkRows.push(
+      registeredLink(
+        { id: mother, sex: 'Hembra' },
+        { id: child, sex: 'MALE' },
+        'CHILD',
+        at,
+      ),
+    );
+    for (const [source, target, owner, sex] of [
+      [mother, child, 'owner', 'MALE'],
+      [child, mother, 'third', 'FEMALE'],
+      [child, foreign, 'third', 'FEMALE'],
+      [mother, grandchild, 'owner', null],
+    ] as const) {
+      await get(connected(source, target), owner)
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({ animal: { id: target, sex } });
+        });
+    }
+    await get(endpoint(mother, 'family-branches'))
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          items: [
+            {
+              root: { sex: 'FEMALE' },
+              partner: { sex: null },
+              children: [{ sex: 'MALE' }, { sex: 'FEMALE' }],
+            },
+          ],
+        });
+      });
+    await get(endpoint(child), 'third')
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          items: [{ relativeAnimalId: mother, animal: { sex: 'FEMALE' } }],
+        });
+      });
+    await get(endpoint(child, 'registered-animals'), 'third')
+      .query({ code: 'AR-F004' })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({ id: foreign, sex: 'FEMALE' });
+      });
+    await get(endpoint(child, 'registered-animals'), 'third')
+      .query({ q: 'AR-F003' })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({ items: [{ id: grandchild, sex: null }] });
+      });
+    await get(connected(child, foreign), 'owner').expect(403);
+  });
+
   it('opens completed branches and keeps pending candidates and manual storage private', async () => {
     const root = { type: 'REGISTERED', id: mother, name: 'Madera' } as const;
     const partner = { type: 'REGISTERED', id: foreign, name: 'Cedro' } as const;
@@ -3352,6 +3429,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       name: 'Cedro',
       code: 'AR-F004',
       ownerName: 'Lorena Villa',
+      sex: 'MALE',
       birthDate: '2022-08-10',
       isAlive: true,
       deathDate: null,

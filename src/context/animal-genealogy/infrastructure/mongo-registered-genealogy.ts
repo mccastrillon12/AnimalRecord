@@ -70,6 +70,7 @@ const lookupProjection = {
   code: 1,
   ownerId: 1,
   profilePictureUrl: 1,
+  sex: 1,
   birthDate: 1,
   ...animalLifeProjection,
 } as const;
@@ -856,7 +857,10 @@ export class MongoRegisteredGenealogy
         { id: { $in: ids } },
         {
           ...options,
-          projection: { ...summaryProjection, ...(!session && { ownerId: 1 }) },
+          projection: {
+            ...summaryProjection,
+            ...(!session && { ownerId: 1, sex: 1 }),
+          },
         },
       )
       .toArray();
@@ -868,6 +872,7 @@ export class MongoRegisteredGenealogy
           ...animal,
           ...animalLifeStatus(animal),
           ownerName: names.get(animal.id),
+          sex: session ? undefined : (animal.sex ?? null),
         }),
       ]),
     );
@@ -890,6 +895,7 @@ export class MongoRegisteredGenealogy
           projection: {
             ...summaryProjection,
             ownerId: 1,
+            sex: 1,
             unknownBirthDate: 1,
             approximateAgeMinMonths: 1,
             approximateAgeMaxMonths: 1,
@@ -925,6 +931,7 @@ export class MongoRegisteredGenealogy
         ...animal,
         ...animalLifeStatus(animal),
         ownerName: names.get(animal.ownerId),
+        sex: animal.sex ?? null,
       });
       return birthDateUnknown
         ? {

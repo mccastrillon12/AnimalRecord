@@ -233,6 +233,9 @@ ruta, `animalId` sigue siendo el animal propio que abrió el árbol y
   `isAlive` y `deathDate`. Usar `nextCursor` como
   `cursor` de la misma ruta y sección. El `limit` va de 1 a 50 y por
   defecto es 20.
+- Las lecturas activas entregan el sexo del animal consultado como `MALE`,
+  `FEMALE` o `null`. El dato se incluye en la ficha conectada, los miembros
+  de las ramas, los vínculos registrados y la búsqueda por código.
 - En el `animal` consultado, `unknownBirthDate: true` se devuelve junto con
   `birthDate: null` y `approximateAgeMinMonths` y `approximateAgeMaxMonths`
   cuando esos valores están guardados.

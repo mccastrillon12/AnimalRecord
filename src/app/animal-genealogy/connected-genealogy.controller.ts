@@ -26,6 +26,10 @@ import {
   ConnectedGenealogy,
 } from '../../context/animal-genealogy/application/connected-genealogy';
 import {
+  MANUAL_RELATIVE_SEXES,
+  type ManualRelativeSex,
+} from '../../context/animal-genealogy/domain/manual-relative';
+import {
   REGISTERED_RELATIONSHIPS,
   type ConnectedGenealogyAnimal,
   type GenealogyAnimalSummary,
@@ -70,6 +74,12 @@ class GenealogyAnimalSummaryDto implements GenealogyAnimalSummary {
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiProperty() name: string;
   @ApiProperty() code: string;
+  @ApiPropertyOptional({
+    type: String,
+    enum: MANUAL_RELATIVE_SEXES,
+    nullable: true,
+  })
+  sex?: ManualRelativeSex | null;
   @ApiPropertyOptional() ownerName?: string;
   @ApiPropertyOptional({ example: '2022-08-10' }) birthDate?: string;
   @ApiPropertyOptional() isAlive?: boolean;

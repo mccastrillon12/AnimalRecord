@@ -39,6 +39,10 @@ import {
   REGISTERED_RELATIONSHIPS,
   type RegisteredRelationship,
 } from '../../context/animal-genealogy/domain/registered-genealogy';
+import {
+  MANUAL_RELATIVE_SEXES,
+  type ManualRelativeSex,
+} from '../../context/animal-genealogy/domain/manual-relative';
 import { InvalidArgumentError } from '../../context/shared/domain/errors/InvalidArgumentError';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import type { AuthenticatedRequest } from '../shared/authenticated-request';
@@ -77,6 +81,9 @@ class RegisteredAnimalPreviewDto {
 
   @ApiProperty()
   sameOwner: boolean;
+
+  @ApiProperty({ type: String, enum: MANUAL_RELATIVE_SEXES, nullable: true })
+  sex: ManualRelativeSex | null;
 
   @ApiPropertyOptional({ example: '2022-08-10' })
   birthDate?: string;
