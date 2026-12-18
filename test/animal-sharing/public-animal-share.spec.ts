@@ -59,6 +59,13 @@ describe('Public animal share page', () => {
     expect(result.text).toContain('Ana.Test@example.test');
     expect(result.text).not.toContain('Número celular');
     expect(result.text).toContain('/a/assets/cat_icon.svg');
+    expect(result.text).toContain('viewport-fit=cover');
+    expect(result.text).toContain(
+      '<img class="watermark" src="/a/assets/R.svg" alt="" width="375" height="296">',
+    );
+    expect(result.text).toContain(
+      'linear-gradient(to bottom left,#091534,#1E91D6)',
+    );
   });
 
   it('serves only the bundled visual resources and keeps unknown shares private', async () => {
@@ -68,6 +75,10 @@ describe('Public animal share page', () => {
       .expect(200)
       .expect('Content-Type', /image\/png/);
     await client.get('/a/assets/NotoSans-Regular.ttf').expect(200);
+    await client
+      .get('/a/assets/R.svg')
+      .expect(200)
+      .expect('Content-Type', /image\/svg\+xml/);
     await client
       .get('/a/assets/photo-fallback.js')
       .expect(200)
