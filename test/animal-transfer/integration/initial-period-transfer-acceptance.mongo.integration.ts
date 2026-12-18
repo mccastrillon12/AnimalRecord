@@ -684,6 +684,30 @@ describe('Opt-in Mongo first transfer with reconciled photo and signed writer co
       evidenceConsumption: { accreditationHash },
     });
     await expect(seed.read(accreditationHash)).resolves.toEqual(receipt);
+    const notice = await rows.notices
+      .findOne({
+        transferId: seed.input.transferId,
+        type: 'ANIMAL_TRANSFER_ACCEPTED',
+        userId: seed.archive.ownerId,
+      })
+      .lean()
+      .exec();
+    expect(notice).not.toBeNull();
+    expect(
+      await rows.outbox
+        .find({
+          transferId: seed.input.transferId,
+          pushProtocol: 'TRANSFER_DECISION_V1',
+        })
+        .lean()
+        .exec(),
+    ).toMatchObject([
+      {
+        notificationId: notice!._id,
+        userId: seed.archive.ownerId,
+        status: 'PENDING',
+      },
+    ]);
   });
 
   it('rejects revocation from the second client between version verification and registration', async () => {

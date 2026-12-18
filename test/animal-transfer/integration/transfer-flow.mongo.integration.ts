@@ -18,6 +18,8 @@ import {
   runFlowOperation,
 } from '../../../src/operations/transfer-flow-operation';
 import { prepareFlowMongoConnection } from '../../../src/operations/transfer-flow-mongo-connection';
+import { NotificationPushProcessor } from '../../../src/context/notification/application/notification-push';
+import { MongoNotificationPush } from '../../../src/context/notification/infrastructure/mongo-notification-push';
 
 describe('Opt-in Mongo transfer flow, synthetic account/hash/email/SMS/push ports', () => {
   let f: TransferFlowMongoFixture;
@@ -126,7 +128,7 @@ describe('Opt-in Mongo transfer flow, synthetic account/hash/email/SMS/push port
   function operational() {
     const target = {
       databaseName: f.namespace.databaseName,
-      replicaSet: 'animalrecord_flow_test',
+      replicaSet: readTransferFlowMongoSettings(process.env).replicaSet,
     };
     return {
       target,
@@ -300,8 +302,45 @@ describe('Opt-in Mongo transfer flow, synthetic account/hash/email/SMS/push port
     expect(await f.left.notifications.unreadCount(otpOther)).toEqual({
       count: 0,
     });
+    await f.left.notifications.markUnread(otpOther, incoming.items[0].id);
+    expect(await f.right.notifications.unreadCount(otpOther)).toEqual({
+      count: 1,
+    });
+    await f.right.notifications.markRead(otpOther, incoming.items[0].id);
+    await f.register(f.left, otpActor, 0, 'sender-flow-token', id(51), id(11));
     expect((await reject(f.right, s.request.id)).status).toBe('REJECTED');
-    expect(await f.left.processor.work()).toEqual(['ACCEPTED']);
+    const { rows } = f.left;
+    const resultPush = new NotificationPushProcessor(
+      new MongoNotificationPush(
+        rows.outbox,
+        rows.notices,
+        rows.devices,
+        rows.tokens,
+        rows.deliveries,
+        rows.attempts,
+        s.request.createdAt,
+        rows.requests,
+      ),
+      f.provider,
+      { maxAttempts: 3, delayMs: 30000 },
+      f.clock,
+    );
+    expect(await resultPush.work()).toEqual(['ACCEPTED']);
+    expect(await resultPush.work()).toEqual([]);
+    const result = (await f.right.notifications.list(otpActor)).items.find(
+      ({ type }) => type === 'ANIMAL_TRANSFER_REJECTED',
+    )!;
+    expect(f.push.calls.at(-1)?.data).toMatchObject({
+      recipientId: otpActor,
+      transferDecision: 'ANIMAL_TRANSFER_REJECTED',
+      notificationId: result.id,
+      transferId: s.request.id,
+    });
+    await f.left.notifications.dismiss(otpActor, result.id);
+    await f.right.notifications.dismiss(otpActor, result.id);
+    expect(
+      (await f.left.notifications.list(otpActor)).items.map(({ id }) => id),
+    ).not.toContain(result.id);
     expect(await f.left.notifications.unreadCount(otpOther)).toEqual({
       count: 1,
     });
@@ -451,6 +490,26 @@ describe('Opt-in Mongo transfer flow, synthetic account/hash/email/SMS/push port
       pause.release();
       const result = await bounded(left, 'rejection result');
       expect('value' in result).toBe(keys === 'same');
+      const notice = await f.right.rows.notices
+        .findOne({
+          transferId: s.request.id,
+          type: 'ANIMAL_TRANSFER_REJECTED',
+          userId: otpActor,
+        })
+        .lean()
+        .exec();
+      expect(notice).not.toBeNull();
+      expect(
+        await f.right.rows.outbox
+          .find({
+            transferId: s.request.id,
+            pushProtocol: 'TRANSFER_DECISION_V1',
+          })
+          .lean()
+          .exec(),
+      ).toMatchObject([
+        { notificationId: notice!._id, userId: otpActor, status: 'PENDING' },
+      ]);
       expect(await f.right.rows.events.countDocuments()).toBe(2);
       expect(await f.right.rows.claims.countDocuments()).toBe(0);
     },

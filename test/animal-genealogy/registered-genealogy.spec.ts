@@ -661,12 +661,17 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       });
 
       it('confirms both manual children together and preserves the branch on replay', async () => {
+        const estimate = {
+          unknownBirthDate: true,
+          approximateAgeMinMonths: 0,
+          approximateAgeMaxMonths: 6,
+        };
         const first = branchOf(await createBranch().expect(201));
         const manualId = first.children[0].id;
         const url = `${branches(rootId)}/${first.id}`;
         const withSibling = branchOf(
           await post(`${url}/children`, 'owner', 342)
-            .send(manual('Luna'))
+            .send({ type: 'MANUAL', details: { name: 'Luna', ...estimate } })
             .expect(201),
         );
         const siblingId = withSibling.children[1].id;
@@ -757,7 +762,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
               birthDate: date,
               parentIds: [rootId, candidateId],
             },
-            { id: siblingId, parentIds: [rootId, candidateId] },
+            { id: siblingId, parentIds: [rootId, candidateId], ...estimate },
           ],
         });
         await get(branches(candidateId), 'other').expect(200, { items });
@@ -2817,6 +2822,29 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
         expect(body).toMatchObject({ message: 'GENEALOGY_SPECIES_UNKNOWN' });
       });
     expect(f.linkRows).toHaveLength(0);
+  });
+
+  it('keeps explicit siblings independent without a shared parent', async () => {
+    await link(child, mother, 'SIBLING').expect(201);
+    await link(child, grandchild, 'SIBLING').expect(201);
+    await link(mother, child, 'SIBLING').expect(200);
+    expect(f.linkRows).toHaveLength(2);
+    await get(endpoint(mother))
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          items: [{ relativeAnimalId: child, relationship: 'SIBLING' }],
+        });
+      });
+    await unlink(mother, child, 'SIBLING').expect(204);
+    expect(f.linkRows).toHaveLength(1);
+    await get(endpoint(child))
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          items: [{ relativeAnimalId: grandchild, relationship: 'SIBLING' }],
+        });
+      });
   });
 
   it('uses a single link and displays inverse parental and symmetric relationships', async () => {

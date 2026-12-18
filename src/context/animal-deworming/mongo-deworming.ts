@@ -82,6 +82,10 @@ const transactionOptions = {
   ...write,
 } as const;
 const order = { appliedOn: -1, createdAt: -1, id: -1 } as const;
+const visible = { deletedAt: null };
+const editWindowMs = 48 * 60 * 60 * 1000;
+const canEditAt = (createdAt: string, at: number) =>
+  at < Date.parse(createdAt) + editWindowMs;
 const missing = () =>
   new ResourceNotFoundError('Deworming record was not found');
 const changed = () =>
@@ -99,6 +103,7 @@ type Row = DewormingFields & {
   label: DewormingLabel | null;
   reminderFrom: string;
   periodId?: string;
+  deletedAt?: string | null;
 };
 
 type Cut = {
@@ -148,6 +153,8 @@ function view(row: Row) {
     nextDoseDate,
     reminderDays,
     readOnly: periodId !== undefined,
+    canEdit: periodId === undefined && canEditAt(createdAt, Date.now()),
+    canDelete: periodId === undefined,
     createdAt,
     updatedAt,
   };
@@ -209,7 +216,7 @@ export class MongoDeworming implements OnModuleInit {
       ],
     };
     const page = await rows
-      .find({ ...scope, ...older }, read)
+      .find({ ...scope, ...visible, ...older }, read)
       .sort(order)
       .limit(limit + 1)
       .toArray();
@@ -224,7 +231,7 @@ export class MongoDeworming implements OnModuleInit {
     const [internal, external] = await Promise.all(
       DEWORMING_TYPES.map((type) =>
         this.rows().findOne(
-          { animalId, ownerId, type },
+          { animalId, ownerId, type, ...visible },
           { ...read, sort: order },
         ),
       ),
@@ -263,7 +270,7 @@ export class MongoDeworming implements OnModuleInit {
     id: string,
   ) {
     const row = await this.rows(scope.periodId !== undefined).findOne(
-      { ...scope, id },
+      { ...scope, id, ...visible },
       read,
     );
     if (!row) throw missing();
@@ -344,6 +351,7 @@ export class MongoDeworming implements OnModuleInit {
         throw new ConflictError(
           'Idempotency-Key is already used for another deworming record',
         );
+      if (existing.deletedAt) throw missing();
       return { created: false, record: view(existing) };
     }
     const label = file
@@ -382,6 +390,7 @@ export class MongoDeworming implements OnModuleInit {
         throw new ConflictError(
           'Idempotency-Key is already used for another deworming record',
         );
+      if (saved.value.deletedAt) throw missing();
       const created = !saved.lastErrorObject?.updatedExisting;
       if (created && fields.weightKg !== null)
         await this.weights.deworming(
@@ -409,6 +418,8 @@ export class MongoDeworming implements OnModuleInit {
   ) {
     const current = await this.find({ animalId, ownerId }, id);
     if (current.version !== version) throw changed();
+    if (!canEditAt(current.createdAt, Date.parse(at)))
+      throw new ConflictError('DEWORMING_EDIT_WINDOW_EXPIRED');
     if (
       fields.type !== current.type &&
       current.productType &&
@@ -423,12 +434,37 @@ export class MongoDeworming implements OnModuleInit {
         ? null
         : current.label;
     const row = await this.rows().findOneAndUpdate(
-      { _id: id, animalId, ownerId, version },
+      { _id: id, animalId, ownerId, version, ...visible },
       { $set: { ...fields, label, updatedAt: at }, $inc: { version: 1 } },
       { ...write, returnDocument: 'after' },
     );
     if (!row) throw changed();
     return view(row);
+  }
+
+  async remove(
+    animalId: string,
+    ownerId: string,
+    id: string,
+    version: number,
+    at: string,
+  ) {
+    const owned = { _id: id, animalId, ownerId };
+    const current = await this.rows().findOne(owned, read);
+    if (!current) throw missing();
+    if (current.deletedAt) return;
+    if (current.version !== version) throw changed();
+    const result = await this.rows().updateOne(
+      { ...owned, version, ...visible },
+      {
+        $set: { deletedAt: at, updatedAt: at, dueDays: [], reminderDays: [] },
+        $inc: { version: 1 },
+      },
+      write,
+    );
+    if (result.matchedCount) return;
+    const latest = await this.rows().findOne(owned, read);
+    if (!latest?.deletedAt) throw changed();
   }
 
   async prepareTransfer(
@@ -437,7 +473,10 @@ export class MongoDeworming implements OnModuleInit {
   ): Promise<Cut> {
     const { id: archiveId, animalId, ownerId, recipientId } = archive;
     const rows: Cut['rows'] = [];
-    for await (const source of this.rows().find({ animalId, ownerId }, read)) {
+    for await (const source of this.rows().find(
+      { animalId, ownerId, ...visible },
+      read,
+    )) {
       const { id, label } = source;
       if (!label) {
         rows.push({ source, historicalLabel: null, recipientLabel: null });
@@ -498,7 +537,7 @@ export class MongoDeworming implements OnModuleInit {
     const { animalId, ownerId, recipientId, periodId } = archive;
     const active = this.rows();
     if (
-      (await active.countDocuments({ animalId }, { session })) !==
+      (await active.countDocuments({ animalId, ...visible }, { session })) !==
       cut.rows.length
     )
       throw new ConflictError('Deworming records changed during the transfer');
@@ -508,6 +547,7 @@ export class MongoDeworming implements OnModuleInit {
         animalId,
         ownerId,
         version: source.version,
+        ...visible,
       };
       const updated = await active.updateOne(
         match,
@@ -540,7 +580,7 @@ export class MongoDeworming implements OnModuleInit {
   async dueRecords(day: string, limit: number, after?: string) {
     const rows = await this.rows()
       .find(
-        { dueDays: day, ...(after && { _id: { $gt: after } }) },
+        { ...visible, dueDays: day, ...(after && { _id: { $gt: after } }) },
         { ...read, projection: { _id: 1 } },
       )
       .sort({ _id: 1 })
@@ -551,6 +591,7 @@ export class MongoDeworming implements OnModuleInit {
 
   private reminderId(row: Row, day: string) {
     if (
+      row.deletedAt ||
       !row.nextDoseDate ||
       !row.dueDays.includes(day) ||
       `${day}T14:00:00.000Z` <= row.reminderFrom
@@ -573,7 +614,7 @@ export class MongoDeworming implements OnModuleInit {
 
   private async fence(row: Row, session: ClientSession) {
     const result = await this.rows().updateOne(
-      { _id: row._id, ownerId: row.ownerId, version: row.version },
+      { _id: row._id, ownerId: row.ownerId, version: row.version, ...visible },
       { $inc: { pushFence: 1 } },
       { session },
     );

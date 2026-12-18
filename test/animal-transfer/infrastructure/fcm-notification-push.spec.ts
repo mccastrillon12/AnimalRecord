@@ -14,6 +14,7 @@ import {
   GENEALOGY_PUSH_ACTIVATION_FROM,
   GENEALOGY_PUSH_PROTOCOL,
   GENEALOGY_RECEIVED_NOTICE,
+  TRANSFER_DECISION_NOTICES,
 } from '../../../src/context/notification/domain/notification-push';
 import { MongoGenealogyRequests } from '../../../src/context/animal-genealogy/infrastructure/mongo-genealogy-requests';
 import { MongoRegisteredGenealogy } from '../../../src/context/animal-genealogy/infrastructure/mongo-registered-genealogy';
@@ -71,6 +72,25 @@ function fixture(clock = () => Date.parse(at)) {
 }
 
 describe('transfer push runtime and FCM HTTP v1 payload, no network', () => {
+  it.each(TRANSFER_DECISION_NOTICES)(
+    'sends %s using the sender inbox ID',
+    async (transferDecision) => {
+      const f = fixture();
+      const provider = await f.fcm.authorize();
+      await expect(
+        provider.send({ ...input, data: { ...input.data, transferDecision } }),
+      ).resolves.toBe('ACCEPTED');
+      expect(
+        (JSON.parse(f.post.mock.calls[0][2]) as { message: { data: object } })
+          .message.data,
+      ).toEqual({
+        schemaVersion: '1',
+        type: transferDecision,
+        notificationId: id(2),
+        transferId: id(3),
+      });
+    },
+  );
   it('opens the calendar with an event reference and keeps appointment details out of FCM', async () => {
     const f = fixture();
     const provider = await f.fcm.authorize();

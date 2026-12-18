@@ -5,8 +5,25 @@ Una tarea propuesta no representa funcionalidad implementada.
 
 ## Punto de reanudación actual
 
-Actualizado 2026-12-17. Consultar el detalle técnico enlazado para decisiones o
+Actualizado 2026-12-18. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
+
+- **Bandeja, genealogía manual y desparasitación, 2026-12-18.** Base
+  `26c6c79` en `fix/genealogy-branch-parent-approvals`. La bandeja permite
+  revertir lectura y retirar un aviso por destinatario. Las decisiones
+  totales de transferencia encolan push al emisor en la misma transacción.
+  Se comprobó el vínculo independiente `SIBLING` y se añadió el rango de
+  edad manual en altas, ediciones y ramas compartidas. Desparasitación
+  limita la edición a 48 horas y permite retirar el certificado por versión.
+  Sus recordatorios pendientes se invalidan y el peso se conserva.
+  Pasaron compilación, ESLint, 285 pruebas focalizadas y 47 pruebas del
+  flujo de transferencias con MongoDB local, más las integraciones de
+  aceptación y desparasitación. **Siguiente.** Validar en QA con Flutter y
+  dos dispositivos. El push para decisiones mixtas y las acciones por
+  grupo quedan pendientes de decisión de producto.
+  [Bandeja y push](./frontend-notification-inbox-actions.md) ·
+  [Genealogía](./frontend-genealogy-integration.md#fecha-y-ficha-de-parientes-manuales) ·
+  [Desparasitación](./frontend-animal-deworming.md#plazo-de-edición-y-eliminación).
 
 - **Diseño móvil de la ficha pública, 2026-12-17.** Base `dab9c1f` en
   `fix/genealogy-branch-parent-approvals`. El encabezado muestra la marca de

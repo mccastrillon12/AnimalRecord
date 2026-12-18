@@ -73,6 +73,7 @@ function response(
   if (
     !row ||
     row.userId !== actorId ||
+    row.dismissedAt != null ||
     !isUuid(row._id) ||
     !NOTIFICATION_TYPES.includes(row.type) ||
     !Array.isArray(row.itemIds) ||
@@ -223,5 +224,18 @@ export class Notifications {
     const result = response(row, actorId);
     if (result.id !== id || !result.readAt) throw corrupt();
     return result;
+  }
+  async markUnread(actorId: string, id: string) {
+    if (!isUuid(actorId) || !isUuid(id)) throw invalid();
+    const row = await this.store.markUnread(actorId, id);
+    if (!row) throw new ResourceNotFoundError('Notification not found');
+    const result = response(row, actorId);
+    if (result.id !== id || row.readAt !== null) throw corrupt();
+    return { ...result, readAt: null };
+  }
+  async dismiss(actorId: string, id: string): Promise<void> {
+    if (!isUuid(actorId) || !isUuid(id)) throw invalid();
+    if (!(await this.store.dismiss(actorId, id, new Date().toISOString())))
+      throw new ResourceNotFoundError('Notification not found');
   }
 }

@@ -9,6 +9,7 @@ import {
 } from '../domain/family-branch';
 import {
   MANUAL_RELATIVE_STORE,
+  manualBirthView,
   type ManualRelativeStore,
 } from '../domain/manual-relative';
 import {
@@ -183,13 +184,15 @@ export class ConnectedGenealogy {
             familyPartnerId,
             name,
             relationship,
-            birthDate,
+            sex,
+            ...birth
           }) => ({
             id: _id,
             anchorId,
             name,
             relationship,
-            ...(birthDate && { birthDate }),
+            ...(sex && { sex }),
+            ...manualBirthView(birth),
             ...(familyPartnerId && { familyPartnerId }),
           }),
         );

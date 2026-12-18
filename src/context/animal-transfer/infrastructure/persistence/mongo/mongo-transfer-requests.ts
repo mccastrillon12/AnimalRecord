@@ -33,10 +33,8 @@ import {
   prepareTransferFlowStorage,
 } from './prepare-transfer-flow-storage';
 import { transferRecordId } from '../../../application/transfer-requests';
-import {
-  animalCount,
-  transferDecisionNotices,
-} from '../../../domain/transfer-notices';
+import { animalCount } from '../../../domain/transfer-notices';
+import { saveTransferDecisionNotices } from './save-transfer-decision-notices';
 import {
   PUSH_PROTOCOL,
   TRANSFER_RECEIVED_NOTICE,
@@ -640,15 +638,14 @@ export class MongoTransferRequests
         { session, ordered: true },
       );
     else
-      await this.notices.insertMany(
-        transferDecisionNotices(
-          request,
-          resolution.operationId,
-          at,
-          [],
-          itemIds,
-        ),
-        { session, ordered: true },
+      await saveTransferDecisionNotices(
+        this.notices,
+        session,
+        request,
+        resolution.operationId,
+        at,
+        [],
+        itemIds,
       );
     await this.events.create(
       [

@@ -116,7 +116,7 @@ import {
   TRANSFER_REQUEST_ITEM_MODEL,
   TRANSFER_REQUEST_CLAIM_MODEL,
 } from './transfer-request.schema';
-import { transferDecisionNotices } from '../../../domain/transfer-notices';
+import { saveTransferDecisionNotices } from './save-transfer-decision-notices';
 import {
   OWNERSHIP_ARCHIVE_MODEL,
   OWNERSHIP_ARCHIVE_FILE_MODEL,
@@ -3343,15 +3343,14 @@ export class MongoTransferItemCapture
       throw new ConflictError('The transfer claim changed');
     await this.writeOwnershipEvent(outcome, models, active);
     if (acceptedItemCount === binding.selected.length) {
-      await models.notices.insertMany(
-        transferDecisionNotices(
-          request,
-          outcome.decisionOperationId,
-          outcome.effectiveAt,
-          binding.selected.map(({ itemId }) => itemId),
-          binding.rejectedItemIds,
-        ),
-        { session: active, ordered: true },
+      await saveTransferDecisionNotices(
+        models.notices,
+        active,
+        request,
+        outcome.decisionOperationId,
+        outcome.effectiveAt,
+        binding.selected.map(({ itemId }) => itemId),
+        binding.rejectedItemIds,
       );
     }
     return outcome;

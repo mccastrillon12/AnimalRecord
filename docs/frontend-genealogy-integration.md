@@ -69,12 +69,47 @@ Aplica la matriz desde el animal propio que inicia el alta. Si se inicia desde l
 
 ## Fecha y ficha de parientes manuales
 
+La fecha exacta usa `birthDate` en formato civil. Para un nacimiento
+desconocido envía el rango guardado por el tutor en meses. El mismo
+contrato se usa al crear un familiar, editarlo y enviar `details` en un
+miembro `MANUAL` de una rama.
+
+```json
+{ "unknownBirthDate": true, "approximateAgeMinMonths": 0, "approximateAgeMaxMonths": 6 }
+```
+
+Para cambiar de fecha exacta a rango envía esos tres campos en el
+`PATCH`. El servidor limpia `birthDate`. Para cambiar de rango a fecha
+envía `{ "birthDate": "2024-05-12" }`. El servidor limpia el rango. Un
+cambio de nombre, sexo o estado de vida conserva la edad. Los límites
+son enteros ordenados desde cero. Reutiliza las opciones de la ficha de
+alta y muestra el rango tal como llega. Un estimado anterior de
+`approximateAgeMonths` se presenta con ambos límites iguales. Los campos
+se devuelven en lista, detalle y ramas autorizadas.
+
 Integra `birthDate` en los nodos manuales y abre su ficha con los permisos
 de la rama seleccionada. [Instrucción breve para Flutter](./frontend-manual-relative-details.md).
 
 La ficha devuelve `tutorName` del creador. El tutor vigente del árbol de
 origen puede editar, incluso tras un traspaso.
 [Edición de la ficha](./frontend-manual-relative-edit.md).
+
+### Agregar un hermano independiente
+
+- Animal propio registrado. Envía `POST /animals/{animalId}/genealogy/registered-links`
+  con `{"relativeAnimalId":"<uuid>","relationship":"SIBLING"}`.
+  El vínculo tiene un solo ID y se devuelve desde ambos animales.
+- Animal registrado de otro tutor. Envía `POST /animal-genealogy/requests`
+  con `animalId`, `relativeAnimalId` y `relationship: "SIBLING"`, junto
+  con la clave de idempotencia habitual. El vínculo aparece al aceptar.
+- Alta manual. Envía `POST /animals/{treeAnimalId}/genealogy/manual-relatives`
+  con `relationship: "SIBLING"`, el nombre y los detalles disponibles.
+  Usa el `id` manual y su `anchorId` dentro del árbol propietario.
+- Al quitar un hermano por ID usa `DELETE /animals/{animalId}/genealogy/registered-links/{relativeAnimalId}?relationship=SIBLING`.
+  Para un manual usa `DELETE /animals/{treeAnimalId}/genealogy/manual-relatives/{relativeId}`.
+  Si otro nodo depende del manual, la API devuelve conflicto y conserva los
+  vínculos. Dibuja el enlace directo desde el vínculo guardado, sin
+  adjudicar progenitores ni inferir hermandad entre otros nodos.
 
 ## Bandeja y decisiones
 

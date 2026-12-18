@@ -214,7 +214,9 @@ export function notificationFixture(count = 3) {
     findOneAndUpdate: jest.fn(
       (
         filter: Filter,
-        update: { $set: { readAt: string } },
+        update: {
+          $set: Partial<Pick<NotificationRecord, 'readAt' | 'dismissedAt'>>;
+        },
         options: unknown,
       ) =>
         query(
@@ -223,7 +225,7 @@ export function notificationFixture(count = 3) {
           () => {
             const row = rows.find((r) => matches(r, filter));
             if (!row) return null;
-            row.readAt = update.$set.readAt;
+            Object.assign(row, update.$set);
             if (flags.lostReadReply) {
               flags.lostReadReply = false;
               throw new Error(

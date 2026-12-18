@@ -37,7 +37,29 @@ export class AnimalGenealogyPageDto {
   cursor?: string;
 }
 
-export class CreateManualRelativeDto implements AddManualRelative {
+export class ManualBirthEstimateDto {
+  @ApiPropertyOptional({ type: Boolean })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsBoolean()
+  unknownBirthDate?: boolean;
+
+  @ApiPropertyOptional({ type: Number, minimum: 0 })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsInt()
+  @Min(0)
+  approximateAgeMinMonths?: number;
+
+  @ApiPropertyOptional({ type: Number, minimum: 0 })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsInt()
+  @Min(0)
+  approximateAgeMaxMonths?: number;
+}
+
+export class CreateManualRelativeDto
+  extends ManualBirthEstimateDto
+  implements AddManualRelative
+{
   @ApiPropertyOptional({
     format: 'uuid',
     description: 'Omit to link to the registered animal at the root',
@@ -112,7 +134,10 @@ export class ManualRelativeDetailDto extends ManualRelativeResponseDto {
   photoExpiresIn?: number;
 }
 
-export class EditManualRelativeDto implements EditManualRelative {
+export class EditManualRelativeDto
+  extends ManualBirthEstimateDto
+  implements EditManualRelative
+{
   @ApiPropertyOptional({ maxLength: 100 })
   @ValidateIf((_, value: unknown) => value !== undefined)
   @IsString()

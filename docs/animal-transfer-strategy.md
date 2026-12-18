@@ -575,9 +575,9 @@ anteriores con sus tipos e IDs originales.
 
 | Momento | Aviso al emisor | Aviso al receptor |
 | --- | --- | --- |
-| Solicitud creada | `ANIMAL_TRANSFER_PENDING` | `ANIMAL_TRANSFER_RECEIVED`, único evento elegible para push |
-| Aceptación total confirmada | `ANIMAL_TRANSFER_ACCEPTED` | `ANIMAL_TRANSFER_RECIPIENT_ACCEPTED` |
-| Rechazo total confirmado | `ANIMAL_TRANSFER_REJECTED` | `ANIMAL_TRANSFER_RECIPIENT_REJECTED` |
+| Solicitud creada | `ANIMAL_TRANSFER_PENDING` | `ANIMAL_TRANSFER_RECEIVED`, con push |
+| Aceptación total confirmada | `ANIMAL_TRANSFER_ACCEPTED`, con push | `ANIMAL_TRANSFER_RECIPIENT_ACCEPTED` |
+| Rechazo total confirmado | `ANIMAL_TRANSFER_REJECTED`, con push | `ANIMAL_TRANSFER_RECIPIENT_REJECTED` |
 | Resultado mixto confirmado | `ANIMAL_TRANSFER_MIXED_RESULT`, un resumen con aceptados sobre el total | `ANIMAL_TRANSFER_RECIPIENT_ACCEPTED` y `ANIMAL_TRANSFER_RECIPIENT_REJECTED`, uno por grupo con su conteo |
 
 En las aceptaciones totales o mixtas, el backend emite el conjunto de resultados
@@ -589,16 +589,19 @@ en la solicitud, conforme al rol de la cuenta. El push visible lleva el conteo,
 y sus datos de navegación identifican el aviso y la
 transferencia.
 
-La creación encola solo `ANIMAL_TRANSFER_RECEIVED`. La expansión y la concesión
-verifican el tipo, el alcance del aviso y el protocolo `TRANSFER_RECEIVED_V1`;
-las filas y entregas anteriores quedan fuera del despacho. El bloque 345 fija
-un corte explícito también para avisos de ese protocolo. La entrega se mantiene
-por instalación. La referencia de recurso para otras funciones queda para sus bloques.
+La creación encola `ANIMAL_TRANSFER_RECEIVED` con el protocolo
+`TRANSFER_RECEIVED_V1`. La decisión total encola, en la misma transacción,
+el aviso al emisor con el protocolo `TRANSFER_DECISION_V1` y el mismo ID
+del aviso. El despachador valida el tipo, destinatario y estado de la
+solicitud. El corte de activación aplica a ambos protocolos y la entrega
+se mantiene por instalación. El resultado mixto se publica en la bandeja.
 
 Reutilizar `GET/PUT/DELETE /notification-devices/{installationId}` y su control
 de revisión. Junto a la lista, contador y marcado individual, están implementados
 `GET /notifications/{id}` con autorización del destinatario y
-`PATCH /notifications/read-all`. El marcado global guarda el corte y las
+`PATCH /notifications/read-all`. Cada destinatario también puede revertir
+la lectura y retirar un aviso individual mediante las
+[acciones de bandeja](./frontend-notification-inbox-actions.md). El marcado global guarda el corte y las
 lecturas de la cuenta en una transacción. Repetir una operación confirmada
 conserva sin leer los avisos nuevos. Al abrir el push, Flutter debe
 validar el aviso y consultar el estado de `GET /animal-transfers/{id}` con la

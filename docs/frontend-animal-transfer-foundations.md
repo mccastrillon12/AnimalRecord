@@ -332,6 +332,7 @@ comportamiento de bandeja, OTP, solicitudes y propiedad.
 
 Bearer actual y `Cache-Control: private, no-store`. La bandeja sale de las
 notificaciones locales creadas junto con la solicitud; no depende de recibir push.
+[Acciones de bandeja y push al emisor](./frontend-notification-inbox-actions.md).
 Cada usuario solo consulta o marca SUS avisos, tanto enviados como recibidos.
 
 | Operación | Entrada | Éxito |
@@ -340,6 +341,8 @@ Cada usuario solo consulta o marca SUS avisos, tanto enviados como recibidos.
 | GET /notifications/unread-count | Sin parámetros necesarios | `{ count: número }` |
 | GET /notifications/{id} | ID del aviso | Aviso propio. Conserva su estado de lectura |
 | PATCH /notifications/{id}/read | Body vacío o `{}` | Aviso con `readAt` guardado; repetir conserva la primera fecha |
+| PATCH /notifications/{id}/unread | Body vacío o `{}` | Aviso con `readAt: null` |
+| DELETE /notifications/{id} | Body vacío o `{}` | 204 sin contenido |
 | PATCH /notifications/read-all | `Idempotency-Key` UUID y body vacío o `{}` | 204 sin contenido |
 
 Aviso de transferencia: `{ id, transferId, type, itemIds, title, text, createdAt, readAt? }`.
@@ -365,7 +368,7 @@ Flutter puede seguir mostrando los avisos guardados de tipos
 `itemIds` contiene los IDs de ítem del detalle de la solicitud.
 Renderizar title/text como texto. No hay expediente, destinatario técnico, outbox,
 credenciales ni payload de transporte en la respuesta. `readAt` ausente significa
-no leído; el backend también trata null persistido como no leído, sin devolverlo.
+no leído. La acción de revertir la lectura devuelve `readAt: null` explícito.
 No enviar userId/readAt/decisiones en el body ni query de listado.
 
 Paginación por createdAt descendente e ID como desempate, con cursor opaco ligado
@@ -392,11 +395,11 @@ Tras el 204, refrescar la lista y el contador. Pueden quedar avisos nuevos sin
 leer. Una nueva pulsación intencional usa otra clave.
 
 Ya están disponibles las rutas de dispositivos.
-`ANIMAL_TRANSFER_RECEIVED` es el único evento elegible para push.
-El envío por FCM/APNs requiere activación del backend. El payload de navegación
-usa cuatro cadenas en `data`, `schemaVersion="1"`, `type="ANIMAL_TRANSFER_RECEIVED"`,
-`notificationId` y `transferId`. Android usa el canal `animal_transfers`. El título
-y el cuerpo indican el conteo y mantienen el texto de pantalla bloqueada genérico.
+El push de transferencias incluye `ANIMAL_TRANSFER_RECEIVED`,
+`ANIMAL_TRANSFER_ACCEPTED` y `ANIMAL_TRANSFER_REJECTED`. El envío por FCM/APNs
+requiere activación del backend. El payload de navegación usa cuatro cadenas
+en `data`, `schemaVersion="1"`, `type`, `notificationId` y `transferId`.
+Android usa el canal `animal_transfers` y los resultados usan texto genérico.
 Al tocar el push, verificar primero `GET /notifications/{notificationId}` con la
 sesión actual. Continuar solo si el tipo y el `transferId` coinciden. El push puede
 llegar después de una decisión, por lo que se consulta el estado vigente. La

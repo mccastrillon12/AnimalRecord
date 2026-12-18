@@ -27,6 +27,7 @@ import {
 } from '../domain/genealogy-request';
 import { registeredLink } from '../domain/registered-genealogy';
 import { manualRelativeFields } from './animal-genealogy';
+import { manualBirthView } from '../domain/manual-relative';
 import type { FamilyRemoval } from '../domain/family-removal';
 
 function branchOperationId(actor: string, animalId: string, key: string) {
@@ -233,7 +234,7 @@ export class AnimalFamilyBranches {
       id: manual._id,
       type: 'MANUAL',
       name: manual.name,
-      ...(manual.birthDate && { birthDate: manual.birthDate }),
+      ...manualBirthView(manual),
       ...(animalId !== previous.root.id && { treeAnimalId: animalId }),
     };
     return this.writes.run(
@@ -418,7 +419,7 @@ export class AnimalFamilyBranches {
               id: manual._id,
               name: manual.name,
               type: 'MANUAL',
-              ...(manual.birthDate && { birthDate: manual.birthDate }),
+              ...manualBirthView(manual),
               ...(rootId !== branchRootId && { treeAnimalId: rootId }),
             };
         const partner =

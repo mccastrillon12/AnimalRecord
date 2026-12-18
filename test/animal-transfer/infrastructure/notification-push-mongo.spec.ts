@@ -15,6 +15,7 @@ import {
   GENEALOGY_RECEIVED_NOTICE,
   VACCINATION_PUSH_PROTOCOL,
   CALENDAR_PUSH_PROTOCOL,
+  TRANSFER_DECISION_PUSH_PROTOCOL,
 } from '../../../src/context/notification/domain/notification-push';
 import {
   CALENDAR_REMINDER_NOTICE,
@@ -26,6 +27,41 @@ import type { MongoGenealogyRequests } from '../../../src/context/animal-genealo
 
 describe('push Mongo adapter contract (no database connection)', () => {
   const activation = '2026-10-29T12:00:00.000Z';
+
+  it.each([
+    ['ACCEPTED', 'ANIMAL_TRANSFER_ACCEPTED', true],
+    ['REJECTED', 'ANIMAL_TRANSFER_REJECTED', true],
+    ['PENDING', 'ANIMAL_TRANSFER_ACCEPTED', false],
+  ] as const)(
+    'grants the sender push only for its matching terminal result (%s)',
+    async (status, type, send) => {
+      const f = pushFixture(activation);
+      f.tables.notification_outbox.get(id(1))!.pushProtocol =
+        TRANSFER_DECISION_PUSH_PROTOCOL;
+      f.tables.notifications.get(id(2))!.type = type;
+      Object.assign(f.tables.animal_transfers.get(id(3))!, {
+        senderId: otpActor,
+        recipientId: id(39),
+        status,
+      });
+      await expect(f.processor.work()).resolves.toEqual([
+        send ? 'ACCEPTED' : 'NOT_GRANTED',
+      ]);
+      await expect(f.processor.work()).resolves.toEqual([]);
+      expect(f.send).toHaveBeenCalledTimes(send ? 1 : 0);
+      if (send)
+        expect(f.send).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: {
+              notificationId: id(2),
+              transferId: id(3),
+              transferDecision: type,
+              recipientId: otpActor,
+            },
+          }),
+        );
+    },
+  );
 
   it.each([true, false])(
     'revalidates the calendar event before granting push (%s)',

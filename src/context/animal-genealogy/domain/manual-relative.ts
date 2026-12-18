@@ -12,25 +12,48 @@ export type ManualRelationship = (typeof MANUAL_RELATIONSHIPS)[number];
 export const MANUAL_RELATIVE_SEXES = ['MALE', 'FEMALE'] as const;
 export type ManualRelativeSex = (typeof MANUAL_RELATIVE_SEXES)[number];
 
-export type AddManualRelative = {
+export type ManualBirth = {
+  birthDate?: string;
+  unknownBirthDate?: boolean;
+  approximateAgeMinMonths?: number;
+  approximateAgeMaxMonths?: number;
+};
+
+export function manualBirthView({
+  birthDate,
+  unknownBirthDate,
+  approximateAgeMinMonths,
+  approximateAgeMaxMonths,
+  approximateAgeMonths,
+}: ManualBirth & { approximateAgeMonths?: number }): ManualBirth {
+  if (birthDate && unknownBirthDate !== true) return { birthDate };
+  const min = approximateAgeMinMonths ?? approximateAgeMonths;
+  const max = approximateAgeMaxMonths ?? approximateAgeMonths;
+  if (unknownBirthDate !== true && min == null && max == null) return {};
+  return {
+    unknownBirthDate: true,
+    ...(min != null && { approximateAgeMinMonths: min }),
+    ...(max != null && { approximateAgeMaxMonths: max }),
+  };
+}
+
+export type AddManualRelative = ManualBirth & {
   anchorId?: string;
   familyPartnerId?: string;
   relationship: ManualRelationship;
   name: string;
   sex?: ManualRelativeSex;
-  birthDate?: string;
   isAlive?: boolean;
   deathDate?: string;
 };
 
-export type ManualRelative = {
+export type ManualRelative = ManualBirth & {
   id: string;
   anchorId: string;
   familyPartnerId?: string;
   relationship: ManualRelationship;
   name: string;
   sex?: ManualRelativeSex;
-  birthDate?: string;
   isAlive: boolean;
   deathDate?: string;
   createdAt: string;
@@ -47,11 +70,12 @@ export type ManualRelativeRecord = Omit<
   createdByUserId?: string;
   detailsRevision?: number;
   photo?: ManualRelativePhoto;
+  approximateAgeMonths?: number;
   removedAt?: string;
   detachedPartner?: true;
 };
 
-export type EditManualRelative = {
+export type EditManualRelative = Omit<ManualBirth, 'birthDate'> & {
   name?: string;
   sex?: ManualRelativeSex | null;
   birthDate?: string | null;
@@ -61,8 +85,9 @@ export type EditManualRelative = {
 
 export type ManualRelativeProfile = Pick<
   ManualRelativeRecord,
-  'name' | 'sex' | 'birthDate' | 'isAlive' | 'deathDate'
->;
+  'name' | 'sex' | 'isAlive' | 'deathDate' | 'approximateAgeMonths'
+> &
+  ManualBirth;
 
 export const MANUAL_RELATIVE_STORE = Symbol('ManualRelativeStore');
 

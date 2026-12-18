@@ -59,6 +59,57 @@ describe('Notification inbox HTTP with real service/adapter and simulated storag
   afterEach(async () => {
     await app.close();
   });
+  it('reverts read state and dismisses only the selected owned notice on repeated calls', async () => {
+    const client = request(app.getHttpServer());
+    const url = '/notifications/' + f.id(101);
+    const count = '/notifications/unread-count';
+    const actor = 'Bearer actor';
+    const other = 'Bearer other';
+    await client
+      .patch(url + '/unread')
+      .set('Authorization', other)
+      .expect(404);
+    await client.delete(url).set('Authorization', other).expect(404);
+    await client
+      .get(count)
+      .set('Authorization', actor)
+      .expect(200, { count: 2 });
+    const first = await client
+      .patch(url + '/unread')
+      .set('Authorization', actor)
+      .expect(200);
+    expect(first.body).toMatchObject({ readAt: null });
+    await client
+      .patch(url + '/unread')
+      .set('Authorization', actor)
+      .expect(200, first.body as object);
+    await client
+      .get(count)
+      .set('Authorization', actor)
+      .expect(200, { count: 3 });
+    await client.delete(url).set('Authorization', actor).expect(204);
+    await client.delete(url).set('Authorization', actor).expect(204);
+    await client.get(url).set('Authorization', actor).expect(404);
+    await client
+      .patch(url + '/unread')
+      .set('Authorization', actor)
+      .expect(404);
+    await client
+      .get(count)
+      .set('Authorization', actor)
+      .expect(200, { count: 2 });
+    const page = await client
+      .get('/notifications')
+      .set('Authorization', actor)
+      .expect(200);
+    expect(
+      (page.body as { items: { id: string }[] }).items.map(({ id }) => id),
+    ).not.toContain(f.id(101));
+    await client
+      .get(count)
+      .set('Authorization', other)
+      .expect(200, { count: 1 });
+  });
   it('returns a calendar reminder without exposing the event to another recipient', async () => {
     const id = f.id(221);
     const calendarEventId = f.id(222);
@@ -524,7 +575,7 @@ describe('Notification inbox HTTP with real service/adapter and simulated storag
       .expect(400);
     expect(f.model.db.startSession).not.toHaveBeenCalled();
   });
-  it('documents the five operations with owner authentication and optional read timestamp', () => {
+  it('documents the inbox operations with owner authentication and optional read timestamp', () => {
     const spec = SwaggerModule.createDocument(
       app,
       new DocumentBuilder().addBearerAuth(undefined, 'access-token').build(),
@@ -535,6 +586,7 @@ describe('Notification inbox HTTP with real service/adapter and simulated storag
       '/notifications/{id}',
       '/notifications/read-all',
       '/notifications/{id}/read',
+      '/notifications/{id}/unread',
     ]);
     expect(spec.paths['/notifications/{id}'].get!.security).toEqual([
       { 'access-token': [] },
@@ -545,6 +597,9 @@ describe('Notification inbox HTTP with real service/adapter and simulated storag
     expect(
       spec.paths['/notifications/read-all'].patch?.responses,
     ).toHaveProperty('204');
+    expect(spec.paths['/notifications/{id}'].delete?.responses).toHaveProperty(
+      '204',
+    );
     const schema = spec.components!.schemas!.NotificationResponseDto as {
       required: string[];
       properties: object;

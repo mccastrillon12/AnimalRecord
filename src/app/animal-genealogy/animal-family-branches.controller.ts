@@ -53,6 +53,7 @@ import type { AuthenticatedRequest } from '../shared/authenticated-request';
 import {
   AnimalGenealogyPageDto,
   CreateManualRelativeDto,
+  ManualBirthEstimateDto,
 } from './animal-genealogy.dto';
 
 const memberTypes = ['MANUAL', 'REGISTERED'] as const;
@@ -117,7 +118,7 @@ class CreateFamilyBranchDto {
   child?: FamilyMemberInputDto;
 }
 
-class FamilyMemberDto implements FamilyMember {
+class FamilyMemberDto extends ManualBirthEstimateDto implements FamilyMember {
   @ApiPropertyOptional() ownerName?: string;
   @ApiPropertyOptional({
     type: String,

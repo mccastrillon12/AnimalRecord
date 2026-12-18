@@ -18,6 +18,7 @@ import {
 } from '../../../../notification/domain/notification';
 import {
   PUSH_PROTOCOL,
+  TRANSFER_DECISION_PUSH_PROTOCOL,
   GENEALOGY_PUSH_PROTOCOL,
   VACCINATION_PUSH_PROTOCOL,
   CALENDAR_PUSH_PROTOCOL,
@@ -194,6 +195,7 @@ export const TransferNoticeSchema = new Schema<TransferNotice>(
     text: id,
     createdAt: id,
     readAt: String,
+    dismissedAt: String,
   },
   options('notifications'),
 );
@@ -233,6 +235,7 @@ export const TransferOutboxSchema = new Schema<TransferOutbox>(
       enum: [
         'DEVICE_REVISION_V1',
         PUSH_PROTOCOL,
+        TRANSFER_DECISION_PUSH_PROTOCOL,
         GENEALOGY_PUSH_PROTOCOL,
         VACCINATION_PUSH_PROTOCOL,
         CALENDAR_PUSH_PROTOCOL,

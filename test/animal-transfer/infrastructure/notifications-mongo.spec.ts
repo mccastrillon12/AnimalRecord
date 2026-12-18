@@ -115,6 +115,7 @@ describe('Notification Mongo query contracts, no Mongo connection', () => {
       {
         userId: otpActor,
         type: { $in: NOTIFICATION_TYPES },
+        dismissedAt: null,
         readAt: null,
         createdAt: { $lte: cutoff },
       },
