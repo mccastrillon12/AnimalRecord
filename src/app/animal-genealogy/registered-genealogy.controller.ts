@@ -82,6 +82,13 @@ class RegisteredAnimalPreviewDto {
   @ApiProperty()
   sameOwner: boolean;
 
+  @ApiProperty({
+    type: String,
+    enum: ['DOG', 'CAT', 'BOVINE', 'EQUINE'],
+    nullable: true,
+  })
+  species: string | null;
+
   @ApiProperty({ type: String, enum: MANUAL_RELATIVE_SEXES, nullable: true })
   sex: ManualRelativeSex | null;
 

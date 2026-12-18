@@ -5,8 +5,20 @@ Una tarea propuesta no representa funcionalidad implementada.
 
 ## Punto de reanudación actual
 
-Actualizado 2026-12-10. Consultar el detalle técnico enlazado para decisiones o
+Actualizado 2026-12-17. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
+
+- **Especie en Genealogía, 2026-12-17.** Base `3c01e9d` en
+  `fix/genealogy-branch-parent-approvals`. La búsqueda exacta y por prefijo
+  devuelve `species` canónica, incluso para candidatos de otro tutor.
+  Las altas y las aprobaciones validan a los animales registrados del
+  vínculo o proceso de rama. Ante una especie distinta o desconocida
+  devuelven 409 sin aplicar cambios parciales. Pasaron la compilación,
+  ESLint sobre los archivos modificados y las 174 pruebas de Genealogía,
+  incluidas las aprobaciones agrupadas con Mongo simulado.
+  **Siguiente.** Tras desplegar en QA, buscar un candidato de otro tutor
+  por ambos métodos y validar el filtro y el mensaje en Flutter.
+  [Contrato Flutter](./frontend-genealogy-child-first-and-search.md#especie-en-buscar-id).
 
 - **Reparto de citas de Agenda durante el traspaso, 2026-12-10.** Base
   `24d6587` en `fix/genealogy-branch-parent-approvals`. En la transacción del

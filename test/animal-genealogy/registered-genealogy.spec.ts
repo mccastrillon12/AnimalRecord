@@ -173,6 +173,7 @@ function fixture() {
       id: mother,
       name: 'Madera',
       code: 'AR-F001',
+      species: 'GATO',
       sex: 'Hembra',
       ownerId: 'owner',
     },
@@ -180,6 +181,7 @@ function fixture() {
       id: child,
       name: 'Pino',
       code: 'AR-F002',
+      species: 'CAT',
       sex: 'Macho',
       ownerId: 'owner',
     },
@@ -187,6 +189,7 @@ function fixture() {
       id: grandchild,
       name: 'Nogal',
       code: 'AR-F003',
+      species: 'CAT',
       sex: 'Macho',
       ownerId: 'owner',
     },
@@ -194,6 +197,7 @@ function fixture() {
       id: foreign,
       name: 'Cedro',
       code: 'AR-F004',
+      species: 'GATO',
       sex: 'Macho',
       ownerId: 'other',
       email: 'private@example.invalid',
@@ -548,6 +552,41 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       f.animals[1].name = 'Athena';
       f.animals[1].sex = 'Hembra';
       f.animals[2].name = 'Pelos';
+    });
+
+    it('preserves a branch when its proposed partner has a different species', async () => {
+      const opened = branchOf(
+        await post(branches(zeus), 'owner', 311)
+          .send({ child: registered(pelos) })
+          .expect(201),
+      );
+      f.animals[1].species = 'DOG';
+      const complete = () =>
+        post(`${branches(zeus)}/${opened.id}/partner`, 'owner', 312).send(
+          registered(athena),
+        );
+      await complete()
+        .expect(409)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({ message: 'GENEALOGY_SPECIES_MISMATCH' });
+        });
+      expect(f.linkRows).toHaveLength(1);
+      expect(f.requestRows()).toHaveLength(0);
+      await get(branches(zeus))
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({
+            items: [
+              {
+                id: opened.id,
+                partner: null,
+                children: [{ id: pelos, parentIds: [zeus] }],
+              },
+            ],
+          });
+        });
+      f.animals[1].species = 'CAT';
+      await complete().expect(201);
     });
 
     it.each([false, true])(
@@ -1794,6 +1833,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
               ownerId: 'owner',
               name: `Cría ${index}`,
               code: `AR-M${index}`,
+              species: 'CAT',
               sex: 'Macho',
             });
           }
@@ -2484,6 +2524,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       code: 'AR-F004',
       sameOwner: false,
       sex: 'MALE',
+      species: 'CAT',
       birthDate: '2022-08-10',
       isAlive: true,
       deathDate: null,
@@ -2502,6 +2543,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
           ownerId: 1,
           profilePictureUrl: 1,
           sex: 1,
+          species: 1,
           birthDate: 1,
           unknownBirthDate: 1,
           isActive: 1,
@@ -2584,6 +2626,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
         code,
         name: 'Familiar',
         sex: 'Hembra',
+        species: 'CAT',
         ownerId: 'other',
       });
     await get(path, 'other').query({ q: 'AR-F00' }).expect(403);
@@ -2622,6 +2665,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
           code: 'AR-F004',
           sameOwner: false,
           sex: 'MALE',
+          species: 'CAT',
           birthDate: '2022-08-10',
           isAlive: true,
           deathDate: null,
@@ -2647,6 +2691,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       code: 'AR-F004',
       sameOwner: false,
       sex: 'MALE',
+      species: 'CAT',
       birthDate: '2022-08-10',
       isAlive: true,
       deathDate: null,
@@ -2661,6 +2706,47 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       new Error('Signing failed'),
     );
     await get(path).query({ code: 'AR-F004' }).expect(200, expected);
+  });
+
+  it('uses stored species for both searches and returns null for unrecognized data', async () => {
+    const path = endpoint(child, 'registered-animals');
+    f.animals[3].species = 'PERRO';
+    await get(path)
+      .query({ code: 'AR-F004' })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({ id: foreign, species: 'DOG' });
+      });
+    f.animals[3].species = '';
+    await get(path)
+      .query({ q: 'AR-F004' })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({ items: [{ id: foreign, species: null }] });
+      });
+  });
+
+  it.each(['PARENT', 'CHILD', 'SIBLING', 'PARTNER'])(
+    'rejects a direct %s link across species',
+    async (relationship) => {
+      f.animals[0].species = 'DOG';
+      await link(child, mother, relationship)
+        .expect(409)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({ message: 'GENEALOGY_SPECIES_MISMATCH' });
+        });
+      expect(f.linkRows).toHaveLength(0);
+    },
+  );
+
+  it('rejects a direct link when a registered species cannot be verified', async () => {
+    f.animals[0].species = '';
+    await link(child, mother, 'SIBLING')
+      .expect(409)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({ message: 'GENEALOGY_SPECIES_UNKNOWN' });
+      });
+    expect(f.linkRows).toHaveLength(0);
   });
 
   it('uses a single link and displays inverse parental and symmetric relationships', async () => {
@@ -2807,6 +2893,7 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
         id,
         name: `Familiar ${index}`,
         code: `AR-F02${index}`,
+        species: 'CAT',
         sex: 'Hembra',
         ownerId: 'owner',
       });

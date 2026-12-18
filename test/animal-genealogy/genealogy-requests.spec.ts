@@ -170,6 +170,7 @@ function fixture() {
     name: ['Madera', 'Nogal', 'Cedro'][index],
     code: `AR-F00${index + 1}`,
     sex: ['Hembra', 'Macho', 'Macho'][index],
+    species: 'CAT',
   }));
   const requestRows = collection(rows);
   const ownerRows = collection(controls);
@@ -398,6 +399,35 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
   const idOf = (response: request.Response) =>
     (response.body as { id: string }).id;
 
+  it('rejects an incompatible request before creating it or notifying the recipient', async () => {
+    f.animals[1].species = 'DOG';
+    await send(102)
+      .expect(409)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({ message: 'GENEALOGY_SPECIES_MISMATCH' });
+      });
+    expect(f.rows).toHaveLength(0);
+    expect(f.notices).toHaveLength(0);
+  });
+
+  it('revalidates the species at acceptance and keeps the request pending on mismatch', async () => {
+    const id = idOf(await send(103).expect(201));
+    f.animals[1].species = 'DOG';
+    await decide(id, recipient, 'ACCEPT')
+      .expect(409)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({ message: 'GENEALOGY_SPECIES_MISMATCH' });
+      });
+    await get(recipient, id)
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({ id, status: 'PENDING' });
+      });
+    expect(f.saveLink).not.toHaveBeenCalled();
+    expect(f.notices).toHaveLength(1);
+    await decide(id, recipient, 'REJECT').expect(200);
+  });
+
   function openBranch(id = openBranchId, includeRegisteredChild = true) {
     if (includeRegisteredChild) {
       f.controls[2].ownerId = actor;
@@ -516,6 +546,7 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
           name: `Cría ${i}`,
           code: `AR-TEST${i}`,
           sex: 'Macho',
+          species: 'CAT',
         });
       }
       branch.children = childIds.map((id, i) => ({
@@ -556,6 +587,21 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
       expect(
         f.notices.filter((notice) => notice.userId === tutorFor(0)),
       ).toHaveLength(Math.min(count, 3));
+      const lastChild = f.animals.find(({ id }) => id === childIds.at(-1))!;
+      lastChild.species = 'DOG';
+      const branchBefore = structuredClone(f.branchRows.get(branch.id));
+      const requestBefore = structuredClone(
+        f.stored(process.children[0].requestId),
+      );
+      await decide(process.children[0].requestId, recipient, 'ACCEPT')
+        .expect(409)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({ message: 'GENEALOGY_SPECIES_MISMATCH' });
+        });
+      expect(f.branchRows.get(branch.id)).toEqual(branchBefore);
+      expect(f.stored(process.children[0].requestId)).toEqual(requestBefore);
+      expect(f.confirmPartner).not.toHaveBeenCalled();
+      lastChild.species = 'CAT';
       for (const [index, entry] of process.children.entries()) {
         for (const owner of [actor, recipient, tutorFor(index)].filter(
           (candidate) => candidate !== sender,

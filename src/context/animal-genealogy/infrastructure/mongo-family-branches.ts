@@ -801,7 +801,7 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     session: ClientSession,
   ) {
     if (!links.length && branch.partner?.type !== 'REGISTERED') return;
-    const parents = [branch.root.id];
+    const parents = branch.root.type === 'REGISTERED' ? [branch.root.id] : [];
     if (branch.partner?.type === 'REGISTERED') parents.push(branch.partner.id);
     await this.registered.saveFamilyLinksInTransaction(
       links,
@@ -831,6 +831,11 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
     });
     if (!children.length) return;
     await this.registered.lockTopology(session, this.connection);
+    if (branch.root.type === 'REGISTERED')
+      await this.registered.assertSameSpecies(
+        [branch.root.id, ...children.map(({ id }) => id)],
+        session,
+      );
     for (const child of children) {
       const parents = await this.registered.confirmedParentIds(
         child.id,

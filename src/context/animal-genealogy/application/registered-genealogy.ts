@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AnimalAccessPolicy } from '../../animal/application/animal-access-policy';
+import { canonicalAnimalSpecies } from '../../animal/domain/animalSpecies';
 import {
   animalBirthCivilDate,
   animalLifeStatus,
@@ -96,6 +97,7 @@ export class RegisteredGenealogy {
     const preview = {
       ...genealogyAnimalSummary({ ...animal, sex: animal.sex ?? null }),
       ...animalLifeStatus(animal),
+      species: canonicalAnimalSpecies(animal.species),
       sameOwner: animal.ownerId === actor,
       ...owner,
     };
