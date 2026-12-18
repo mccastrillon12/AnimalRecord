@@ -59,6 +59,15 @@ function layout(title: string, content: string) {
     :root{color-scheme:light;font-family:"Noto Sans",sans-serif;color:#2e3949;background-color:#091534;font-synthesis:none}
     *{box-sizing:border-box}
     body{position:relative;isolation:isolate;margin:0;min-height:100vh;min-height:100dvh;background:#124775 linear-gradient(195deg,#091534,#124775 95%) center/100% 100% no-repeat;display:flex;flex-direction:column;padding-inline:env(safe-area-inset-left,0px) env(safe-area-inset-right,0px);font-size:14px;line-height:20px}
+    /* iOS: Safari can sample a solid fixed edge for the status bar. */
+    @supports (-webkit-touch-callout: none) {
+      body::before,body::after{
+        content:"";position:fixed;left:0;right:0;z-index:1;pointer-events:none;
+        --top-edge:calc(env(safe-area-inset-top,0px) + 6px);
+      }
+      body::before{top:0;height:var(--top-edge);background-color:#091534}
+      body::after{top:var(--top-edge);height:6px;background:linear-gradient(#091534,transparent)}
+    }
     .header{padding:80px 16px 32px;padding-top:calc(80px + env(safe-area-inset-top,0px));text-align:center;color:#fff}
     .watermark{position:absolute;z-index:-1;pointer-events:none;top:calc(12px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);width:min(100%,480px);height:auto;max-height:296px}
     .brand{display:block;width:40px;height:30px;object-fit:contain;margin:0 auto}
