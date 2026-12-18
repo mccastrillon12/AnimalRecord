@@ -18,6 +18,7 @@ import {
 } from '../domain/manual-genealogy-history';
 import {
   genealogyAnimalSummary,
+  genealogyApproximateAge,
   REGISTERED_GENEALOGY,
   registeredLink,
   registeredLinkView,
@@ -99,6 +100,7 @@ export class RegisteredGenealogy {
         sex: animal.sex ?? null,
       }),
       ...animalLifeStatus(animal),
+      ...genealogyApproximateAge({ ...animal, birthDate }),
       species: canonicalAnimalSpecies(animal.species),
       sameOwner: animal.ownerId === actor,
       ...owner,

@@ -67,6 +67,31 @@ export type GenealogyAnimalLifeStatus = {
 
 export type GenealogyOwnerPreview = { ownerName?: string; ownerEmail?: string };
 
+export function genealogyApproximateAge({
+  birthDate,
+  unknownBirthDate,
+  approximateAgeMinMonths,
+  approximateAgeMaxMonths,
+}: Pick<
+  GenealogyAnimal,
+  | 'birthDate'
+  | 'unknownBirthDate'
+  | 'approximateAgeMinMonths'
+  | 'approximateAgeMaxMonths'
+>) {
+  if (
+    unknownBirthDate !== true &&
+    (birthDate ||
+      (approximateAgeMinMonths == null && approximateAgeMaxMonths == null))
+  )
+    return undefined;
+  return {
+    unknownBirthDate: true as const,
+    approximateAgeMinMonths: approximateAgeMinMonths ?? undefined,
+    approximateAgeMaxMonths: approximateAgeMaxMonths ?? undefined,
+  };
+}
+
 export function genealogyAnimalSummary({
   id,
   name,

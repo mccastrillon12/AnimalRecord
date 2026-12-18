@@ -429,6 +429,7 @@ function fixture() {
     reserved,
     orderWrite,
     lookup: animalRows.findOne,
+    findAnimalRows: jest.spyOn(animalRows, 'find'),
     photoStorage,
     linkRows,
     familyBranches,
@@ -2546,6 +2547,8 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
           species: 1,
           birthDate: 1,
           unknownBirthDate: 1,
+          approximateAgeMinMonths: 1,
+          approximateAgeMaxMonths: 1,
           isActive: 1,
           deactivationReason: 1,
           deathDate: 1,
@@ -2617,6 +2620,49 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
       }
     },
   );
+
+  it.each([
+    [undefined, undefined],
+    ['2022-08-10', true],
+  ])(
+    'returns the saved approximate age in both searches (date: %s, unknown: %s)',
+    async (birthDate, unknownBirthDate) => {
+      const range = { approximateAgeMinMonths: 0, approximateAgeMaxMonths: 6 };
+      Object.assign(f.animals[3], { birthDate, unknownBirthDate, ...range });
+      const path = endpoint(child, 'registered-animals');
+      const exact = await get(path).query({ code: 'AR-F004' }).expect(200);
+      const prefix = await get(path).query({ q: 'AR-F004' }).expect(200);
+      const [candidate] = (prefix.body as { items: object[] }).items;
+      const expected = { id: foreign, unknownBirthDate: true, ...range };
+      for (const preview of [exact.body as object, candidate]) {
+        expect(preview).toMatchObject(expected);
+        expect(preview).not.toHaveProperty('birthDate');
+      }
+      expect(f.findAnimalRows).toHaveBeenCalledWith(
+        { code: { $gte: 'AR-F004', $lt: 'AR-F004:' }, id: { $ne: child } },
+        expect.objectContaining({
+          projection: expect.objectContaining({
+            unknownBirthDate: 1,
+            approximateAgeMinMonths: 1,
+            approximateAgeMaxMonths: 1,
+          }) as unknown,
+        }),
+      );
+    },
+  );
+
+  it('keeps the exact birthDate when a previous estimate is still stored', async () => {
+    Object.assign(f.animals[3], {
+      approximateAgeMinMonths: 6,
+      approximateAgeMaxMonths: 12,
+    });
+    const response = await get(endpoint(child, 'registered-animals'))
+      .query({ code: 'AR-F004' })
+      .expect(200);
+    expect(response.body).toHaveProperty('birthDate', '2022-08-10');
+    expect(response.body).not.toHaveProperty('approximateAgeMinMonths');
+    expect(response.body).not.toHaveProperty('approximateAgeMaxMonths');
+  });
 
   it('recovers the Colombian date from a legacy inactivation in search and connected nodes', async () => {
     Object.assign(f.animals[1], {

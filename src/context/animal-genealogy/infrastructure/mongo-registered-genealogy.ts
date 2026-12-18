@@ -25,6 +25,7 @@ import {
 import {
   assertSameGenealogySpecies,
   genealogyAnimalSummary,
+  genealogyApproximateAge,
   registeredLinkIdentity,
   registeredLinkId,
   registeredLinkView,
@@ -64,6 +65,12 @@ export const animalLifeProjection = {
   deactivatedAt: 1,
 } as const;
 
+const approximateAgeProjection = {
+  unknownBirthDate: 1,
+  approximateAgeMinMonths: 1,
+  approximateAgeMaxMonths: 1,
+} as const;
+
 const lookupProjection = {
   _id: 0,
   id: 1,
@@ -74,6 +81,7 @@ const lookupProjection = {
   sex: 1,
   species: 1,
   birthDate: 1,
+  ...approximateAgeProjection,
   ...animalLifeProjection,
 } as const;
 const summaryProjection = {
@@ -154,16 +162,7 @@ export class MongoRegisteredGenealogy
   findAnimalByCode(code: string): Promise<GenealogyAnimal | null> {
     return this.db()
       .collection<GenealogyAnimal>('animals')
-      .findOne(
-        { code },
-        {
-          ...majorityRead,
-          projection: {
-            ...lookupProjection,
-            unknownBirthDate: 1,
-          },
-        },
-      );
+      .findOne({ code }, { ...majorityRead, projection: lookupProjection });
   }
 
   async findOwnerPreviews(ownerIds: readonly string[]) {
@@ -929,9 +928,7 @@ export class MongoRegisteredGenealogy
             ...summaryProjection,
             ownerId: 1,
             sex: 1,
-            unknownBirthDate: 1,
-            approximateAgeMinMonths: 1,
-            approximateAgeMaxMonths: 1,
+            ...approximateAgeProjection,
           },
         },
       )
@@ -954,26 +951,15 @@ export class MongoRegisteredGenealogy
       animals.map(({ ownerId }) => ownerId).filter(Boolean),
     );
     return animals.map((animal) => {
-      const { approximateAgeMinMonths, approximateAgeMaxMonths } = animal;
-      const birthDateUnknown =
-        animal.unknownBirthDate === true ||
-        (!animal.birthDate &&
-          (approximateAgeMinMonths !== undefined ||
-            approximateAgeMaxMonths !== undefined));
+      const approximateAge = genealogyApproximateAge(animal);
       const summary = genealogyAnimalSummary({
         ...animal,
         ...animalLifeStatus(animal),
         ownerName: names.get(animal.ownerId),
         sex: animal.sex ?? null,
       });
-      return birthDateUnknown
-        ? {
-            ...summary,
-            unknownBirthDate: true,
-            birthDate: null,
-            approximateAgeMinMonths,
-            approximateAgeMaxMonths,
-          }
+      return approximateAge
+        ? { ...summary, ...approximateAge, birthDate: null }
         : summary;
     });
   }
