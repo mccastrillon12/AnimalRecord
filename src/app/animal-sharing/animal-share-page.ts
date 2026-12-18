@@ -55,11 +55,11 @@ function layout(title: string, content: string) {
     @font-face{font-family:"Noto Sans";font-style:normal;font-weight:400;font-display:swap;src:url("${ASSETS}/NotoSans-Regular.ttf") format("truetype")}
     @font-face{font-family:"Noto Sans";font-style:normal;font-weight:600 700;font-display:swap;src:url("${ASSETS}/NotoSans-SemiBold.ttf") format("truetype")}
     @font-face{font-family:"Titillium Web";font-style:normal;font-weight:700;font-display:swap;src:url("${ASSETS}/TitilliumWeb-Bold.ttf") format("truetype")}
-    :root{color-scheme:light;font-family:"Noto Sans",sans-serif;color:#2e3949;background:#1E91D6 linear-gradient(to bottom left,#091534,#1E91D6) no-repeat;font-synthesis:none}
+    :root{color-scheme:light;font-family:"Noto Sans",sans-serif;color:#2e3949;min-height:100lvh;background:#124775 linear-gradient(195deg,#091534,#124775 95%) center/100% 100% no-repeat;font-synthesis:none}
     *{box-sizing:border-box}
-    body{margin:0;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;padding-inline:env(safe-area-inset-left,0px) env(safe-area-inset-right,0px);font-size:14px;line-height:20px}
-    .header{padding:20px 16px 32px;padding-top:calc(20px + env(safe-area-inset-top,0px));text-align:center;color:#fff}
-    .watermark{display:block;width:min(65%,240px);height:auto;margin:0 auto 24px}
+    body{position:relative;isolation:isolate;margin:0;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;padding-inline:env(safe-area-inset-left,0px) env(safe-area-inset-right,0px);font-size:14px;line-height:20px}
+    .header{padding:80px 16px 32px;padding-top:calc(80px + env(safe-area-inset-top,0px));text-align:center;color:#fff}
+    .watermark{position:absolute;z-index:-1;pointer-events:none;top:calc(12px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);width:min(100%,480px);height:auto;max-height:296px}
     .brand{display:block;width:40px;height:30px;object-fit:contain;margin:0 auto}
     h1{font-family:"Titillium Web",sans-serif;font-size:20px;font-weight:700;line-height:25px;margin:14px 0 0}
     main{width:calc(100% - 44px);max-width:480px;margin:0 auto;padding:16px;border-radius:18px;background:#f0f8ff}
