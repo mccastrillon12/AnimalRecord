@@ -56,9 +56,9 @@ function layout(title: string, content: string) {
     @font-face{font-family:"Noto Sans";font-style:normal;font-weight:400;font-display:swap;src:url("${ASSETS}/NotoSans-Regular.ttf") format("truetype")}
     @font-face{font-family:"Noto Sans";font-style:normal;font-weight:600 700;font-display:swap;src:url("${ASSETS}/NotoSans-SemiBold.ttf") format("truetype")}
     @font-face{font-family:"Titillium Web";font-style:normal;font-weight:700;font-display:swap;src:url("${ASSETS}/TitilliumWeb-Bold.ttf") format("truetype")}
-    :root{color-scheme:light;font-family:"Noto Sans",sans-serif;color:#2e3949;min-height:100lvh;background:#124775 linear-gradient(195deg,#091534,#124775 95%) center/100% 100% no-repeat;font-synthesis:none}
+    :root{color-scheme:light;font-family:"Noto Sans",sans-serif;color:#2e3949;background-color:#091534;font-synthesis:none}
     *{box-sizing:border-box}
-    body{position:relative;isolation:isolate;margin:0;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;padding-inline:env(safe-area-inset-left,0px) env(safe-area-inset-right,0px);font-size:14px;line-height:20px}
+    body{position:relative;isolation:isolate;margin:0;min-height:100vh;min-height:100dvh;background:#124775 linear-gradient(195deg,#091534,#124775 95%) center/100% 100% no-repeat;display:flex;flex-direction:column;padding-inline:env(safe-area-inset-left,0px) env(safe-area-inset-right,0px);font-size:14px;line-height:20px}
     .header{padding:80px 16px 32px;padding-top:calc(80px + env(safe-area-inset-top,0px));text-align:center;color:#fff}
     .watermark{position:absolute;z-index:-1;pointer-events:none;top:calc(12px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);width:min(100%,480px);height:auto;max-height:296px}
     .brand{display:block;width:40px;height:30px;object-fit:contain;margin:0 auto}
