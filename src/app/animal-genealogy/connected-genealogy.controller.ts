@@ -117,7 +117,11 @@ class ConnectedManualRelativeDto extends PickType(ManualRelativeResponseDto, [
   'familyPartnerId',
   'name',
   'relationship',
+  'sex',
   'birthDate',
+  'unknownBirthDate',
+  'approximateAgeMinMonths',
+  'approximateAgeMaxMonths',
 ] as const) {}
 
 class ConnectedFamilyBranchDto extends OmitType(FamilyBranchDto, [

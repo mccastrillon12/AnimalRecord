@@ -214,6 +214,13 @@ relaciones de pareja y hermandad se guardan explícitamente. La colección
 al arrancar. Al cerrar un traspaso `direct-s3`, la proyección de los vínculos
 se guarda junto al corte manual y la ficha activa conserva los vínculos.
 
+En las altas y ediciones manuales se admite fecha civil o un estimado con
+dos límites en meses. La lectura resuelve los límites desde el registro
+manual del árbol de origen, también para ramas compartidas. Un estimado
+anterior de un solo valor se presenta con ambos límites iguales. La
+referencia temporal de los estimados y las comparaciones de edad entre
+progenitor y cría siguen pendientes de definición.
+
 ## Explorar ramas conectadas
 
 Flutter puede ampliar un nodo registrado desde el árbol de un animal propio

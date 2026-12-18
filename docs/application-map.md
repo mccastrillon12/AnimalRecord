@@ -44,6 +44,12 @@ controllers/DTO en `src/app`, validación global con whitelist y rechazo de camp
 no permitidos, y `HttpExceptionFilter` para errores de dominio. Swagger está en
 `/docs`; no hay frontend Flutter dentro del repositorio.
 
+La bandeja de `NotificationModule` permite revertir la lectura y retirar
+avisos por destinatario. El retiro conserva el registro para la
+deduplicación y lo excluye de la bandeja y el contador.
+`NotificationPushPersistenceModule` reutiliza el aviso del emisor y
+verifica el estado final de la transferencia al conceder su push.
+
 El historial de peso se guarda por UUID de animal en `animal_weight_measurements`.
 `AnimalModule` prepara sus índices al arrancar y usa el coordinador de
 escrituras para respetar la reserva de traspaso. La alta de ficha y la

@@ -36,6 +36,14 @@ const projection = {
 
 const receiptCollection = 'notification_read_all_operations';
 type ReadAllReceipt = { _id: string; cutoffAt: string };
+const noticeType = { $in: [...NOTIFICATION_TYPES] };
+const activeNoticeFilter = { type: noticeType, dismissedAt: null };
+const mutation = {
+  new: true,
+  upsert: false,
+  writeConcern: { w: 'majority' as const, wtimeout: 10000 },
+  maxTimeMS: 5000,
+};
 
 @Injectable()
 export class MongoNotifications implements NotificationStore, OnModuleInit {
@@ -85,7 +93,7 @@ export class MongoNotifications implements NotificationStore, OnModuleInit {
   ): Promise<NotificationRecord | null> {
     try {
       return await this.notices
-        .findOne({ _id: id, userId, type: { $in: [...NOTIFICATION_TYPES] } })
+        .findOne({ _id: id, userId, ...activeNoticeFilter })
         .select(projection)
         .read('primary')
         .readConcern('majority')
@@ -105,7 +113,7 @@ export class MongoNotifications implements NotificationStore, OnModuleInit {
       return await this.notices
         .find({
           userId,
-          type: { $in: [...NOTIFICATION_TYPES] },
+          ...activeNoticeFilter,
           ...(after
             ? {
                 $or: [
@@ -135,7 +143,7 @@ export class MongoNotifications implements NotificationStore, OnModuleInit {
       return await this.notices
         .countDocuments({
           userId,
-          type: { $in: [...NOTIFICATION_TYPES] },
+          ...activeNoticeFilter,
           readAt: null,
         })
         .read('primary')
@@ -178,7 +186,7 @@ export class MongoNotifications implements NotificationStore, OnModuleInit {
             .updateMany(
               {
                 userId,
-                type: { $in: [...NOTIFICATION_TYPES] },
+                ...activeNoticeFilter,
                 readAt: null,
                 createdAt: { $lte: at },
               },
@@ -216,18 +224,13 @@ export class MongoNotifications implements NotificationStore, OnModuleInit {
     id: string,
     at: string,
   ): Promise<NotificationRecord | null> {
-    const owned = { _id: id, userId, type: { $in: [...NOTIFICATION_TYPES] } };
+    const owned = { _id: id, userId, ...activeNoticeFilter };
     try {
       const changed = await this.notices
         .findOneAndUpdate(
           { ...owned, readAt: null },
           { $set: { readAt: at } },
-          {
-            new: true,
-            upsert: false,
-            writeConcern: { w: 'majority', wtimeout: 10000 },
-            maxTimeMS: 5000,
-          },
+          mutation,
         )
         .select(projection)
         .lean()
@@ -245,6 +248,53 @@ export class MongoNotifications implements NotificationStore, OnModuleInit {
     } catch {
       throw new ServiceUnavailableException(
         'Notification read state could not be confirmed; retry the same notification',
+      );
+    }
+  }
+  async markUnread(
+    userId: string,
+    id: string,
+  ): Promise<NotificationRecord | null> {
+    try {
+      return await this.notices
+        .findOneAndUpdate(
+          { _id: id, userId, ...activeNoticeFilter },
+          { $set: { readAt: null } },
+          mutation,
+        )
+        .select(projection)
+        .lean()
+        .exec();
+    } catch {
+      throw new ServiceUnavailableException(
+        'Notification read state could not be confirmed; retry the same notification',
+      );
+    }
+  }
+  async dismiss(userId: string, id: string, at: string): Promise<boolean> {
+    const owned = { _id: id, userId, type: noticeType };
+    try {
+      const changed = await this.notices
+        .findOneAndUpdate(
+          { ...owned, dismissedAt: null },
+          { $set: { dismissedAt: at } },
+          mutation,
+        )
+        .select({ _id: 1 })
+        .lean()
+        .exec();
+      if (changed) return true;
+      return !!(await this.notices
+        .findOne(owned)
+        .select({ _id: 1 })
+        .read('primary')
+        .readConcern('majority')
+        .maxTimeMS(5000)
+        .lean()
+        .exec());
+    } catch {
+      throw new ServiceUnavailableException(
+        'Notification deletion could not be confirmed; retry the same notification',
       );
     }
   }

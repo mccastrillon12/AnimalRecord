@@ -1,6 +1,7 @@
 import { Schema } from 'mongoose';
 import {
   PUSH_PROTOCOL,
+  TRANSFER_DECISION_PUSH_PROTOCOL,
   GENEALOGY_PUSH_PROTOCOL,
   VACCINATION_PUSH_PROTOCOL,
   CALENDAR_PUSH_PROTOCOL,
@@ -31,6 +32,7 @@ export const PushDeliverySchema = new Schema<PushDelivery>(
       type: String,
       enum: [
         PUSH_PROTOCOL,
+        TRANSFER_DECISION_PUSH_PROTOCOL,
         GENEALOGY_PUSH_PROTOCOL,
         VACCINATION_PUSH_PROTOCOL,
         CALENDAR_PUSH_PROTOCOL,

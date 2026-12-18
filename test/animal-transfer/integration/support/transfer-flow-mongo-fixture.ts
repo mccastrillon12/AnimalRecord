@@ -386,6 +386,7 @@ export class TransferFlowMongoFixture extends WriteMongoFixture {
     return {
       recipientId: otpOther,
       reasonCode: AnimalTransferReasonCode.Other,
+      reasonComment: 'Motivo de prueba',
       animalIds,
       authorization: await this.authorize(),
     };

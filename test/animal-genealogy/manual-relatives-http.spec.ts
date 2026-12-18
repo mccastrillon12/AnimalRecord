@@ -250,6 +250,61 @@ describe('Manual genealogy HTTP and ownership', () => {
       .expect(404);
   });
 
+  it('switches manual age modes and preserves a range when editing other fields', async () => {
+    const estimate = {
+      unknownBirthDate: true,
+      approximateAgeMinMonths: 0,
+      approximateAgeMaxMonths: 6,
+    };
+    await post(93)
+      .send({
+        relationship: 'SIBLING',
+        name: 'Nube',
+        ...estimate,
+        birthDate: '2020-01-01',
+      })
+      .expect(400);
+    const saved = await post(93)
+      .send({ relationship: 'SIBLING', name: 'Nube', ...estimate })
+      .expect(201);
+    expect(saved.body).toMatchObject({ relationship: 'SIBLING', ...estimate });
+    const { id } = saved.body as ManualRelative;
+    const path = `${url()}/manual-relatives/${id}`;
+    const edit = () =>
+      request(app.getHttpServer())
+        .patch(path)
+        .set('Authorization', 'Bearer owner');
+    expect(
+      (await edit().send({ name: 'Nube mayor' }).expect(200)).body,
+    ).toMatchObject(estimate);
+    const exact = await edit().send({ birthDate: '2020-01-01' }).expect(200);
+    expect(exact.body).toMatchObject({ birthDate: '2020-01-01' });
+    expect(exact.body).not.toHaveProperty('approximateAgeMinMonths');
+    const estimated = await edit().send(estimate).expect(200);
+    expect(estimated.body).toMatchObject(estimate);
+    expect(estimated.body).not.toHaveProperty('birthDate');
+    expect((await get('owner', animal).expect(200)).body).toMatchObject({
+      items: [{ id, ...estimate }],
+    });
+    Object.assign(rows.get(id)!, {
+      unknownBirthDate: undefined,
+      approximateAgeMinMonths: undefined,
+      approximateAgeMaxMonths: undefined,
+      approximateAgeMonths: 12,
+    });
+    await request(app.getHttpServer())
+      .get(path)
+      .set('Authorization', 'Bearer owner')
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          unknownBirthDate: true,
+          approximateAgeMinMonths: 12,
+          approximateAgeMaxMonths: 12,
+        });
+      });
+  });
+
   it('edits only profile fields, clears optional data and retains the creator after transfer', async () => {
     const created = await post(91)
       .send({
@@ -595,6 +650,18 @@ describe('Manual genealogy HTTP and ownership', () => {
     { birthDate: '2020-01-01', isAlive: false, deathDate: '2019-12-31' },
     { sex: null },
     { profilePictureUrl: 'https://example.invalid/image.jpg' },
+    {
+      unknownBirthDate: true,
+      approximateAgeMinMonths: 8,
+      approximateAgeMaxMonths: 6,
+    },
+    {
+      unknownBirthDate: true,
+      approximateAgeMinMonths: -1,
+      approximateAgeMaxMonths: 6,
+    },
+    { unknownBirthDate: true, approximateAgeMinMonths: 0 },
+    { approximateAgeMinMonths: 0, approximateAgeMaxMonths: 6 },
   ])('rejects invalid manual details %j', async (invalid) => {
     await post(1)
       .send({ name: 'Madera', relationship: 'MOTHER', ...invalid })

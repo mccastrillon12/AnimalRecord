@@ -10,6 +10,7 @@ Las rutas del animal requieren la sesión del tutor. Usar `animalId` y el `id` d
 | Ver certificado | `GET /animals/{animalId}/deworming/{recordId}` |
 | Guardar | `POST /animals/{animalId}/deworming` |
 | Editar | `PUT /animals/{animalId}/deworming/{recordId}` |
+| Eliminar | `DELETE /animals/{animalId}/deworming/{recordId}?version={version}` |
 | Ver etiqueta | `GET /animals/{animalId}/deworming/{recordId}/label/download-url` |
 
 ## Consultar
@@ -42,6 +43,26 @@ Enviar fechas civiles `YYYY-MM-DD`. Mantener un valor de peso y su unidad de ent
 - Con etiqueta, enviar `multipart/form-data` con un campo de texto `data` que contiene el JSON y un archivo `label` PNG o JPEG de hasta 1 MiB. Sin archivo, se puede enviar `application/json`.
 - Al crear, generar un UUID y enviarlo en `Idempotency-Key`. Si se pierde la respuesta, reusar la clave y el mismo contenido, incluida la imagen. El alta responde `201` y la repetición `200` con el mismo `id`.
 - Al editar, enviar todos los campos del formulario y la última `version` de la respuesta. Se conserva la imagen cuando se omiten tanto `label` como `removeLabel`. Enviar un archivo para reemplazarla o `removeLabel: true` para retirarla. Ante `409` por versión, recargar el certificado. Ocultar las acciones de edición cuando `readOnly` sea `true`.
+
+### Plazo de edición y eliminación
+
+Usa `canEdit` y `canDelete` del listado y del certificado. El servidor admite
+el `PUT` hasta antes de cumplir 48 horas desde `createdAt` en UTC. Editar
+actualiza `updatedAt` y `version`, y conserva `createdAt`. Al vencer el
+plazo responde `409` con `message: "DEWORMING_EDIT_WINDOW_EXPIRED"`.
+
+El tutor vigente puede eliminar incluso después del plazo. Envía la
+`version` vigente en la consulta. Un borrado propio devuelve `204`, incluso
+al repetirlo. Una versión desactualizada de un certificado vigente
+devuelve `409`. Después de editar o eliminar, recarga el historial y
+`/current`. El vigente de cada tipo se elige por `appliedOn`,
+`createdAt` e `id` en orden descendente.
+
+El certificado retirado y su etiqueta dejan de estar disponibles por
+las rutas vigentes y se cancelan sus recordatorios pendientes. Las
+mediciones de Peso se conservan. Los certificados de un período
+histórico muestran `canEdit: false` y `canDelete: false`.
+Las versiones de archivos en S3 siguen sujetas a la retención del bucket.
 
 ### Peso en el historial del animal
 

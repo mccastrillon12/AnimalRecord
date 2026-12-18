@@ -19,6 +19,7 @@ import { Animal } from '../../../src/context/animal/domain/animal';
 import { MongoAnimalRepository } from '../../../src/context/animal/infrastructure/persistence/mongo/mongo-animal-repository';
 import { AnimalWriteCoordinator } from '../../../src/context/animal-transfer/application/animal-write-coordinator';
 import { MongoDeworming } from '../../../src/context/animal-deworming/mongo-deworming';
+import { dewormingFields } from '../../../src/context/animal-deworming/deworming-record';
 import { MongoAnimalWeights } from '../../../src/context/animal-weight/infrastructure/mongo-animal-weights';
 import type { AwsManualPhotoStorage } from '../../../src/context/animal-genealogy/infrastructure/aws-manual-photo-storage';
 import { CatalogsFinder } from '../../../src/context/catalogs/application/catalogs-finder';
@@ -360,6 +361,78 @@ describe('Deworming and ownership change', () => {
         .expect(201)
         .expect(({ body }) => {
           expect(body).toMatchObject({ weightKg: null, weightLb: null });
+        });
+      const oldRecord = { _id: olderRecord.id };
+      const oldCreatedAt = '2025-01-01T08:00:00.000Z';
+      await connection
+        .db!.collection<{
+          _id: string;
+          createdAt: string;
+        }>('animal_deworming_records')
+        .updateOne(oldRecord, {
+          $set: { createdAt: oldCreatedAt },
+        });
+      const beforeDeadline = '2025-01-03T07:59:59.999Z';
+      const atDeadline = '2025-01-03T08:00:00.000Z';
+      const editFields = dewormingFields(
+        { ...older, type: 'EXTERNAL', weightUnit: 'KG' },
+        new Date(beforeDeadline),
+      );
+      await expect(
+        storage.update(
+          animalId,
+          otpActor,
+          olderRecord.id,
+          5,
+          editFields,
+          beforeDeadline,
+          false,
+        ),
+      ).resolves.toMatchObject({
+        createdAt: oldCreatedAt,
+        version: 6,
+      });
+      await expect(
+        storage.update(
+          animalId,
+          otpActor,
+          olderRecord.id,
+          6,
+          editFields,
+          atDeadline,
+          false,
+        ),
+      ).rejects.toThrow('DEWORMING_EDIT_WINDOW_EXPIRED');
+      await editOlder()
+        .send({ ...older, type: 'EXTERNAL', version: 6 })
+        .expect(409)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({
+            message: 'DEWORMING_EDIT_WINDOW_EXPIRED',
+          });
+        });
+      const remove = (owner: string, version: number) =>
+        api
+          .delete(`${route}/${olderRecord.id}`)
+          .set('Authorization', owner)
+          .query({ version });
+      await remove(otpOther, 6).expect(403);
+      await remove(otpActor, 5).expect(409);
+      await Promise.all([
+        remove(otpActor, 6).expect(204),
+        remove(otpActor, 6).expect(204),
+      ]);
+      await remove(otpActor, 6).expect(204);
+      await api
+        .get(`${route}/${olderRecord.id}`)
+        .set('Authorization', otpActor)
+        .expect(404);
+      await api
+        .get(`${route}/current`)
+        .set('Authorization', otpActor)
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({ external: null });
         });
       const expectedWeights = {
         currentWeightKg: importedKg,

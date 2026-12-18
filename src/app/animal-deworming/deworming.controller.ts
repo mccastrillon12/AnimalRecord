@@ -1,9 +1,11 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Header,
   Headers,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Post,
@@ -133,6 +135,13 @@ class PageDto {
   @IsOptional()
   @IsUUID()
   cursor?: string;
+}
+class RemoveDewormingDto {
+  @ApiProperty({ minimum: 1 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  version: number;
 }
 
 const labelUpload = FileInterceptor('label', {
@@ -352,11 +361,34 @@ export class DewormingController {
           id,
           input.version,
           fields,
-          now.toISOString(),
+          new Date().toISOString(),
           input.removeLabel ?? false,
           file,
         ),
       { kind: 'DEWORMING_UPDATE' },
+    );
+  }
+
+  @Delete(':recordId')
+  @HttpCode(204)
+  remove(
+    @Request() req: AuthenticatedRequest,
+    @Param('animalId', ParseUUIDPipe) animalId: string,
+    @Param('recordId', ParseUUIDPipe) id: string,
+    @Query() query: RemoveDewormingDto,
+  ) {
+    return this.writes.run(
+      [animalId],
+      req.user.id,
+      () =>
+        this.records.remove(
+          animalId,
+          req.user.id,
+          id,
+          query.version,
+          new Date().toISOString(),
+        ),
+      { kind: 'DEWORMING_DELETE' },
     );
   }
 }

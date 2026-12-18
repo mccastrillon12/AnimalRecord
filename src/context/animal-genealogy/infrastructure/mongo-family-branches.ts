@@ -8,7 +8,10 @@ import { InjectConnection } from '@nestjs/mongoose';
 import { mongo, type ClientSession, type Connection } from 'mongoose';
 import { animalLifeStatus } from '../../animal/domain/animal-life-status';
 import type { ArchiveDefinition } from '../../animal-transfer/domain/ownership-archive';
-import type { ManualRelativeRecord } from '../domain/manual-relative';
+import {
+  manualBirthView,
+  type ManualRelativeRecord,
+} from '../domain/manual-relative';
 import {
   genealogySex,
   type RegisteredGenealogyLink,
@@ -516,9 +519,11 @@ export class MongoFamilyBranches implements FamilyBranchStore, OnModuleInit {
           name: relative.name,
           ...(!session && { sex: genealogySex(relative.sex) }),
         };
-        if (relative.birthDate) result.birthDate = relative.birthDate;
-        else delete result.birthDate;
-        return result;
+        delete result.birthDate;
+        delete result.unknownBirthDate;
+        delete result.approximateAgeMinMonths;
+        delete result.approximateAgeMaxMonths;
+        return { ...result, ...manualBirthView(relative) };
       }
       const animal = byId.get(member.id);
       if (!animal)

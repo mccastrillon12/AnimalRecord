@@ -1,5 +1,6 @@
 import type {
   AddManualRelative,
+  ManualBirth,
   ManualRelativeRecord,
   ManualRelativeSex,
 } from './manual-relative';
@@ -21,17 +22,17 @@ export type FamilyMemberInput =
       >;
     };
 
-export type FamilyMember = GenealogyAnimalLifeStatus & {
-  type: 'REGISTERED' | 'MANUAL';
-  id: string;
-  name: string;
-  code?: string;
-  ownerName?: string;
-  sex?: ManualRelativeSex | null;
-  birthDate?: string;
-  treeAnimalId?: string;
-  parentIds?: string[];
-};
+export type FamilyMember = GenealogyAnimalLifeStatus &
+  ManualBirth & {
+    type: 'REGISTERED' | 'MANUAL';
+    id: string;
+    name: string;
+    code?: string;
+    ownerName?: string;
+    sex?: ManualRelativeSex | null;
+    treeAnimalId?: string;
+    parentIds?: string[];
+  };
 
 export type PendingFamilyPartner = {
   requestId: string;

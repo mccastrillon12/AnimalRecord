@@ -183,13 +183,22 @@ export class FcmNotificationPush {
                           title: 'Solicitud de parentesco',
                           body: 'Tienes una solicitud de parentesco pendiente.',
                         }
-                      : {
-                          title: `¡Te acaban de transferir ${count}!`,
-                          body:
-                            animalCount === 1
-                              ? 'Acéptalo y hazle seguimiento a su información.'
-                              : 'Acéptalos y hazle seguimiento a su información.',
-                        },
+                      : data.transferDecision
+                        ? {
+                            title:
+                              data.transferDecision ===
+                              'ANIMAL_TRANSFER_ACCEPTED'
+                                ? 'Transferencia aceptada'
+                                : 'Transferencia rechazada',
+                            body: 'Abre Animal Record para consultar la decisión.',
+                          }
+                        : {
+                            title: `¡Te acaban de transferir ${count}!`,
+                            body:
+                              animalCount === 1
+                                ? 'Acéptalo y hazle seguimiento a su información.'
+                                : 'Acéptalos y hazle seguimiento a su información.',
+                          },
               data: {
                 schemaVersion: '1',
                 notificationId: data.notificationId,
@@ -212,7 +221,8 @@ export class FcmNotificationPush {
                             genealogyRequestId: data.genealogyRequestId,
                           }
                         : {
-                            type: TRANSFER_RECEIVED_NOTICE,
+                            type:
+                              data.transferDecision ?? TRANSFER_RECEIVED_NOTICE,
                             transferId: data.transferId,
                           }),
               },

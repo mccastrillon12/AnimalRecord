@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Header,
   Headers,
@@ -88,7 +89,8 @@ export class NotificationResponseDto {
   @ApiProperty() title: string;
   @ApiProperty() text: string;
   @ApiProperty({ format: 'date-time' }) createdAt: string;
-  @ApiPropertyOptional({ format: 'date-time' }) readAt?: string;
+  @ApiPropertyOptional({ type: String, format: 'date-time', nullable: true })
+  readAt?: string | null;
 }
 export class NotificationListResponseDto {
   @ApiProperty({ type: [NotificationResponseDto] })
@@ -176,5 +178,36 @@ export class NotificationController {
         'Marking a notification read accepts no alternate user, timestamp or transfer decision',
       );
     return this.notifications.markRead(req.user.id, param.id);
+  }
+  @Patch(':id/unread')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiResponse({ status: 200, type: NotificationResponseDto })
+  @ApiResponse({ status: 404, type: HttpErrorDto })
+  markUnread(
+    @Request() req: AuthenticatedRequest,
+    @Param() param: NotificationIdDto,
+    @Body() body: unknown,
+  ) {
+    if (!isEmptyBody(body))
+      throw new InvalidArgumentError(
+        'Marking a notification unread accepts an empty body',
+      );
+    return this.notifications.markUnread(req.user.id, param.id);
+  }
+  @Delete(':id')
+  @HttpCode(204)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiResponse({ status: 204 })
+  @ApiResponse({ status: 404, type: HttpErrorDto })
+  dismiss(
+    @Request() req: AuthenticatedRequest,
+    @Param() param: NotificationIdDto,
+    @Body() body: unknown,
+  ) {
+    if (!isEmptyBody(body))
+      throw new InvalidArgumentError(
+        'Deleting a notification accepts an empty body',
+      );
+    return this.notifications.dismiss(req.user.id, param.id);
   }
 }

@@ -14,6 +14,8 @@ import {
   type AddManualRelative,
   type EditManualRelative,
   MANUAL_RELATIVE_STORE,
+  manualBirthView,
+  type ManualBirth,
   type ManualRelative,
   type ManualRelativeRecord,
   type ManualRelativeProfile,
@@ -53,7 +55,84 @@ export function manualRelativeFields(
     anchorId,
     relationship,
     ...validateProfile({ ...input, isAlive: input.isAlive ?? true }),
+    ...validateManualBirth(input),
     ...(familyPartnerId && { familyPartnerId }),
+  };
+}
+
+function validateManualBirth(input: ManualBirth): ManualBirth {
+  const {
+    birthDate,
+    unknownBirthDate,
+    approximateAgeMinMonths: min,
+    approximateAgeMaxMonths: max,
+  } = input;
+  if (unknownBirthDate === true) {
+    if (
+      birthDate ||
+      min == null ||
+      max == null ||
+      !Number.isSafeInteger(min) ||
+      !Number.isSafeInteger(max) ||
+      min < 0 ||
+      max < min
+    )
+      throw new InvalidArgumentError(
+        'An approximate age requires a valid month range and no birth date',
+      );
+    return {
+      unknownBirthDate: true,
+      approximateAgeMinMonths: min,
+      approximateAgeMaxMonths: max,
+    };
+  }
+  if (min != null || max != null)
+    throw new InvalidArgumentError(
+      'An approximate age requires unknownBirthDate',
+    );
+  return birthDate ? { birthDate } : {};
+}
+
+function editedBirth(current: ManualRelativeRecord, edit: EditManualRelative) {
+  const {
+    birthDate,
+    unknownBirthDate,
+    approximateAgeMinMonths,
+    approximateAgeMaxMonths,
+  } = edit;
+  if (
+    [
+      birthDate,
+      unknownBirthDate,
+      approximateAgeMinMonths,
+      approximateAgeMaxMonths,
+    ].every((value) => value === undefined)
+  )
+    return undefined;
+  const previous = manualBirthView(current);
+  const approximate =
+    unknownBirthDate ??
+    (birthDate === undefined && previous.unknownBirthDate === true);
+  const normalized = validateManualBirth({
+    birthDate:
+      birthDate ??
+      (birthDate === undefined && !approximate
+        ? previous.birthDate
+        : undefined),
+    unknownBirthDate: approximate,
+    approximateAgeMinMonths:
+      approximateAgeMinMonths ??
+      (approximate ? previous.approximateAgeMinMonths : undefined),
+    approximateAgeMaxMonths:
+      approximateAgeMaxMonths ??
+      (approximate ? previous.approximateAgeMaxMonths : undefined),
+  });
+  return {
+    birthDate: normalized.birthDate,
+    unknownBirthDate: normalized.unknownBirthDate,
+    approximateAgeMinMonths: normalized.approximateAgeMinMonths,
+    approximateAgeMaxMonths: normalized.approximateAgeMaxMonths,
+    approximateAgeMonths: undefined,
   };
 }
 
@@ -84,7 +163,6 @@ export function manualRelativeView(
     relationship,
     name,
     sex,
-    birthDate,
     isAlive,
     deathDate,
     createdAt,
@@ -97,7 +175,7 @@ export function manualRelativeView(
     relationship,
     name,
     sex,
-    birthDate,
+    ...manualBirthView(relative),
     isAlive,
     deathDate,
     createdAt,
@@ -166,21 +244,22 @@ export class AnimalGenealogy {
           throw new ResourceNotFoundError(
             'Manual relative was not found in this tree',
           );
-        const profile = validateProfile({
-          name: edit.name ?? current.name,
-          sex: edit.sex === undefined ? current.sex : (edit.sex ?? undefined),
-          birthDate:
-            edit.birthDate === undefined
-              ? current.birthDate
-              : (edit.birthDate ?? undefined),
-          isAlive: edit.isAlive ?? current.isAlive,
-          deathDate:
-            edit.deathDate === undefined
-              ? edit.isAlive === true
-                ? undefined
-                : current.deathDate
-              : (edit.deathDate ?? undefined),
-        });
+        const birth = editedBirth(current, edit);
+        const profile = {
+          ...validateProfile({
+            name: edit.name ?? current.name,
+            sex: edit.sex === undefined ? current.sex : (edit.sex ?? undefined),
+            birthDate: birth ? birth.birthDate : current.birthDate,
+            isAlive: edit.isAlive ?? current.isAlive,
+            deathDate:
+              edit.deathDate === undefined
+                ? edit.isAlive === true
+                  ? undefined
+                  : current.deathDate
+                : (edit.deathDate ?? undefined),
+          }),
+          ...birth,
+        };
         const saved = await this.relatives.updateProfile(
           current,
           profile,

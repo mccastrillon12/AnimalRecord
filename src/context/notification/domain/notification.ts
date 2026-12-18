@@ -91,10 +91,11 @@ export type NotificationRecord = {
   text: string;
   createdAt: string;
   readAt?: string | null;
+  dismissedAt?: string | null;
 };
 export type NotificationResponse = Omit<
   NotificationRecord,
-  '_id' | 'userId'
+  '_id' | 'userId' | 'dismissedAt'
 > & { id: string };
 export type NotificationAfter = { at: string; id: string };
 export interface NotificationStore {
@@ -111,4 +112,6 @@ export interface NotificationStore {
     id: string,
     at: string,
   ): Promise<NotificationRecord | null>;
+  markUnread(userId: string, id: string): Promise<NotificationRecord | null>;
+  dismiss(userId: string, id: string, at: string): Promise<boolean>;
 }

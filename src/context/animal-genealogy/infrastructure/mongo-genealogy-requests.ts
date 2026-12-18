@@ -64,7 +64,10 @@ import {
   type GenealogyAnimal,
 } from '../domain/registered-genealogy';
 import { manualRelativeFields } from '../application/animal-genealogy';
-import type { ManualRelativeRecord } from '../domain/manual-relative';
+import {
+  manualBirthView,
+  type ManualRelativeRecord,
+} from '../domain/manual-relative';
 import {
   familyChildParentIds,
   type FamilyBranch,
@@ -1324,6 +1327,7 @@ export class MongoGenealogyRequests
           name: manual!.name,
           type: 'MANUAL',
           treeAnimalId: sourceId,
+          ...manualBirthView(manual!),
         };
     const target = otherParent ?? child!;
     const pendingApproval =
