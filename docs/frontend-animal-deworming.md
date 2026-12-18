@@ -15,7 +15,7 @@ Las rutas del animal requieren la sesión del tutor. Usar `animalId` y el `id` d
 
 ## Consultar
 
-- **Vigente** devuelve `internal` y `external` con el último registro por fecha de aplicación de cada tipo. Una tarjeta vacía recibe `null`. Habilitar **Ver certificado** en las tarjetas con registro. `currentWeightKg` y `currentWeightLb` son el peso actual de Peso y pueden venir en `null`.
+- **Vigente** devuelve `internal`, `external` y `mixed` con el último registro por fecha de aplicación de cada tipo. Una tarjeta vacía recibe `null`. Habilitar **Ver certificado** en las tarjetas con registro. `currentWeightKg` y `currentWeightLb` son el peso actual de Peso y pueden venir en `null`.
 - **Historial** devuelve `{ items, nextCursor }`, de la aplicación más reciente a la más antigua. Omitir `cursor` en la primera página. Cargar más cuando `nextCursor` tenga valor. Después de guardar o editar, recargar Vigente y reiniciar el historial desde la primera página.
 - **Certificado** muestra la aplicación por `id`. Usar `weightKg` y `weightLb` del registro como el peso de ese día. Ambos pueden llegar en `null` si se guardó sin peso. Para la cabecera, reutilizar la ficha del animal y la información del tutor disponible en el contexto vigente o histórico. Para mostrar la etiqueta, consultar su URL temporal cuando `hasLabel` sea `true`. La respuesta incluye `downloadUrl` y `expiresIn` en segundos.
 
@@ -38,7 +38,7 @@ Enviar fechas civiles `YYYY-MM-DD`. Mantener un valor de peso y su unidad de ent
 }
 ```
 
-- `type` acepta `INTERNAL` o `EXTERNAL`. `brand` y `dose` son obligatorios. `dose` es texto libre y admite hasta 160 caracteres. Omitir el campo de veterinario.
+- `type` acepta `INTERNAL`, `EXTERNAL` y `MIXED`. `brand` y `dose` son obligatorios. `dose` es texto libre y admite hasta 160 caracteres. Omitir el campo de veterinario.
 - `nextDoseDate` es opcional y debe ser posterior a `appliedOn` si se informa. Enviar `reminderDays: []` con el interruptor apagado. Con el interruptor encendido, enviar una o varias opciones de `[7, 1, 0]` y la fecha. El backend procesa los avisos desde las 9 a. m. de Colombia en cada fecha programada.
 - Con etiqueta, enviar `multipart/form-data` con un campo de texto `data` que contiene el JSON y un archivo `label` PNG o JPEG de hasta 1 MiB. Sin archivo, se puede enviar `application/json`.
 - Al crear, generar un UUID y enviarlo en `Idempotency-Key`. Si se pierde la respuesta, reusar la clave y el mismo contenido, incluida la imagen. El alta responde `201` y la repetición `200` con el mismo `id`.
@@ -82,10 +82,27 @@ Las versiones de archivos en S3 siguen sujetas a la retención del bucket.
 
 ### Desplegable de tipo de producto
 
-1. Consultar `GET /catalogs/deworming-product-types?type=INTERNAL` para Interna o `?type=EXTERNAL` para Externa. La respuesta es una lista de `{ id, type, code, name, sortOrder }` en orden de pantalla. Al omitir el filtro, devuelve ambas listas en una sola respuesta.
+1. Consultar `GET /catalogs/deworming-product-types` con `?type=INTERNAL`, `?type=EXTERNAL` o `?type=MIXED`. La respuesta incluye las opciones activas como `{ id, type, code, name, sortOrder }` en orden de pantalla. Al omitir el filtro, devuelve las tres listas en una sola respuesta.
 2. Mostrar `name` y usar `id` como valor del selector. «Tableta masticable» tiene un ID por tipo. Al cambiar entre Interna y Externa, limpiar la selección y cargar las opciones del tipo nuevo.
 3. Enviar el UUID elegido en `productTypeId`, tanto en el JSON como en el campo `data` si hay etiqueta. El servidor devuelve `400` si el ID pertenece al otro tipo o no existe. En edición, si se cambia de tipo y el registro ya tenía un producto elegido, enviar el nuevo `productTypeId`.
 4. Precargar el selector con `productTypeId` y mostrar `productTypeName` en el certificado. Las respuestas vigentes e históricas incluyen ambos campos. Para registros anteriores sin selección, ambos llegan como `null`. Si un cliente anterior edita el registro sin enviar `productTypeId` y conserva el tipo, el servidor conserva la selección guardada.
+
+### Desparasitación mixta
+
+- En **Vigente**, usa `mixed` para la tarjeta Mixta. Si llega `null`, el
+  animal carece de registros mixtos vigentes. Al cambiar de tipo o
+  eliminar, vuelve a consultar `/current` para actualizar las tres tarjetas.
+- Carga `?type=MIXED` y usa el UUID devuelto para cada opción. El catálogo
+  inicial muestra Tableta, Tableta masticable, Pipeta, Solución tópica y
+  Solución inyectable. Si usas el catálogo sin filtro, filtra por
+  `type == "MIXED"` y respeta `sortOrder`.
+- Envía `type: "MIXED"` y el `productTypeId` de la opción elegida en
+  `POST` o `PUT`. Si adjuntas etiqueta, los mismos campos van dentro de
+  `data`. Para Solución tópica, `dose: "0,75 ml"` es texto válido. La
+  unidad de peso se envía por separado en `weightUnit` cuando hay peso.
+- El historial y los certificados vigentes e históricos devuelven
+  `type: "MIXED"` y el producto. Usa `canEdit` y `canDelete` como en
+  Interna y Externa.
 
 ## Transferencia y avisos
 

@@ -82,6 +82,11 @@ const transactionOptions = {
   ...write,
 } as const;
 const order = { appliedOn: -1, createdAt: -1, id: -1 } as const;
+const reminderTypeLabels = {
+  INTERNAL: 'interna',
+  EXTERNAL: 'externa',
+  MIXED: 'mixta',
+} as const;
 const visible = { deletedAt: null };
 const editWindowMs = 48 * 60 * 60 * 1000;
 const canEditAt = (createdAt: string, at: number) =>
@@ -228,7 +233,7 @@ export class MongoDeworming implements OnModuleInit {
   }
 
   async current(animalId: string, ownerId: string) {
-    const [internal, external] = await Promise.all(
+    const [internal, external, mixed] = await Promise.all(
       DEWORMING_TYPES.map((type) =>
         this.rows().findOne(
           { animalId, ownerId, type, ...visible },
@@ -239,6 +244,7 @@ export class MongoDeworming implements OnModuleInit {
     return {
       internal: internal ? view(internal) : null,
       external: external ? view(external) : null,
+      mixed: mixed ? view(mixed) : null,
     };
   }
 
@@ -641,7 +647,7 @@ export class MongoDeworming implements OnModuleInit {
         const animal = await this.activeAnimal(row, session);
         if (!animal || !(await this.fence(row, session))) return;
         const createdAt = now.toISOString();
-        const kind = row.type === 'INTERNAL' ? 'interna' : 'externa';
+        const kind = reminderTypeLabels[row.type];
         await notices.insertOne(
           {
             _id: noticeId,

@@ -181,6 +181,7 @@ export class DewormingProductTypeEntity {
   @Prop({ required: true }) code: string;
   @Prop({ required: true }) name: string;
   @Prop({ required: true }) sortOrder: number;
+  @Prop({ type: Boolean, default: true }) isActive?: boolean;
 }
 
 export const DewormingProductTypeSchema = SchemaFactory.createForClass(

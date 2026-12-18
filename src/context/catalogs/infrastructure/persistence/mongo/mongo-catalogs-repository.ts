@@ -2,9 +2,10 @@ import { Injectable, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { CatalogsRepository } from '../../../domain/catalogs-repository';
-import type {
-  DewormingProductType,
-  DewormingType,
+import {
+  DEWORMING_TYPES,
+  type DewormingProductType,
+  type DewormingType,
 } from '../../../domain/deworming-product-type';
 import {
   AnimalTransferReason,
@@ -96,11 +97,16 @@ export class MongoCatalogsRepository implements CatalogsRepository {
     type?: DewormingType,
   ): Promise<DewormingProductType[]> {
     const rows = await this.dewormingProductTypesModel()
-      .find(type === undefined ? {} : { type })
-      .sort({ type: -1, sortOrder: 1, code: 1 })
+      .find({ isActive: { $ne: false }, ...(type && { type }) })
+      .sort({ sortOrder: 1, code: 1 })
       .lean()
       .exec();
-    return rows.map(({ _id, type, code, name, sortOrder }) => ({
+    const ordered = type
+      ? rows
+      : DEWORMING_TYPES.flatMap((group) =>
+          rows.filter((row) => row.type === group),
+        );
+    return ordered.map(({ _id, type, code, name, sortOrder }) => ({
       id: _id,
       type,
       code,
@@ -114,7 +120,7 @@ export class MongoCatalogsRepository implements CatalogsRepository {
     type: DewormingType,
   ): Promise<DewormingProductType | null> {
     const row = await this.dewormingProductTypesModel()
-      .findOne({ _id: id, type })
+      .findOne({ _id: id, type, isActive: { $ne: false } })
       .lean()
       .exec();
     return row
