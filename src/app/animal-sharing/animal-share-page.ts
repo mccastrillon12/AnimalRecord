@@ -49,6 +49,7 @@ function layout(title: string, content: string) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#091534">
   <script src="${ASSETS}/photo-fallback.js"></script>
   <title>${html(title)} | Animal Record</title>
   <style>
