@@ -95,6 +95,15 @@ class RegisteredAnimalPreviewDto {
   @ApiPropertyOptional({ type: String, format: 'date', example: '2022-08-10' })
   birthDate?: string;
 
+  @ApiPropertyOptional({ type: Boolean, example: true })
+  unknownBirthDate?: true;
+
+  @ApiPropertyOptional({ type: Number, minimum: 0, example: 0 })
+  approximateAgeMinMonths?: number;
+
+  @ApiPropertyOptional({ type: Number, minimum: 0, example: 6 })
+  approximateAgeMaxMonths?: number;
+
   @ApiProperty() isAlive: boolean;
   @ApiProperty({ type: String, format: 'date', nullable: true })
   deathDate: string | null;

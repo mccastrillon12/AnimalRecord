@@ -8,18 +8,20 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-17. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
-- **Especie y nacimiento en Buscar ID, 2026-12-17.** Base `8848db7` en
+- **Especie, nacimiento y edad aproximada en Buscar ID, 2026-12-17.** Base `ca5f9c2` en
   `fix/genealogy-branch-parent-approvals`. La búsqueda exacta y por prefijo
   devuelve `species` canónica y `birthDate` civil cuando se conoce, incluso
-  para candidatos de otro tutor.
+  para candidatos de otro tutor. Si el nacimiento es desconocido, expone los
+  límites guardados de la edad aproximada en meses y reconoce los registros
+  anteriores que tienen solo el rango.
   Las altas y las aprobaciones validan a los animales registrados del
   vínculo o proceso de rama. Ante una especie distinta o desconocida
   devuelven 409 sin aplicar cambios parciales. Pasaron la compilación,
-  ESLint sobre los archivos modificados y las 177 pruebas de Genealogía,
-  incluidas las aprobaciones agrupadas y los casos de fecha conocida,
-  desconocida e inválida con Mongo simulado.
+  ESLint sobre los archivos modificados y las 180 pruebas de Genealogía,
+  incluidas las aprobaciones agrupadas y los casos de fecha, rango en cero
+  y registros anteriores con Mongo simulado.
   **Siguiente.** Tras desplegar en QA, buscar un candidato de otro tutor
-  por ambos métodos y validar la fecha, el filtro y el mensaje en Flutter.
+  por ambos métodos y validar la fecha o el rango, el filtro y el mensaje en Flutter.
   [Contrato Flutter](./frontend-genealogy-species-birth-date.md).
 
 - **Reparto de citas de Agenda durante el traspaso, 2026-12-10.** Base

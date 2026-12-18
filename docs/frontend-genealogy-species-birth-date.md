@@ -1,4 +1,4 @@
-# Flutter · Especie y fecha de nacimiento en Buscar ID
+# Flutter · Especie, fecha de nacimiento y edad aproximada en Buscar ID
 
 ## Leer los resultados
 
@@ -17,9 +17,18 @@ Sigue usando `id` como UUID al vincular.
   si el backend no puede identificar la especie guardada.
 - `birthDate` contiene una fecha civil `YYYY-MM-DD` cuando se conoce.
   Muéstrala en la vista previa y formatea la fecha usando el idioma de la
-  app, sin convertirla de zona horaria. Si el campo no llega, muestra
-  «No disponible» u oculta la fila según el diseño. La disponibilidad
-  de esta fecha no condiciona la selección.
+  app, sin convertirla de zona horaria.
+- Si el nacimiento es desconocido y existe una edad aproximada, lee
+  `unknownBirthDate: true`, `approximateAgeMinMonths` y
+  `approximateAgeMaxMonths`. Son los límites guardados en la ficha, en
+  meses. Con `0` y `6`, muestra «Edad aproximada · 0–6 meses».
+  Flutter presenta esos valores tal como llegan, sin sumar el tiempo
+  transcurrido ni estimar una fecha de nacimiento.
+- `birthDate` es opcional en Buscar ID. Si llegan ambos límites iguales,
+  puedes mostrar un solo valor. Si llega un solo límite, puedes mostrar
+  «Desde X meses» o «Hasta X meses», según el campo disponible. Si faltan
+  la fecha y ambos límites, muestra «No disponible» u oculta la fila
+  según el diseño. La fecha y la edad son datos de vista previa.
 
 ## Filtrar y vincular
 
@@ -48,8 +57,10 @@ La rama y las aprobaciones previas se conservan si la validación falla.
 
 1. Busca un animal de otro tutor por código exacto y por prefijo.
    Comprueba que se vean la misma especie y la misma fecha de nacimiento.
-2. Busca un animal con nacimiento desconocido. Verifica que la ficha
-   tolere la ausencia de `birthDate`.
+2. Busca por código y por prefijo un animal con nacimiento desconocido
+   y edad aproximada de 0–6 meses. Verifica que ambos resultados tengan
+   el mismo rango y que Flutter muestre el cero. Comprueba también una
+   ficha que carece de fecha y rango.
 3. Comprueba que un candidato de otra especie quede inhabilitado. Si la
    API rechaza un guardado o una aprobación con uno de los 409 anteriores,
    verifica el mensaje y que el árbol conserve sus vínculos confirmados.

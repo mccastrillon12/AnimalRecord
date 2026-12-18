@@ -148,6 +148,11 @@ su copia.
   la ficha exacta como por cada resultado del prefijo.
   Ambas búsquedas devuelven `birthDate` como `YYYY-MM-DD` si la fecha es
   conocida y válida. Si falta o está marcada como desconocida, omiten el campo.
+  Cuando el nacimiento está marcado como desconocido o solo hay un rango de
+  edad, exponen `unknownBirthDate: true` y los límites que estén guardados en
+  `approximateAgeMinMonths` y `approximateAgeMaxMonths`. También reconocen
+  registros anteriores que tienen el rango sin el indicador, y conservan
+  el cero como límite válido.
 - El detalle por código admite animales inactivos con la autorización habitual.
   Una ficha inactiva por «Fallecimiento del paciente» devuelve `isAlive: false`,
   con la fecha de fallecimiento registrada o `deathDate: null` si se desconoce.
