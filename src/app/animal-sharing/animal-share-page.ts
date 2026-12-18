@@ -59,6 +59,17 @@ function layout(title: string, content: string) {
     :root{color-scheme:light;font-family:"Noto Sans",sans-serif;color:#2e3949;background-color:#091534;font-synthesis:none}
     *{box-sizing:border-box}
     body{position:relative;isolation:isolate;margin:0;min-height:100vh;min-height:100dvh;background-color:#091534;background-image:linear-gradient(to bottom,#091534 env(safe-area-inset-top,0px),transparent calc(80px + env(safe-area-inset-top,0px))),linear-gradient(195deg,#091534,#124775 95%);background-repeat:no-repeat;display:flex;flex-direction:column;padding-inline:env(safe-area-inset-left,0px) env(safe-area-inset-right,0px);font-size:14px;line-height:20px}
+    /* Match the exposed canvas to the nearest edge without changing the gradient. */
+    @supports (animation-timeline: scroll(root block)) {
+      @keyframes share-canvas {
+        0%, 50% { background-color:#091534 }
+        95%, 100% { background-color:#124775 }
+      }
+      html,body {
+        animation:share-canvas auto linear both;
+        animation-timeline:scroll(root block);
+      }
+    }
     .header{padding:80px 16px 32px;padding-top:calc(80px + env(safe-area-inset-top,0px));text-align:center;color:#fff}
     .watermark{position:absolute;z-index:-1;pointer-events:none;top:calc(12px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);width:min(100%,480px);height:auto;max-height:296px}
     .brand{display:block;width:40px;height:30px;object-fit:contain;margin:0 auto}
@@ -125,7 +136,7 @@ export function animalSharePage({
   const basic = secondGroup < 0 ? fields : fields.slice(0, secondGroup);
   const additional = secondGroup < 0 ? '' : details(fields.slice(secondGroup));
   return layout(
-    'Información animal',
+    'Información del animal',
     `
     <div class="photo">
       <div class="silhouette" role="img" aria-label="Silueta del animal" style="--family-icon:url('${ASSETS}/${icon}')"></div>
