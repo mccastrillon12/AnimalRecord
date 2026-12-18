@@ -1,6 +1,6 @@
 import { v5 as uuidV5 } from 'uuid';
 
-export const DEWORMING_TYPES = ['INTERNAL', 'EXTERNAL'] as const;
+export const DEWORMING_TYPES = ['INTERNAL', 'EXTERNAL', 'MIXED'] as const;
 export type DewormingType = (typeof DEWORMING_TYPES)[number];
 
 export type DewormingProductType = {
@@ -25,6 +25,13 @@ const options: Record<DewormingType, readonly (readonly [string, string])[]> = {
     ['COLLAR', 'Collar antiparasitario'],
     ['SPRAY', 'Spray'],
     ['SHAMPOO', 'Champú antiparasitario'],
+  ],
+  MIXED: [
+    ['TABLET', 'Tableta'],
+    ['CHEWABLE_TABLET', 'Tableta masticable'],
+    ['PIPETTE', 'Pipeta'],
+    ['TOPICAL_SOLUTION', 'Solución tópica'],
+    ['INJECTABLE_SOLUTION', 'Solución inyectable'],
   ],
 };
 

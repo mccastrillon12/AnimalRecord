@@ -139,6 +139,9 @@ describe('Deworming and ownership change', () => {
       const external = (
         await api.get(productTypes).query({ type: 'EXTERNAL' }).expect(200)
       ).body as DewormingProductType[];
+      const mixed = (
+        await api.get(productTypes).query({ type: 'MIXED' }).expect(200)
+      ).body as DewormingProductType[];
       expect(internal.map(({ name }) => name)).toEqual([
         'Tableta o comprimido',
         'Tableta masticable',
@@ -154,7 +157,18 @@ describe('Deworming and ownership change', () => {
         'Champú antiparasitario',
       ]);
       expect(internal[1].id).not.toBe(external[1].id);
-      await api.get(productTypes).expect(200, [...internal, ...external]);
+      expect(mixed.map(({ name }) => name)).toEqual([
+        'Tableta',
+        'Tableta masticable',
+        'Pipeta',
+        'Solución tópica',
+        'Solución inyectable',
+      ]);
+      expect(mixed.map(({ sortOrder }) => sortOrder)).toEqual([1, 2, 3, 4, 5]);
+      expect(mixed.every(({ type }) => type === 'MIXED')).toBe(true);
+      const allTypes = [...internal, ...external, ...mixed];
+      expect(new Set(allTypes.map(({ id }) => id)).size).toBe(15);
+      await api.get(productTypes).expect(200, allTypes);
       await api.get(productTypes).query({ type: 'INVALID' }).expect(400);
       const route = `/animals/${animalId}/deworming`;
       const getWeights = (owner = otpActor) =>
@@ -295,6 +309,7 @@ describe('Deworming and ownership change', () => {
           expect(body).toMatchObject({
             currentWeightKg: importedKg,
             external: null,
+            mixed: null,
             internal: {
               id: created.id,
               weightLb: 20,
@@ -434,6 +449,122 @@ describe('Deworming and ownership change', () => {
         .expect(({ body }) => {
           expect(body).toMatchObject({ external: null });
         });
+      const mixture = {
+        ...data,
+        appliedOn: '2025-03-01',
+        type: 'MIXED',
+        dose: '0,75 ml',
+        weight: null,
+        weightUnit: null,
+        productTypeId: mixed[3].id,
+      };
+      await productTypeModel.updateOne(
+        { _id: mixed[4].id },
+        { isActive: false },
+      );
+      await seeder.seedDewormingProductTypes();
+      await api
+        .get(productTypes)
+        .query({ type: 'MIXED' })
+        .expect(200, mixed.slice(0, 4));
+      for (const productTypeId of [external[0].id, mixed[4].id, id(770)])
+        await post(767)
+          .send({ ...mixture, productTypeId })
+          .expect(400);
+      const firstMixed = (await post(767).send(mixture).expect(201)).body as {
+        id: string;
+      };
+      const lastMixed = (
+        await post(768)
+          .send({ ...mixture, appliedOn: '2025-04-01' })
+          .expect(201)
+      ).body as { id: string };
+      const current = (owner = otpActor) =>
+        api.get(`${route}/current`).set('Authorization', owner).expect(200);
+      expect((await current()).body).toMatchObject({
+        internal: { id: created.id },
+        external: null,
+        mixed: {
+          id: lastMixed.id,
+          type: 'MIXED',
+          dose: '0,75 ml',
+          productTypeId: mixed[3].id,
+          productTypeName: 'Solución tópica',
+          canEdit: true,
+          canDelete: true,
+        },
+      });
+      await api
+        .delete(`${route}/${lastMixed.id}`)
+        .set('Authorization', otpActor)
+        .query({ version: 1 })
+        .expect(204);
+      expect((await current()).body).toMatchObject({
+        mixed: { id: firstMixed.id },
+      });
+      const editMixed = () =>
+        api.put(`${route}/${firstMixed.id}`).set('Authorization', otpActor);
+      await editMixed()
+        .send({ ...mixture, version: 1, dose: '1 ml' })
+        .expect(200);
+      await editMixed()
+        .send({ ...mixture, version: 2, type: 'EXTERNAL' })
+        .expect(400);
+      await editMixed()
+        .send({
+          ...mixture,
+          version: 2,
+          type: 'EXTERNAL',
+          productTypeId: external[0].id,
+        })
+        .expect(200);
+      expect((await current()).body).toMatchObject({
+        internal: { id: created.id },
+        external: {
+          id: firstMixed.id,
+          type: 'EXTERNAL',
+          productTypeId: external[0].id,
+        },
+        mixed: null,
+      });
+      const postMixedWithLabel = () =>
+        post(769)
+          .field(
+            'data',
+            JSON.stringify({
+              ...mixture,
+              appliedOn: '2025-05-01',
+              nextDoseDate: '2099-02-20',
+            }),
+          )
+          .attach('label', png, {
+            filename: 'mixta.png',
+            contentType: 'image/png',
+          });
+      const transferredMixed = (await postMixedWithLabel().expect(201))
+        .body as { id: string };
+      const expectedMixed = {
+        id: transferredMixed.id,
+        type: 'MIXED',
+        dose: '0,75 ml',
+        hasLabel: true,
+        productTypeId: mixed[3].id,
+        productTypeName: 'Solución tópica',
+      };
+      await postMixedWithLabel()
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject(expectedMixed);
+        });
+      await api
+        .get(route)
+        .set('Authorization', otpActor)
+        .query({ limit: 1 })
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({ items: [expectedMixed] });
+        });
+      expect((await current()).body).toMatchObject({ mixed: expectedMixed });
       const expectedWeights = {
         currentWeightKg: importedKg,
         items: [
@@ -522,6 +653,31 @@ describe('Deworming and ownership change', () => {
           .exec();
       });
       await api.get(detailPath).set('Authorization', otpActor).expect(403);
+      const mixedDetail = `${route}/${transferredMixed.id}`;
+      await api
+        .get(mixedDetail)
+        .set('Authorization', otpOther)
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject(expectedMixed);
+        });
+      expect((await current(otpOther)).body).toMatchObject({
+        mixed: expectedMixed,
+      });
+      await api
+        .get(
+          `/animal-ownership-history/${period.id}/deworming/${transferredMixed.id}`,
+        )
+        .set('Authorization', otpActor)
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({
+            ...expectedMixed,
+            readOnly: true,
+            canEdit: false,
+            canDelete: false,
+          });
+        });
       await getWeights().expect(403);
       await getWeights(otpOther)
         .expect(200)
@@ -604,6 +760,20 @@ describe('Deworming and ownership change', () => {
         await expect(
           storage.fencePush(next, after.toISOString(), session, connection),
         ).resolves.toBe(true);
+      });
+      await storage.publishDue(
+        transferredMixed.id,
+        new Date('2099-02-19T15:00:00.000Z'),
+      );
+      expect(
+        await rows.notices
+          .findOne({ dewormingRecordId: transferredMixed.id })
+          .lean()
+          .exec(),
+      ).toMatchObject({
+        userId: otpOther,
+        type: 'ANIMAL_DEWORMING_REMINDER',
+        text: expect.stringContaining('desparasitación mixta') as unknown,
       });
     } finally {
       await app?.close();

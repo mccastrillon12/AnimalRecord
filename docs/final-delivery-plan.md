@@ -8,6 +8,18 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-18. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Desparasitación mixta, 2026-12-18.** Base `80a68b4` en
+  `fix/genealogy-branch-parent-approvals`. El catálogo siembra al arrancar
+  cinco productos `MIXED` con UUID propios y conserva los catálogos
+  anteriores. Vigente devuelve `mixed`. Alta, edición, baja y traspaso usan
+  las mismas reglas del módulo. Pasaron compilación, ESLint, chequeo de tipos
+  y las integraciones de Desparasitación y Peso con Mongo local. Se verificaron
+  catálogo filtrado y completo, seeder repetido, productos inactivos o de otro
+  tipo, cambio de tipo, vigencia tras la baja, certificado histórico y aviso
+  al nuevo tutor. **Siguiente.** Después del despliegue, comprobar el catálogo,
+  la tarjeta Mixta y la carga con etiqueta desde Flutter.
+  [Contrato Flutter](./frontend-animal-deworming.md#desparasitación-mixta).
+
 - **Bandeja, genealogía manual y desparasitación, 2026-12-18.** Base
   `26c6c79` en `fix/genealogy-branch-parent-approvals`. La bandeja permite
   revertir lectura y retirar un aviso por destinatario. Las decisiones
