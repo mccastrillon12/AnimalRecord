@@ -59,14 +59,19 @@ const transactionOptions = {
 type WeightRow = WeightMeasurement & {
   _id: string;
   animalId: string;
-  source: 'INITIAL' | 'MANUAL' | 'CLINICAL_HISTORY';
+  source: 'INITIAL' | 'MANUAL' | 'CLINICAL_HISTORY' | 'DEWORMING';
   createdAt: string;
   version: number;
   removedAt?: string;
   original?: WeightMeasurement;
   sourceDocumentId?: string;
+  sourceDewormingRecordId?: string;
   periodId?: string;
 };
+
+type ImportedWeightSource =
+  | { source: 'CLINICAL_HISTORY'; sourceDocumentId: string }
+  | { source: 'DEWORMING'; sourceDewormingRecordId: string };
 
 type WeightCut = {
   _id: string;
@@ -363,18 +368,63 @@ export class MongoAnimalWeights implements OnModuleInit {
       throw new ConflictError(
         'Clinical weight requires the document transaction',
       );
-    await this.lockAnimal(animalId, ownerId, session);
-    const _id = uuidV5(
-      JSON.stringify(['clinical-weight', animalId, documentId]),
-      uuidV5.URL,
+    await this.importMeasurement(
+      animalId,
+      ownerId,
+      uuidV5(
+        JSON.stringify(['clinical-weight', animalId, documentId]),
+        uuidV5.URL,
+      ),
+      { source: 'CLINICAL_HISTORY', sourceDocumentId: documentId },
+      measurement,
+      acceptedAt,
+      session,
     );
+  }
+
+  async deworming(
+    animalId: string,
+    ownerId: string,
+    recordId: string,
+    measurement: WeightMeasurement,
+    createdAt: string,
+    session: ClientSession,
+    connection: Connection,
+  ): Promise<void> {
+    if (this.connection !== connection || !session.inTransaction())
+      throw new ConflictError(
+        'Deworming weight requires the record transaction',
+      );
+    await this.importMeasurement(
+      animalId,
+      ownerId,
+      uuidV5(
+        JSON.stringify(['deworming-weight', animalId, recordId]),
+        uuidV5.URL,
+      ),
+      { source: 'DEWORMING', sourceDewormingRecordId: recordId },
+      measurement,
+      createdAt,
+      session,
+    );
+  }
+
+  private async importMeasurement(
+    animalId: string,
+    ownerId: string,
+    _id: string,
+    origin: ImportedWeightSource,
+    measurement: WeightMeasurement,
+    createdAt: string,
+    session: ClientSession,
+  ) {
+    await this.lockAnimal(animalId, ownerId, session);
     const result = await this.rows().updateOne(
       { _id, animalId },
       {
         $setOnInsert: {
-          source: 'CLINICAL_HISTORY',
-          sourceDocumentId: documentId,
-          createdAt: acceptedAt,
+          ...origin,
+          createdAt,
           version: 1,
           ...measurement,
         },

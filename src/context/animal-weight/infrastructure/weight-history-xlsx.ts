@@ -8,6 +8,7 @@ const sourceNames = {
   INITIAL: 'Creación',
   MANUAL: 'Manual',
   CLINICAL_HISTORY: 'Historia clínica',
+  DEWORMING: 'Desparasitación',
 } as const;
 
 type ExportedWeight = {
