@@ -8,6 +8,16 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-17. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Diseño móvil de la ficha pública, 2026-12-17.** Base `dab9c1f` en
+  `fix/genealogy-branch-parent-approvals`. El encabezado muestra la marca de
+  agua completa en su proporción original, con espacio reservado y área
+  segura superior. La ficha y su pie usan el mismo degradado diagonal.
+  Pasaron compilación, ESLint, las pruebas HTTP de la ficha y la emulación
+  en Chrome con alturas variables, áreas seguras, orientación horizontal y
+  fichas cortas y largas. **Siguiente.** Comprobar en Safari de iOS y Chrome
+  de Android, incluida la apertura desde WhatsApp tras el despliegue.
+  [Validación móvil](./deployment-contact-animal-sharing.md#revisar-el-diseño-móvil-de-la-ficha).
+
 - **Peso de Desparasitación en el historial, 2026-12-17.** Base `f76f502`
   en `fix/genealogy-branch-parent-approvals`. El alta admite peso opcional y,
   cuando se informa, guarda una medición `DEWORMING` con la fecha de

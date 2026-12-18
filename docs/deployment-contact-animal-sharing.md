@@ -61,6 +61,17 @@ Al arrancar, el backend prepara `animal_public_shares`, con índices para el tok
 3. Usar dos cuentas y un animal de prueba para confirmar un traspaso. La URL y la foto anteriores deben devolver `404`. El nuevo tutor puede generar otra URL. Si el animal vuelve al tutor anterior, el QR de su primer período sigue inválido.
 4. Enviar un mensaje con cada tipo de cuenta de prueba (correo, SSO y celular). En el buzón de AR, comprobar que los dos primeros incluyan `Correo: …` en el cuerpo y la misma dirección en `Reply-To`. El de celular incluye `Celular de contacto: …`. Repetir uno con el mismo `Idempotency-Key` y comprobar que se recibe una sola vez. `503` desde Contáctanos indica configuración ausente, almacenamiento indisponible o falta de confirmación SMTP. Mantener la clave del intento al consultar el resultado.
 
+### Revisar el diseño móvil de la ficha
+
+Abre un enlace de prueba desde WhatsApp y directamente en Safari de iOS y
+Chrome de Android. Confirma que la marca de agua se vea completa, por
+encima del título y fuera del área segura superior. Desplázate para que
+las barras del navegador aparezcan y se oculten. Revisa el final de una
+ficha corta y de una larga para confirmar que el fondo siga en diagonal
+hasta debajo del pie. Si el cambio de color coincide con una barra del
+navegador, comprueba si está dentro del documento o en la interfaz del
+dispositivo.
+
 ## Desactivación y reversión
 
 Para deshabilitar una función temporalmente, vaciar su variable en `app` y recrear solo ese servicio. Quitar el host público puede interrumpir también los QR que ya se distribuyeron. Conservar las colecciones para poder restablecer la configuración y los enlaces vigentes. Si se requiere revertir toda la revisión, configurar en `app` el tag inmutable o digest de la imagen anterior registrado en el despliegue. Coordinar el seguimiento de Watchtower de ese servicio con la estrategia de reversión para mantener la revisión seleccionada. Aplicar `docker compose up -d --no-deps --force-recreate app` y comprobar la revisión activa.

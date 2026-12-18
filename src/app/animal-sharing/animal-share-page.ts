@@ -47,7 +47,7 @@ function layout(title: string, content: string) {
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light">
   <script src="${ASSETS}/photo-fallback.js"></script>
   <title>${html(title)} | Animal Record</title>
@@ -55,11 +55,11 @@ function layout(title: string, content: string) {
     @font-face{font-family:"Noto Sans";font-style:normal;font-weight:400;font-display:swap;src:url("${ASSETS}/NotoSans-Regular.ttf") format("truetype")}
     @font-face{font-family:"Noto Sans";font-style:normal;font-weight:600 700;font-display:swap;src:url("${ASSETS}/NotoSans-SemiBold.ttf") format("truetype")}
     @font-face{font-family:"Titillium Web";font-style:normal;font-weight:700;font-display:swap;src:url("${ASSETS}/TitilliumWeb-Bold.ttf") format("truetype")}
-    :root{color-scheme:light;font-family:"Noto Sans",sans-serif;color:#2e3949;background:#091534;font-synthesis:none}
+    :root{color-scheme:light;font-family:"Noto Sans",sans-serif;color:#2e3949;background:#1E91D6 linear-gradient(to bottom left,#091534,#1E91D6) no-repeat;font-synthesis:none}
     *{box-sizing:border-box}
-    body{margin:0;min-height:100vh;min-height:100dvh;isolation:isolate;position:relative;font-size:14px;line-height:20px;background:#091534 url("${ASSETS}/background-gradient.svg") center/100% 100% no-repeat}
-    body::before{content:"";position:absolute;inset:0 0 auto;height:210px;background:url("${ASSETS}/R.svg") center bottom/min(100%,480px) auto no-repeat;pointer-events:none;z-index:-1}
-    .header{height:166px;padding:60px 16px 0;text-align:center;color:#fff}
+    body{margin:0;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;padding-inline:env(safe-area-inset-left,0px) env(safe-area-inset-right,0px);font-size:14px;line-height:20px}
+    .header{padding:20px 16px 32px;padding-top:calc(20px + env(safe-area-inset-top,0px));text-align:center;color:#fff}
+    .watermark{display:block;width:min(65%,240px);height:auto;margin:0 auto 24px}
     .brand{display:block;width:40px;height:30px;object-fit:contain;margin:0 auto}
     h1{font-family:"Titillium Web",sans-serif;font-size:20px;font-weight:700;line-height:25px;margin:14px 0 0}
     main{width:calc(100% - 44px);max-width:480px;margin:0 auto;padding:16px;border-radius:18px;background:#f0f8ff}
@@ -78,7 +78,7 @@ function layout(title: string, content: string) {
     .contacts .email{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     dt{color:#a8afbd}dd{margin:0;color:#2e3949}dt,dd{overflow-wrap:anywhere}
     hr{border:0;border-top:1px solid #e8e9ec;margin:16px 0}
-    footer{padding:22px 16px 34px;text-align:center;color:white}
+    footer{margin-top:auto;padding:22px 16px 34px;padding-bottom:calc(34px + env(safe-area-inset-bottom,0px));text-align:center;color:white}
     footer .brand{width:32px;height:22px}
     footer p{font-size:12px;font-weight:600;line-height:18px;letter-spacing:1.5px;margin:4px 0 0}
     .unavailable p{margin:0}
@@ -86,7 +86,11 @@ function layout(title: string, content: string) {
   </style>
 </head>
 <body>
-  <header class="header"><img class="brand" src="${ASSETS}/Imagotipo_blanco.png" alt="Animal Record" width="40" height="30"><h1>${html(title)}</h1></header>
+  <header class="header">
+    <img class="watermark" src="${ASSETS}/R.svg" alt="" width="375" height="296">
+    <img class="brand" src="${ASSETS}/Imagotipo_blanco.png" alt="Animal Record" width="40" height="30">
+    <h1>${html(title)}</h1>
+  </header>
   <main>${content}</main>
   <footer><img class="brand" src="${ASSETS}/Imagotipo_blanco.png" alt="" width="32" height="22"><p>ANIMAL RECORD</p></footer>
 </body>
