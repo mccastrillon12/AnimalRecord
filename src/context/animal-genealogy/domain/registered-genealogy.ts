@@ -1,4 +1,6 @@
 import { v5 as uuidFromKey } from 'uuid';
+import { canonicalAnimalSpecies } from '../../animal/domain/animalSpecies';
+import { ConflictError } from '../../shared/domain/errors/ConflictError';
 import { InvalidArgumentError } from '../../shared/domain/errors/InvalidArgumentError';
 import {
   MANUAL_RELATIONSHIPS,
@@ -20,6 +22,7 @@ export type GenealogyAnimal = {
   profilePictureUrl?: string;
   birthDate?: string;
   sex?: string | null;
+  species?: string | null;
   unknownBirthDate?: boolean;
   approximateAgeMinMonths?: number;
   approximateAgeMaxMonths?: number;
@@ -28,6 +31,17 @@ export type GenealogyAnimal = {
   deathDate?: string | null;
   deactivatedAt?: Date | string | null;
 };
+
+export function assertSameGenealogySpecies(
+  animals: { species?: string | null }[],
+) {
+  if (animals.length < 2) return;
+  const species = new Set(
+    animals.map((animal) => canonicalAnimalSpecies(animal.species)),
+  );
+  if (species.has(null)) throw new ConflictError('GENEALOGY_SPECIES_UNKNOWN');
+  if (species.size > 1) throw new ConflictError('GENEALOGY_SPECIES_MISMATCH');
+}
 
 export type GenealogyAnimalSummary = Pick<
   GenealogyAnimal,

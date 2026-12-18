@@ -23,6 +23,7 @@ import {
   type FamilyBranch,
 } from '../domain/family-branch';
 import {
+  assertSameGenealogySpecies,
   genealogyAnimalSummary,
   registeredLinkIdentity,
   registeredLinkId,
@@ -71,6 +72,7 @@ const lookupProjection = {
   ownerId: 1,
   profilePictureUrl: 1,
   sex: 1,
+  species: 1,
   birthDate: 1,
   ...animalLifeProjection,
 } as const;
@@ -275,6 +277,14 @@ export class MongoRegisteredGenealogy
           throw new ConflictError(
             'The parents must be a confirmed genealogy pair',
           );
+        await this.assertSameSpecies(
+          [
+            link.leftId,
+            link.rightId,
+            ...(family ? [family.secondParentLink.leftId] : []),
+          ],
+          session,
+        );
         const primary = await this.saveLinkWithTopologyLock(link, session);
         if (!family) return primary;
         const secondary = await this.saveLinkWithTopologyLock(
@@ -555,6 +565,7 @@ export class MongoRegisteredGenealogy
     connection: Connection,
   ): ReturnType<RegisteredGenealogyStore['saveLink']> {
     await this.lockTopology(session, connection);
+    await this.assertSameSpecies([link.leftId, link.rightId], session);
     return this.saveLinkWithTopologyLock(link, session);
   }
 
@@ -565,6 +576,13 @@ export class MongoRegisteredGenealogy
     connection: Connection,
   ) {
     await this.lockTopology(session, connection);
+    await this.assertSameSpecies(
+      [
+        ...allowedParents,
+        ...links.flatMap(({ leftId, rightId }) => [leftId, rightId]),
+      ],
+      session,
+    );
     if (links.length) {
       const childIds = [...new Set(links.map((link) => link.rightId))];
       const outsideParent = await this.db()
@@ -584,6 +602,21 @@ export class MongoRegisteredGenealogy
     }
     for (const link of links)
       await this.saveLinkWithTopologyLock(link, session);
+  }
+
+  async assertSameSpecies(animalIds: string[], session: ClientSession) {
+    const ids = [...new Set(animalIds)];
+    if (ids.length < 2) return;
+    const animals = await this.db()
+      .collection<Pick<GenealogyAnimal, 'id' | 'species'>>('animals')
+      .find(
+        { id: { $in: ids } },
+        { ...readOptions, session, projection: { _id: 0, id: 1, species: 1 } },
+      )
+      .toArray();
+    if (animals.length !== ids.length)
+      throw new ConflictError('GENEALOGY_SPECIES_UNKNOWN');
+    assertSameGenealogySpecies(animals);
   }
 
   async confirmedParentIds(childId: string, session?: ClientSession) {

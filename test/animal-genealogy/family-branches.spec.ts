@@ -207,6 +207,7 @@ function fixture() {
     connectedSiblingParents: () => Promise.resolve([]),
     saveFamilyLinksInTransaction: saveLinks,
     lockTopology: () => Promise.resolve(),
+    assertSameSpecies: () => Promise.resolve(),
     confirmedParentIds: (childId: string) =>
       Promise.resolve(
         [...links.values()]

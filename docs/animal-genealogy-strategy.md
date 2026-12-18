@@ -142,8 +142,10 @@ su copia.
 - `GET /animals/{animalId}/genealogy/registered-animals?code=AR-F012`
   busca coincidencia exacta de código completo. Requiere ser dueño de la
   ficha de origen. Devuelve
-  `{ id, name, code, sameOwner, birthDate?, isAlive, deathDate, ownerName?, ownerEmail?, profilePictureUrl? }`.
+  `{ id, name, code, sameOwner, species, birthDate?, isAlive, deathDate, ownerName?, ownerEmail?, profilePictureUrl? }`.
   Un código incompleto devuelve 400 y una búsqueda sin coincidencia devuelve 404.
+  `species` es `DOG`, `CAT`, `BOVINE`, `EQUINE` o `null`, tanto en
+  la ficha exacta como por cada resultado del prefijo.
 - El detalle por código admite animales inactivos con la autorización habitual.
   Una ficha inactiva por «Fallecimiento del paciente» devuelve `isAlive: false`,
   con la fecha de fallecimiento registrada o `deathDate: null` si se desconoce.
@@ -305,8 +307,14 @@ ruta, `animalId` sigue siendo el animal propio que abrió el árbol y
   ascendencia. Revalidar los límites y las versiones al aceptar. La verificación
   de ciclos requiere coordinación transaccional de cambios de topología,
   incluso al confirmar solicitudes concurrentes entre parejas de nodos
-  distintas. Confirmar reglas de especie y edad antes de convertirlas en
-  bloqueos. Permitir datos de fecha desconocida cuando no se puedan verificar.
+  distintas. La creación, las aprobaciones y las escrituras de ramas
+  verifican la especie de los animales registrados que forman vínculos
+  nuevos, incluidos progenitores, crías, hermanos y parejas. Devuelven
+  409 con `message: "GENEALOGY_SPECIES_MISMATCH"` para especies distintas
+  o `"GENEALOGY_SPECIES_UNKNOWN"` si falta una especie reconocida, sin
+  cambios parciales. Los familiares manuales usan el contexto de la rama
+  y no tienen un campo de especie independiente. Las restricciones por
+  edad siguen pendientes. Permitir fechas desconocidas.
 - Entre dos animales del mismo tutor, crear el vínculo de inmediato y sin
   avisos. Para animales de cuentas distintas, la
   creación y decisión validan parentesco y permisos en el backend. La vista
@@ -821,4 +829,4 @@ sin cuerpo, también si el vínculo ya estaba ausente.
 - Tratamiento del aviso asociado a solicitudes cerradas por cambio de
   propietario.
 - Confirmar la obligatoriedad de los datos manuales y las restricciones de
-  parentesco por especie o edad.
+  parentesco por edad.

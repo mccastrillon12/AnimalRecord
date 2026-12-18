@@ -58,6 +58,7 @@ import {
   type GenealogyRequestStore,
 } from '../domain/genealogy-request';
 import {
+  assertSameGenealogySpecies,
   registeredLink,
   registeredLinkId,
   type GenealogyAnimal,
@@ -474,6 +475,9 @@ export class MongoGenealogyRequests
           );
         const owners = await this.owners(ids, session);
         await this.fenceOwners(ids, animals, owners, session);
+        assertSameGenealogySpecies(
+          [rootId, ...childIds].map((id) => animals.get(id)!),
+        );
         const stamp = (id: string) =>
           participant(animals.get(id)!, owners.get(id)!);
         const root = stamp(rootId);
@@ -621,6 +625,7 @@ export class MongoGenealogyRequests
         );
       const owners = await this.owners(ids, session);
       await this.fenceOwners(ids, animals, owners, session);
+      assertSameGenealogySpecies([...animals.values()]);
       const target = animals.get(partner.id) ?? source;
       const now = new Date();
       const at = now.toISOString();
@@ -781,6 +786,7 @@ export class MongoGenealogyRequests
       );
     const owners = await this.owners(ids, session);
     await this.fenceOwners(ids, animals, owners, session);
+    assertSameGenealogySpecies([...animals.values()]);
     const root = participant(source, owners.get(source.id)!);
     const candidate = participant(target, owners.get(target.id)!);
     const registeredChildren = childIds.map((id) =>
@@ -1259,6 +1265,7 @@ export class MongoGenealogyRequests
         'The source animal must belong to the requester',
       );
 
+    assertSameGenealogySpecies([...animals.values()]);
     const approvals = [
       ...new Map(
         [child, otherParent]
@@ -1575,6 +1582,7 @@ export class MongoGenealogyRequests
           throw new ConflictError('This tutor already recorded a decision');
         return row;
       }
+      if (action === 'ACCEPT') this.assertRequestSpecies(row, animals);
       const responderName =
         action === 'CANCEL' ? null : await this.userName(actorId, session);
       if (approvals && approval && action !== 'CANCEL') {
@@ -1727,6 +1735,7 @@ export class MongoGenealogyRequests
         throw new ConflictError('This tutor already recorded a decision');
       return row;
     }
+    if (action === 'ACCEPT') this.assertRequestSpecies(header, animals);
     approval.decision = action;
     const responderName = await this.userName(actorId, session);
     const updated = await this.rows().updateOne(
@@ -2578,12 +2587,30 @@ export class MongoGenealogyRequests
     relationship: GenealogyRequestInput['relationship'],
     at: string,
   ) {
+    assertSameGenealogySpecies([source, target]);
     return registeredLink(
       { id: source.id, sex: source.sex ?? '' },
       { id: target.id, sex: target.sex ?? '' },
       relationship,
       at,
     );
+  }
+
+  private assertRequestSpecies(
+    row: GenealogyRequest,
+    animals: ReadonlyMap<string, AnimalRow>,
+  ) {
+    // Manual child trees carry ownership context, not an extra parent or child.
+    const registeredChild = row.familyChild?.registeredChild;
+    const ids = new Set(
+      [
+        row.source,
+        row.target,
+        ...(registeredChild ? [registeredChild] : []),
+        ...(row.familyPartner?.registeredChildren ?? []),
+      ].map(({ animalId }) => animalId),
+    );
+    assertSameGenealogySpecies([...ids].map((id) => animals.get(id)!));
   }
 
   private async owners(ids: string[], session?: ClientSession) {
@@ -2625,6 +2652,7 @@ export class MongoGenealogyRequests
             code: 1,
             ownerId: 1,
             sex: 1,
+            species: 1,
             birthDate: 1,
             ...animalLifeProjection,
           },

@@ -248,6 +248,10 @@ export class MongoManualRelatives
                   throw new ConflictError(
                     'The parents must be a confirmed genealogy pair',
                   );
+                await this.registered.assertSameSpecies(
+                  [relative.animalId, registeredPartnerId],
+                  session,
+                );
               }
               return this.upsertRelative(relative, session);
             }, transactionOptions)
