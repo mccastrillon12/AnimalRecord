@@ -92,7 +92,7 @@ class RegisteredAnimalPreviewDto {
   @ApiProperty({ type: String, enum: MANUAL_RELATIVE_SEXES, nullable: true })
   sex: ManualRelativeSex | null;
 
-  @ApiPropertyOptional({ example: '2022-08-10' })
+  @ApiPropertyOptional({ type: String, format: 'date', example: '2022-08-10' })
   birthDate?: string;
 
   @ApiProperty() isAlive: boolean;
