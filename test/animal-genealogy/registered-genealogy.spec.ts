@@ -2594,6 +2594,30 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
     expect(response.body).not.toHaveProperty('birthDate');
   });
 
+  it.each([
+    ['2022-08-10T00:00:00.000Z', false, '2022-08-10'],
+    ['2022-08-10', true, undefined],
+    ['2022-02-30', false, undefined],
+  ])(
+    'uses the same birthDate contract in both searches (%s, unknown: %s)',
+    async (birthDate, unknownBirthDate, expected) => {
+      Object.assign(f.animals[3], { birthDate, unknownBirthDate });
+      const path = endpoint(child, 'registered-animals');
+      const exact = await get(path).query({ code: 'AR-F004' }).expect(200);
+      const prefix = await get(path).query({ q: 'AR-F00' }).expect(200);
+      const items = (prefix.body as { items: { id: string }[] }).items;
+      const candidate = items.find(({ id }) => id === foreign);
+      expect(candidate).toMatchObject({ id: foreign, species: 'CAT' });
+      if (expected) {
+        expect(exact.body).toHaveProperty('birthDate', expected);
+        expect(candidate).toHaveProperty('birthDate', expected);
+      } else {
+        expect(exact.body).not.toHaveProperty('birthDate');
+        expect(candidate).not.toHaveProperty('birthDate');
+      }
+    },
+  );
+
   it('recovers the Colombian date from a legacy inactivation in search and connected nodes', async () => {
     Object.assign(f.animals[1], {
       isActive: false,

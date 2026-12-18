@@ -54,11 +54,6 @@ export class RegisteredGenealogy {
     const owners = await this.store.findOwnerPreviews([match.ownerId]);
     const preview = await this.preview(actor, match, owners.get(match.ownerId));
     await this.access.findOwnedAnimal(animalId, actor);
-    const birthDate = match.unknownBirthDate
-      ? undefined
-      : animalBirthCivilDate(match.birthDate);
-    if (birthDate) preview.birthDate = birthDate;
-    else delete preview.birthDate;
     return preview;
   }
 
@@ -94,8 +89,15 @@ export class RegisteredGenealogy {
     animal: GenealogyAnimal,
     owner?: GenealogyOwnerPreview,
   ) {
+    const birthDate = animal.unknownBirthDate
+      ? undefined
+      : animalBirthCivilDate(animal.birthDate);
     const preview = {
-      ...genealogyAnimalSummary({ ...animal, sex: animal.sex ?? null }),
+      ...genealogyAnimalSummary({
+        ...animal,
+        birthDate,
+        sex: animal.sex ?? null,
+      }),
       ...animalLifeStatus(animal),
       species: canonicalAnimalSpecies(animal.species),
       sameOwner: animal.ownerId === actor,

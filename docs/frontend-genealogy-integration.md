@@ -45,7 +45,7 @@ En **Buscar ID**, usa `GET /registered-animals?code=...` para el código exacto 
 
 La búsqueda por prefijo entrega todas las coincidencias en `items`.
 [Búsqueda y flujo desde la cría](./frontend-genealogy-child-first-and-search.md).
-[Especie del candidato y errores de vinculación](./frontend-genealogy-child-first-and-search.md#especie-en-buscar-id).
+[Especie, fecha de nacimiento y errores de vinculación](./frontend-genealogy-species-birth-date.md).
 
 ### Fallecimiento en Buscar ID
 

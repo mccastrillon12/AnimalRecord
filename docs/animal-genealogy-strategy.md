@@ -146,6 +146,8 @@ su copia.
   Un código incompleto devuelve 400 y una búsqueda sin coincidencia devuelve 404.
   `species` es `DOG`, `CAT`, `BOVINE`, `EQUINE` o `null`, tanto en
   la ficha exacta como por cada resultado del prefijo.
+  Ambas búsquedas devuelven `birthDate` como `YYYY-MM-DD` si la fecha es
+  conocida y válida. Si falta o está marcada como desconocida, omiten el campo.
 - El detalle por código admite animales inactivos con la autorización habitual.
   Una ficha inactiva por «Fallecimiento del paciente» devuelve `isAlive: false`,
   con la fecha de fallecimiento registrada o `deathDate: null` si se desconoce.

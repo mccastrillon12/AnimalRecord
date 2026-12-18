@@ -13,29 +13,8 @@
 
 ### Especie en Buscar ID
 
-- Lee `species` en la ficha de `?code=` y en cada elemento de `items` de
-  `?q=`, también para animales de otros tutores. Los valores son `DOG`,
-  `CAT`, `BOVINE` y `EQUINE`. Si el dato guardado no se puede identificar,
-  llega `null`. El campo `id` sigue siendo el UUID que se envía al vincular.
-- Antes de seleccionar una pareja, un progenitor, una cría o un hermano
-  registrado, compara `species` con la del animal de la ficha de origen.
-  Si la ficha todavía usa `PERRO`, `GATO`, `BOVINO` o `EQUINO`, normaliza
-  esos valores a `DOG`, `CAT`, `BOVINE` o `EQUINE`, respectivamente.
-  Filtra o deshabilita las coincidencias de otra especie. Si alguna especie
-  es desconocida, muestra que falta ese dato. Los formularios de familiares
-  manuales conservan su cuerpo actual.
-- En las escrituras y en `POST /animal-genealogy/requests/{id}/decision`
-  con `ACCEPT`, interpreta el campo `message` de HTTP 409.
-  `GENEALOGY_SPECIES_MISMATCH` puede mostrarse como «Los animales deben ser
-  de la misma especie». `GENEALOGY_SPECIES_UNKNOWN` puede mostrarse como
-  «No se pudo verificar la especie de uno de los animales». Conserva el
-  estado anterior de la rama o recárgala si hubo una actualización
-  optimista. Una solicitud pendiente conserva su estado y sus aprobaciones
-  previas si la aceptación devuelve uno de estos errores.
-
-Para validar en QA, busca el mismo animal de otro tutor por código y por
-prefijo y compara `species`. Comprueba que un candidato de otra especie
-quede inhabilitado y que un 409 conserve la rama y la filiación mostradas.
+Consulta la [guía de especie y fecha de nacimiento](./frontend-genealogy-species-birth-date.md)
+para los campos de búsqueda y el manejo de errores de vinculación.
 
 ## 1. Pelos solicita a Silvestre como primer progenitor
 
