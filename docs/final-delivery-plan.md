@@ -8,6 +8,19 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-17. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Peso de Desparasitación en el historial, 2026-12-17.** Base `f76f502`
+  en `fix/genealogy-branch-parent-approvals`. El alta admite peso opcional y,
+  cuando se informa, guarda una medición `DEWORMING` con la fecha de
+  aplicación en la misma transacción. El historial deduplica por animal y
+  certificado, mantiene el peso actual por fecha e incluye el origen en XLSX.
+  Editar el certificado y corregir una medición son operaciones independientes.
+  Pasaron compilación, ESLint, el chequeo de tipos de integración y las
+  pruebas HTTP con MongoDB local de Desparasitación y Peso, incluidos
+  reintentos, reversión, alta sin peso y consulta después del traspaso.
+  **Siguiente.** En QA, guardar una aplicación con peso en lb y verificar
+  la medición por fecha y su origen en Flutter.
+  [Contrato Flutter](./frontend-animal-deworming.md#peso-en-el-historial-del-animal).
+
 - **Especie, nacimiento y edad aproximada en Buscar ID, 2026-12-17.** Base `ca5f9c2` en
   `fix/genealogy-branch-parent-approvals`. La búsqueda exacta y por prefijo
   devuelve `species` canónica y `birthDate` civil cuando se conoce, incluso

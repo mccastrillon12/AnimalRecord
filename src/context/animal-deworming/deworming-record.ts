@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { isCivilDate } from '../shared/domain/civil-date';
 import { InvalidArgumentError } from '../shared/domain/errors/InvalidArgumentError';
 import {
+  weightDate,
   weightMeasurement,
   type WeightUnit,
 } from '../animal-weight/domain/animal-weight-measurement';
@@ -22,14 +23,18 @@ export type DewormingInput = {
   dose: string;
   manufacturer?: string | null;
   notes?: string | null;
-  weight: number;
-  weightUnit: WeightUnit;
+  weight?: number | null;
+  weightUnit?: WeightUnit | null;
   nextDoseDate?: string | null;
   reminderDays?: number[];
 };
 
 export function dewormingFields(input: DewormingInput, now: Date) {
   const { appliedOn, type } = input;
+  if (!isCivilDate(appliedOn) || appliedOn > weightDate(now))
+    throw new InvalidArgumentError(
+      'Application requires a valid date up to today',
+    );
   const brand = input.brand.trim();
   const dose = input.dose.trim();
   if (!brand || !dose)
@@ -47,12 +52,17 @@ export function dewormingFields(input: DewormingInput, now: Date) {
   );
   if (reminderDays.length && nextDoseDate === null)
     throw new InvalidArgumentError('A reminder requires the next dose date');
-  const { weightKg } = weightMeasurement(
-    appliedOn,
-    input.weight,
-    input.weightUnit,
-    now,
-  );
+  let weightKg: number | null = null;
+  if (input.weight != null) {
+    if (input.weightUnit == null)
+      throw new InvalidArgumentError('Weight requires a unit');
+    weightKg = weightMeasurement(
+      appliedOn,
+      input.weight,
+      input.weightUnit,
+      now,
+    ).weightKg;
+  }
   return {
     appliedOn,
     type,

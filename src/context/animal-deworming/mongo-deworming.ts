@@ -16,6 +16,7 @@ import type { ArchiveDefinition } from '../animal-transfer/domain/ownership-arch
 import type { FlowCollection } from '../animal-transfer/domain/transfer-flow-mongo-requirements';
 import { prepareTransferFlowStorage } from '../animal-transfer/infrastructure/persistence/mongo/prepare-transfer-flow-storage';
 import { weightInPounds } from '../animal-weight/domain/animal-weight-measurement';
+import { MongoAnimalWeights } from '../animal-weight/infrastructure/mongo-animal-weights';
 import { vaccinationNoticeDay } from '../medical-document/domain/vaccination-reminder-settings';
 import {
   DEWORMING_REMINDER_NOTICE,
@@ -75,6 +76,11 @@ const read = {
   readConcern: { level: 'majority' },
 } as const;
 const write = { writeConcern: { w: 'majority' } } as const;
+const transactionOptions = {
+  readPreference: 'primary',
+  readConcern: { level: 'snapshot' },
+  ...write,
+} as const;
 const order = { appliedOn: -1, createdAt: -1, id: -1 } as const;
 const missing = () =>
   new ResourceNotFoundError('Deworming record was not found');
@@ -111,7 +117,7 @@ function view(row: Row) {
     version,
     appliedOn,
     type,
-    weightKg,
+    weightKg = null,
     brand,
     productType,
     manufacturer,
@@ -131,7 +137,7 @@ function view(row: Row) {
     appliedOn,
     type,
     weightKg,
-    weightLb: weightInPounds(weightKg),
+    weightLb: weightKg === null ? null : weightInPounds(weightKg),
     brand,
     productTypeId: productType?.id ?? null,
     productTypeName: productType?.name ?? null,
@@ -155,6 +161,7 @@ export class MongoDeworming implements OnModuleInit {
   constructor(
     @InjectConnection() private readonly connection: Connection,
     private readonly images: AwsManualPhotoStorage,
+    private readonly weights: MongoAnimalWeights,
   ) {}
 
   async onModuleInit() {
@@ -339,44 +346,55 @@ export class MongoDeworming implements OnModuleInit {
         );
       return { created: false, record: view(existing) };
     }
-    const saved = await rows.findOneAndUpdate(
-      { _id: id },
-      {
-        $setOnInsert: {
-          _id: id,
-          id,
+    const label = file
+      ? await this.upload(animalId, ownerId, id, 1, file)
+      : null;
+    return this.connection.transaction(async (session) => {
+      const saved = await rows.findOneAndUpdate(
+        { _id: id },
+        {
+          $setOnInsert: {
+            _id: id,
+            id,
+            animalId,
+            ownerId,
+            original,
+            ...fields,
+            version: 1,
+            createdAt: at,
+            updatedAt: at,
+            reminderFrom: '',
+            label,
+          },
+        },
+        {
+          session,
+          upsert: true,
+          returnDocument: 'after',
+          includeResultMetadata: true,
+        },
+      );
+      if (
+        !saved.value ||
+        saved.value.ownerId !== ownerId ||
+        saved.value.original !== original
+      )
+        throw new ConflictError(
+          'Idempotency-Key is already used for another deworming record',
+        );
+      const created = !saved.lastErrorObject?.updatedExisting;
+      if (created && fields.weightKg !== null)
+        await this.weights.deworming(
           animalId,
           ownerId,
-          original,
-          ...fields,
-          version: 1,
-          createdAt: at,
-          updatedAt: at,
-          reminderFrom: '',
-          label: file
-            ? await this.upload(animalId, ownerId, id, 1, file)
-            : null,
-        },
-      },
-      {
-        ...write,
-        upsert: true,
-        returnDocument: 'after',
-        includeResultMetadata: true,
-      },
-    );
-    if (
-      !saved.value ||
-      saved.value.ownerId !== ownerId ||
-      saved.value.original !== original
-    )
-      throw new ConflictError(
-        'Idempotency-Key is already used for another deworming record',
-      );
-    return {
-      created: !saved.lastErrorObject?.updatedExisting,
-      record: view(saved.value),
-    };
+          id,
+          { date: fields.appliedOn, weightKg: fields.weightKg },
+          at,
+          session,
+          this.connection,
+        );
+      return { created, record: view(saved.value) };
+    }, transactionOptions);
   }
 
   async update(

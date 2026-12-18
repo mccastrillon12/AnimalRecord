@@ -17,7 +17,7 @@ Implementa la pantalla de peso con el Bearer de la sesión y el UUID del animal.
 
 ## Historial y gráfica
 
-La lectura devuelve `animalId`, `currentWeightKg`, `items` y `nextCursor` cuando hay otra página. Cada ítem contiene `id`, `date`, `weightKg`, `source`, `version` y `deltaKg`. Los orígenes posibles son `INITIAL`, `MANUAL` y `CLINICAL_HISTORY`.
+La lectura devuelve `animalId`, `currentWeightKg`, `items` y `nextCursor` cuando hay otra página. Cada ítem contiene `id`, `date`, `weightKg`, `source`, `version` y `deltaKg`. Los orígenes posibles son `INITIAL`, `MANUAL`, `CLINICAL_HISTORY` y `DEWORMING` («Desparasitación»).
 
 - La API ordena del más reciente al más antiguo. Para la gráfica, dibuja los registros en orden ascendente y conserva los IDs cuando varios registros caen el mismo día. Usa el `birthDate` de la ficha para la edad cuando esté disponible.
 - Usa `currentWeightKg` para el peso actual. Si es `null`, todavía no hay mediciones en el historial. `deltaKg: null` representa «Peso inicial» y `deltaKg: 0`, «Peso estable». La variación usa la medición cronológicamente anterior aunque quede fuera del rango consultado.
@@ -48,6 +48,9 @@ La preferencia se comparte entre los animales de la misma cuenta. El valor inici
 - En el alta de la ficha, `weight` sigue expresado en kg. Cuando se envía, el historial de peso registra el valor inicial con la fecha de creación del animal. El `PUT` de ficha registra como manual un cambio explícito de peso.
 - Tras aceptar una revisión por `PUT /medical-documents/{documentId}/review`, vuelve a consultar el historial. La aceptación inicial de una extracción `CLINICAL_HISTORY` para un solo animal añade el peso validado de `patient.weight` cuando tiene una unidad reconocible y `documentDate` válido en formato civil. Ejemplo de peso válido `"27,5 lb"`.
 - Las historias sin fecha comprobable, sin unidad identificable o asociadas a varios animales no generan una medición automática. Editar o borrar una medición clínica desde Peso es independiente del archivo médico. Un reintento de aceptación conserva el estado de la medición.
+- Al crear una desparasitación con peso, el backend guarda una medición con
+  `appliedOn` y el origen `DEWORMING`.
+  [Integración desde Desparasitación](./frontend-animal-deworming.md#peso-en-el-historial-del-animal).
 
 ## Descarga y traspasos
 

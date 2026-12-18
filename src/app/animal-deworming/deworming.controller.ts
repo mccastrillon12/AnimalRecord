@@ -93,10 +93,15 @@ class DewormingDto implements DewormingInput {
   @IsString()
   @MaxLength(4000)
   notes?: string | null;
-  @ApiProperty() @IsNumber() @IsPositive() weight: number;
-  @ApiProperty({ enum: WEIGHT_UNITS })
+  @ApiPropertyOptional({ type: Number, nullable: true, minimum: 0 })
+  @IsOptional()
+  @IsNumber()
+  @IsPositive()
+  weight?: number | null;
+  @ApiPropertyOptional({ enum: WEIGHT_UNITS, nullable: true })
+  @IsOptional()
   @IsIn(WEIGHT_UNITS)
-  weightUnit: WeightUnit;
+  weightUnit?: WeightUnit | null;
   @ApiPropertyOptional({ type: String, format: 'date', nullable: true })
   @IsOptional()
   @IsString()

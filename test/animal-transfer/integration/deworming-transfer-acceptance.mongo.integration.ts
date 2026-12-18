@@ -10,6 +10,7 @@ import {
   DewormingController,
   HistoricalDewormingController,
 } from '../../../src/app/animal-deworming/deworming.controller';
+import { AnimalWeightsController } from '../../../src/app/animal/animal-weights.controller';
 import { CatalogsController } from '../../../src/app/catalogs/catalogs.controller';
 import { JwtAuthGuard } from '../../../src/app/auth/jwt-auth.guard';
 import { HttpExceptionFilter } from '../../../src/app/shared/filters/http-exception.filter';
@@ -18,6 +19,7 @@ import { Animal } from '../../../src/context/animal/domain/animal';
 import { MongoAnimalRepository } from '../../../src/context/animal/infrastructure/persistence/mongo/mongo-animal-repository';
 import { AnimalWriteCoordinator } from '../../../src/context/animal-transfer/application/animal-write-coordinator';
 import { MongoDeworming } from '../../../src/context/animal-deworming/mongo-deworming';
+import { MongoAnimalWeights } from '../../../src/context/animal-weight/infrastructure/mongo-animal-weights';
 import type { AwsManualPhotoStorage } from '../../../src/context/animal-genealogy/infrastructure/aws-manual-photo-storage';
 import { CatalogsFinder } from '../../../src/context/catalogs/application/catalogs-finder';
 import { CatalogsSeeder } from '../../../src/context/catalogs/application/catalogs-seeder';
@@ -49,12 +51,20 @@ describe('Deworming and ownership change', () => {
         downloadUrl: 'https://example.test/label',
         expiresIn: 300,
       });
-      const storage = new MongoDeworming(connection, {
-        write: upload,
-        copyForTransfer: copy,
-        download: sign,
-      } as unknown as AwsManualPhotoStorage);
-      const repository = new MongoAnimalRepository(rows.animals as never);
+      const weights = new MongoAnimalWeights(connection);
+      const storage = new MongoDeworming(
+        connection,
+        {
+          write: upload,
+          copyForTransfer: copy,
+          download: sign,
+        } as unknown as AwsManualPhotoStorage,
+        weights,
+      );
+      const repository = new MongoAnimalRepository(
+        rows.animals as never,
+        weights,
+      );
       const productTypeModel = connection.model(
         DewormingProductTypeEntity.name,
         DewormingProductTypeSchema,
@@ -72,10 +82,12 @@ describe('Deworming and ownership change', () => {
         controllers: [
           DewormingController,
           HistoricalDewormingController,
+          AnimalWeightsController,
           CatalogsController,
         ],
         providers: [
           { provide: MongoDeworming, useValue: storage },
+          { provide: MongoAnimalWeights, useValue: weights },
           { provide: CatalogsFinder, useValue: new CatalogsFinder(catalogs) },
           {
             provide: AnimalAccessPolicy,
@@ -114,6 +126,7 @@ describe('Deworming and ownership change', () => {
           ...archiveAnimal,
           id: animalId,
           ownerId: otpActor,
+          createdAt: '2025-01-02T12:00:00.000Z',
           weight: 12,
         }),
       );
@@ -143,6 +156,8 @@ describe('Deworming and ownership change', () => {
       await api.get(productTypes).expect(200, [...internal, ...external]);
       await api.get(productTypes).query({ type: 'INVALID' }).expect(400);
       const route = `/animals/${animalId}/deworming`;
+      const getWeights = (owner = otpActor) =>
+        api.get(`/animals/${animalId}/weights`).set('Authorization', owner);
       const data = {
         appliedOn: '2025-02-03',
         type: 'INTERNAL',
@@ -171,6 +186,29 @@ describe('Deworming and ownership change', () => {
       await post(761)
         .send({ ...data, productTypeId: external[0].id })
         .expect(400);
+      await post(761)
+        .send({ ...data, weightUnit: null })
+        .expect(400);
+      const saveWeight = weights.deworming.bind(weights);
+      jest
+        .spyOn(weights, 'deworming')
+        .mockImplementationOnce(async (...args) => {
+          await saveWeight(...args);
+          throw new Error('Test rollback after weight insert');
+        });
+      await post(764).send(data).expect(500);
+      await api.get(route).set('Authorization', otpActor).expect(200, {
+        items: [],
+        nextCursor: null,
+      });
+      await getWeights()
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({
+            currentWeightKg: 12,
+            items: [{ source: 'INITIAL', weightKg: 12 }],
+          });
+        });
       const create = () =>
         post(761)
           .field(
@@ -186,6 +224,22 @@ describe('Deworming and ownership change', () => {
         version: number;
       };
       await create().expect(200);
+      const importedKg = 20 * 0.45359237;
+      await getWeights()
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({
+            currentWeightKg: importedKg,
+            items: [
+              {
+                source: 'DEWORMING',
+                date: data.appliedOn,
+                weightKg: importedKg,
+              },
+              { source: 'INITIAL', weightKg: 12 },
+            ],
+          });
+        });
       expect(upload).toHaveBeenCalledTimes(1);
       const sourcePrefix = `users/${otpActor}/animals/${animalId}/desparasitacion/${created.id}/`;
       expect(upload).toHaveBeenCalledWith(
@@ -203,6 +257,8 @@ describe('Deworming and ownership change', () => {
         ...data,
         appliedOn: '2024-02-03',
         brand: 'Anterior',
+        weight: 18,
+        weightUnit: 'KG',
         reminderDays: [],
       };
       const olderRecord = (await post(762).send(older).expect(201)).body as {
@@ -216,6 +272,7 @@ describe('Deworming and ownership change', () => {
           version: 1,
           dose: 'Dosis editada',
           notes: 'Observación',
+          weight: 21,
         })
         .expect(200)
         .expect(({ body }) =>
@@ -223,6 +280,7 @@ describe('Deworming and ownership change', () => {
             version: 2,
             dose: 'Dosis editada',
             notes: 'Observación',
+            weightKg: 21,
           }),
         );
       await editOlder()
@@ -234,7 +292,7 @@ describe('Deworming and ownership change', () => {
         .expect(200)
         .expect(({ body }) => {
           expect(body).toMatchObject({
-            currentWeightKg: 12,
+            currentWeightKg: importedKg,
             external: null,
             internal: {
               id: created.id,
@@ -294,6 +352,29 @@ describe('Deworming and ownership change', () => {
           }),
         );
 
+      await post(763)
+        .send({ ...older, appliedOn: '2099-02-01', weight: null })
+        .expect(400);
+      await post(763)
+        .send({ ...older, weight: null, weightUnit: null })
+        .expect(201)
+        .expect(({ body }) => {
+          expect(body).toMatchObject({ weightKg: null, weightLb: null });
+        });
+      const expectedWeights = {
+        currentWeightKg: importedKg,
+        items: [
+          { source: 'DEWORMING', date: data.appliedOn, weightKg: importedKg },
+          { source: 'INITIAL', weightKg: 12 },
+          { source: 'DEWORMING', date: older.appliedOn, weightKg: 18 },
+        ],
+      };
+      await getWeights()
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject(expectedWeights);
+        });
+
       const before = new Date('2099-02-05T15:00:00.000Z');
       await storage.publishDue(created.id, before);
       await storage.publishDue(created.id, before);
@@ -351,6 +432,7 @@ describe('Deworming and ownership change', () => {
 
       await connection.transaction(async (session) => {
         await storage.commitTransfer(cut, archive, at, session, connection);
+        await weights.captureForPeriod(archive, at, session, connection);
         await rows.periods
           .updateOne(
             { id: period.id },
@@ -367,6 +449,15 @@ describe('Deworming and ownership change', () => {
           .exec();
       });
       await api.get(detailPath).set('Authorization', otpActor).expect(403);
+      await getWeights().expect(403);
+      await getWeights(otpOther)
+        .expect(200)
+        .expect(({ body }) => {
+          expect(body).toMatchObject(expectedWeights);
+        });
+      await expect(
+        weights.historical(otpActor, period.id, { limit: 50 }),
+      ).resolves.toMatchObject(expectedWeights);
       await api
         .get(detailPath)
         .set('Authorization', otpOther)

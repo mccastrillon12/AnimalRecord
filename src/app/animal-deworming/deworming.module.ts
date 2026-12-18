@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { MongoDeworming } from '../../context/animal-deworming/mongo-deworming';
 import { AwsManualPhotoStorage } from '../../context/animal-genealogy/infrastructure/aws-manual-photo-storage';
 import { EnvironmentConfigModule } from '../../context/shared/infrastructure/config/environment/environment.module';
+import { AnimalWeightStorageModule } from '../animal/animal-weight-storage.module';
 import { AnimalModule } from '../animal/animal.module';
 import { AuthModule } from '../auth/auth.module';
 import { CatalogsModule } from '../catalogs/catalogs.module';
@@ -12,7 +13,7 @@ import {
 import { DewormingReminderRunner } from './deworming-reminder-runner';
 
 @Module({
-  imports: [EnvironmentConfigModule],
+  imports: [EnvironmentConfigModule, AnimalWeightStorageModule],
   providers: [MongoDeworming, AwsManualPhotoStorage],
   exports: [MongoDeworming],
 })

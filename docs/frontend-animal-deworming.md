@@ -16,11 +16,11 @@ Las rutas del animal requieren la sesión del tutor. Usar `animalId` y el `id` d
 
 - **Vigente** devuelve `internal` y `external` con el último registro por fecha de aplicación de cada tipo. Una tarjeta vacía recibe `null`. Habilitar **Ver certificado** en las tarjetas con registro. `currentWeightKg` y `currentWeightLb` son el peso actual de Peso y pueden venir en `null`.
 - **Historial** devuelve `{ items, nextCursor }`, de la aplicación más reciente a la más antigua. Omitir `cursor` en la primera página. Cargar más cuando `nextCursor` tenga valor. Después de guardar o editar, recargar Vigente y reiniciar el historial desde la primera página.
-- **Certificado** muestra la aplicación por `id`. Usar `weightKg` y `weightLb` del registro como el peso de ese día. Para la cabecera, reutilizar la ficha del animal y la información del tutor disponible en el contexto vigente o histórico. Para mostrar la etiqueta, consultar su URL temporal cuando `hasLabel` sea `true`. La respuesta incluye `downloadUrl` y `expiresIn` en segundos.
+- **Certificado** muestra la aplicación por `id`. Usar `weightKg` y `weightLb` del registro como el peso de ese día. Ambos pueden llegar en `null` si se guardó sin peso. Para la cabecera, reutilizar la ficha del animal y la información del tutor disponible en el contexto vigente o histórico. Para mostrar la etiqueta, consultar su URL temporal cuando `hasLabel` sea `true`. La respuesta incluye `downloadUrl` y `expiresIn` en segundos.
 
 ## Crear o editar
 
-Enviar fechas civiles `YYYY-MM-DD`. Mantener un valor de peso y su unidad de entrada para calcular el otro campo del formulario. Guardar el valor que se ingresó junto a `weightUnit` (`KG` o `LB`). Este peso pertenece al certificado.
+Enviar fechas civiles `YYYY-MM-DD`. Mantener un valor de peso y su unidad de entrada para calcular el otro campo del formulario.
 
 ```json
 {
@@ -37,11 +37,27 @@ Enviar fechas civiles `YYYY-MM-DD`. Mantener un valor de peso y su unidad de ent
 }
 ```
 
-- `type` acepta `INTERNAL` o `EXTERNAL`. `brand`, `dose` y el peso son obligatorios. `dose` es texto libre y admite hasta 160 caracteres. Omitir el campo de veterinario.
+- `type` acepta `INTERNAL` o `EXTERNAL`. `brand` y `dose` son obligatorios. `dose` es texto libre y admite hasta 160 caracteres. Omitir el campo de veterinario.
 - `nextDoseDate` es opcional y debe ser posterior a `appliedOn` si se informa. Enviar `reminderDays: []` con el interruptor apagado. Con el interruptor encendido, enviar una o varias opciones de `[7, 1, 0]` y la fecha. El backend procesa los avisos desde las 9 a. m. de Colombia en cada fecha programada.
 - Con etiqueta, enviar `multipart/form-data` con un campo de texto `data` que contiene el JSON y un archivo `label` PNG o JPEG de hasta 1 MiB. Sin archivo, se puede enviar `application/json`.
 - Al crear, generar un UUID y enviarlo en `Idempotency-Key`. Si se pierde la respuesta, reusar la clave y el mismo contenido, incluida la imagen. El alta responde `201` y la repetición `200` con el mismo `id`.
 - Al editar, enviar todos los campos del formulario y la última `version` de la respuesta. Se conserva la imagen cuando se omiten tanto `label` como `removeLabel`. Enviar un archivo para reemplazarla o `removeLabel: true` para retirarla. Ante `409` por versión, recargar el certificado. Ocultar las acciones de edición cuando `readOnly` sea `true`.
+
+### Peso en el historial del animal
+
+- Si hay un peso, envía `weight` como número mayor que cero y
+  `weightUnit` como `KG` o `LB`, tanto en JSON como dentro de `data`
+  si hay etiqueta. Con el peso vacío, omite los dos campos.
+- El `POST` de Desparasitación registra la medición automáticamente con
+  fecha `appliedOn` y origen `DEWORMING`. Reintentar con la misma
+  `Idempotency-Key` conserva una sola medición. Un alta sin peso conserva
+  el historial vigente.
+- Después de guardar, refresca `GET /animals/{animalId}/weights` y la ficha
+  si están en caché. Muestra el origen como «Desparasitación». El peso
+  actual usa la medición más reciente por fecha, así que una aplicación
+  anterior puede aparecer en el historial sin cambiar el peso actual.
+- El `PUT` guarda los datos del certificado. Para corregir o eliminar la
+  medición ya registrada, utiliza las acciones habituales del módulo Peso.
 
 ### Desplegable de tipo de producto
 

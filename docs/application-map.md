@@ -65,8 +65,10 @@ asociado y fecha de inicio.
 `DewormingModule` usa el peso vigente de la ficha, la política de acceso y
 el coordinador de escrituras de `AnimalModule`. Valida el tipo de producto
 con `CatalogsModule`, que siembra `deworming_product_types` por ID estable.
-Prepara el registro y el histórico por período en la conexión Mongo de la aplicación. El certificado
-conserva el peso de la aplicación. Las etiquetas usan el mismo almacenamiento
+Prepara el registro y el histórico por período en la conexión Mongo de la aplicación.
+`DewormingStorageModule` importa `AnimalWeightStorageModule` y guarda el
+peso informado con el certificado en la misma transacción de alta. El
+historial del peso sigue al animal por UUID. Las etiquetas usan el mismo almacenamiento
 S3 versionado que las fotos manuales. El cierre `direct-s3` prepara las copias
 y publica el corte junto al cambio de dueño. El runner usa el horario de
 Vacunación y el outbox compartido. [Contrato de Flutter](./frontend-animal-deworming.md).
