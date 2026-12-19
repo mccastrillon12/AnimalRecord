@@ -1,9 +1,11 @@
 import {
   Controller,
+  Delete,
   Post,
   Body,
   Get,
   Header,
+  HttpCode,
   Inject,
   Optional,
   Param,
@@ -501,14 +503,44 @@ export class AnimalController {
         await this.updateAnimalProfilePictureUseCase.run(
           animalId,
           finalUrl,
+          req.user.id,
           context,
         );
         return { success: true, profilePictureUrl: finalUrl };
       },
-      {
-        kind: 'PROFILE_CONFIRM',
-        mediaPromotionProtocol: 'MEDIA_PROMOTION_ROWS_V1',
-      },
+      finalUrl === ''
+        ? { kind: 'PROFILE_REMOVE' }
+        : {
+            kind: 'PROFILE_CONFIRM',
+            mediaPromotionProtocol: 'MEDIA_PROMOTION_ROWS_V1',
+          },
+    );
+  }
+
+  @Delete(':id/profile-picture')
+  @HttpCode(204)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('access-token')
+  @ApiOperation({ summary: 'Remove the current animal profile picture' })
+  @ApiResponse({
+    status: 204,
+    description: 'The animal has no profile picture',
+  })
+  @ApiResponse({
+    status: 409,
+    type: HttpErrorDto,
+    description: 'The picture or animal write state changed',
+  })
+  removeProfilePicture(
+    @Param('id') animalId: string,
+    @Request() req: AuthenticatedRequest,
+  ) {
+    return this.writes.run(
+      [animalId],
+      req.user.id,
+      () =>
+        this.updateAnimalProfilePictureUseCase.remove(animalId, req.user.id),
+      { kind: 'PROFILE_REMOVE' },
     );
   }
 }

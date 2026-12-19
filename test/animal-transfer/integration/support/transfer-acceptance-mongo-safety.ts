@@ -26,6 +26,7 @@ export const ACCEPTANCE_COLLECTIONS = [
   'animal_weight_measurements',
   'animal_weight_period_history',
   'animal_deworming_records',
+  'animal_profile_picture_cleanup',
   'animal_deworming_period_history',
   'deworming_product_types',
   'animal_public_shares',

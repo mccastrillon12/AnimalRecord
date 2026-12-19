@@ -168,39 +168,38 @@ describe('Animal file ownership boundaries', () => {
         deleteFile,
       } as IStorageService,
       legacyUploads,
+      { change: update },
     );
     await expect(
       service.run(
         animalId,
         `${origin}/users/foreign/animals/${animalId}/profile_200.jpeg`,
+        ownerId,
       ),
     ).rejects.toBeInstanceOf(InvalidArgumentError);
     expect(update).not.toHaveBeenCalled();
     expect(deleteFile).not.toHaveBeenCalled();
   });
 
-  it('persists a valid new picture before deleting the old one', async () => {
-    const operations: string[] = [];
+  it('persists a valid new picture using the previous picture as its write guard', async () => {
+    const change = jest.fn().mockResolvedValue(true);
+    const previousUrl = makeAnimal().profilePictureUrl;
     const service = new UpdateAnimalProfilePictureUseCase(
       {
         findById: () => Promise.resolve(makeAnimal()),
-        update: () => {
-          operations.push('persist');
-          return Promise.resolve(true);
-        },
       } as unknown as AnimalRepository,
-      {
-        generatePreSignedUploadUrl: jest.fn(),
-        getFileKey: (url: string) => storage.getFileKey(url),
-        deleteFile: () => {
-          operations.push('delete');
-          return Promise.resolve();
-        },
-      } as IStorageService,
+      storage,
       legacyUploads,
+      { change },
     );
-    await service.run(animalId, `${origin}/${key}/profile_200.jpeg`);
-    expect(operations).toEqual(['persist', 'delete']);
+    const nextUrl = `${origin}/${key}/profile_200.jpeg`;
+    await service.run(animalId, nextUrl, ownerId);
+    expect(change).toHaveBeenCalledWith({
+      animalId,
+      ownerId,
+      previousUrl,
+      nextUrl,
+    });
   });
 
   it('retains the old object if saving the new picture fails', async () => {
@@ -216,9 +215,10 @@ describe('Animal file ownership boundaries', () => {
         deleteFile,
       } as IStorageService,
       legacyUploads,
+      { change: () => Promise.resolve(false) },
     );
     await expect(
-      service.run(animalId, `${origin}/${key}/profile_200.jpeg`),
+      service.run(animalId, `${origin}/${key}/profile_200.jpeg`, ownerId),
     ).rejects.toBeInstanceOf(ConflictError);
     expect(deleteFile).not.toHaveBeenCalled();
   });
@@ -264,9 +264,10 @@ describe('Animal file ownership boundaries', () => {
         deleteFile,
       } as unknown as IStorageService,
       { confirm } as unknown as AnimalMediaUploads,
+      { change: update },
     );
     await expect(
-      service.run(animalId, `${origin}/${key}/profile_200.jpeg`),
+      service.run(animalId, `${origin}/${key}/profile_200.jpeg`, ownerId),
     ).rejects.toThrow('Upload not ready');
     expect(update).not.toHaveBeenCalled();
     expect(deleteFile).not.toHaveBeenCalled();
@@ -450,9 +451,10 @@ describe('Animal file ownership boundaries', () => {
             ),
           ),
       } as unknown as AnimalMediaUploads,
+      { change: update },
     );
     await expect(
-      service.run(animalId, `${origin}/${key}/profile_100.jpeg`),
+      service.run(animalId, `${origin}/${key}/profile_100.jpeg`, ownerId),
     ).rejects.toThrow('URL was migrated');
     expect(animal.profilePictureUrl).toBe(`${origin}/${key}/profile_200.jpeg`);
     expect(update).not.toHaveBeenCalled();

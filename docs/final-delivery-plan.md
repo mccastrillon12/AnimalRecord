@@ -5,8 +5,24 @@ Una tarea propuesta no representa funcionalidad implementada.
 
 ## Punto de reanudación actual
 
-Actualizado 2026-12-18. Consultar el detalle técnico enlazado para decisiones o
+Actualizado 2026-12-19. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
+
+- **Foto del animal y razas de bovino, 2026-12-19.** Base `194c992` en
+  `fix/genealogy-branch-parent-approvals`. El `DELETE` de la foto actual
+  devuelve `204` y el `PATCH` vacío previo sigue vigente. Ambas rutas
+  requieren que la cuenta pueda editar el animal. La referencia se quita de
+  forma condicional. La limpieza en S3 se encola en la misma transacción y
+  conserva los objetos referenciados por el expediente histórico. El seeder
+  completa propósitos faltantes de razas bovinas guardadas y mantiene sus IDs.
+  Se validaron el catálogo, la compatibilidad HTTP, el borrado condicional,
+  el reintento con S3 simulado y las integraciones de transferencia y ficha
+  pública con Mongo local. La suite general reportó fallos. Se reprodujeron
+  en la base los de rechazo de transferencia y análisis de documentos, y
+  las pruebas de aceptación corregidas para este bloque pasaron al repetirlas.
+  **Siguiente.** Tras desplegar en QA, comprobar la
+  limpieza con el bucket de QA y refrescar la caché de razas al validar Flutter.
+  [Guía para Flutter](./frontend-animal-photo-and-bovine-breeds.md).
 
 - **Desparasitación mixta, 2026-12-18.** Base `80a68b4` en
   `fix/genealogy-branch-parent-approvals`. El catálogo siembra al arrancar

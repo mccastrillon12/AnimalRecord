@@ -307,6 +307,16 @@ export class CatalogsSeeder implements OnModuleInit {
         console.log(
           `  Created Breed: ${breed.name} (Bovino) [${breed.purposes.length} purpose(s)]`,
         );
+      } else if (
+        breed.purposes.some(
+          (purposeId) => !existing.purposeIds?.includes(purposeId),
+        )
+      ) {
+        await this.repository.saveBreed(
+          new Breed(existing.id, existing.name, bovinoId, [
+            ...new Set([...(existing.purposeIds ?? []), ...breed.purposes]),
+          ]),
+        );
       }
     }
   }

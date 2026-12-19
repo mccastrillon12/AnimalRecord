@@ -604,8 +604,9 @@ describe('Animal media isolation: real service/adapter, simulated S3 and Mongo',
         deleteFile,
       } as never,
       ctx.service,
+      { change: update },
     );
-    await expect(useCase.run(animalId, url)).rejects.toThrow(
+    await expect(useCase.run(animalId, url, ownerId)).rejects.toThrow(
       'cannot be activated',
     );
     expect(animal.toPrimitives()).toEqual(before);
@@ -894,8 +895,9 @@ describe('Animal media isolation: real service/adapter, simulated S3 and Mongo',
         deleteFile,
       } as never,
       ctx.service,
+      { change: update },
     );
-    await expect(confirm.run(animalId, url)).rejects.toThrow(
+    await expect(confirm.run(animalId, url, ownerId)).rejects.toThrow(
       'not the current media',
     );
     expect(animal.toPrimitives()).toEqual(before);
@@ -925,11 +927,12 @@ describe('Animal media isolation: real service/adapter, simulated S3 and Mongo',
         deleteFile,
       } as never,
       ctx.service,
+      { change: update },
     );
-    await confirm.run(animalId, url);
+    await confirm.run(animalId, url, ownerId);
     expect(update).not.toHaveBeenCalled();
     animal.profilePictureUrl = `${origin}/${prefix}profile_999.jpeg`;
-    await expect(confirm.run(animalId, url)).rejects.toThrow(
+    await expect(confirm.run(animalId, url, ownerId)).rejects.toThrow(
       'not the current media',
     );
     expect(update).not.toHaveBeenCalled();

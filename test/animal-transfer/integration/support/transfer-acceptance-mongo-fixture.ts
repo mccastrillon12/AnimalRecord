@@ -771,6 +771,7 @@ export class TransferAcceptanceMongoFixture extends WriteMongoFixture {
       'animal_weight_period_history',
       'animal_deworming_records', // Prepared by the deworming adapter when mounted.
       'animal_deworming_period_history',
+      'animal_profile_picture_cleanup', // Prepared by the profile-picture adapter when mounted.
       'deworming_product_types', // Prepared by the catalog model when mounted.
       'animal_public_shares',
       'support_contact_operations',

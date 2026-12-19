@@ -235,6 +235,7 @@ describe('Media confirmation identity without a dispatch grant', () => {
         animals as unknown as AnimalRepository,
         storage as unknown as IStorageService,
         { confirm } as unknown as AnimalMediaUploads,
+        { change: animals.update },
       ),
       diary: new DiaryAttachmentManager(
         diaries as unknown as DiaryRepository,
@@ -251,6 +252,7 @@ describe('Media confirmation identity without a dispatch grant', () => {
     const pending = f.profile.run(
       animalId,
       `users/${ownerId}/animals/${animalId}/profile_12.jpeg`,
+      ownerId,
       input,
     );
     input.operationId = id(80);
@@ -306,6 +308,7 @@ describe('Media confirmation identity without a dispatch grant', () => {
       f.profile.run(
         animalId,
         `users/${ownerId}/animals/${animalId}/profile_12.jpeg`,
+        ownerId,
         { ...context(), ownerId: id(99) },
       ),
     ).rejects.toThrow('context');

@@ -31,6 +31,9 @@ import { MongoCounterRepository } from '../../context/shared/infrastructure/pers
 import { AnimalCodeGenerator } from '../../context/animal/application/generators/animal-code-generator';
 import { GenerateAnimalProfilePictureUploadUrlUseCase } from '../../context/animal/application/profile-picture/generate-animal-profile-picture-upload-url.usecase';
 import { UpdateAnimalProfilePictureUseCase } from '../../context/animal/application/profile-picture/update-animal-profile-picture.usecase';
+import { ANIMAL_PROFILE_PICTURE_STORE } from '../../context/animal/domain/animal-profile-picture-store';
+import { MongoAnimalProfilePictures } from '../../context/animal/infrastructure/persistence/mongo/mongo-animal-profile-pictures';
+import { ProfilePictureCleanupRunner } from './profile-picture-cleanup-runner';
 import { AwsS3StorageService } from '../../context/shared/infrastructure/storage/aws-s3-storage.service';
 import { EnvironmentConfigModule } from '../../context/shared/infrastructure/config/environment/environment.module';
 import { AnimalFinderWithFilters } from '../../context/animal/application/finder-with-filters/animal-finder-with-filters';
@@ -119,6 +122,12 @@ import {
     },
     GenerateAnimalProfilePictureUploadUrlUseCase,
     UpdateAnimalProfilePictureUseCase,
+    MongoAnimalProfilePictures,
+    {
+      provide: ANIMAL_PROFILE_PICTURE_STORE,
+      useExisting: MongoAnimalProfilePictures,
+    },
+    ProfilePictureCleanupRunner,
     AnimalProfilePictureDownload,
     {
       provide: ANIMAL_TRANSFER_LIST_STATUS,

@@ -110,17 +110,28 @@ export class AwsS3StorageService
     try {
       const key = this.getFileKey(fileUrl);
       if (!key) return;
-
-      const command = new DeleteObjectCommand({
-        Bucket: this.bucketName,
-        Key: key,
-      });
-
-      await this.s3Client.send(command);
+      await this.deleteCurrentObject(key);
     } catch (error) {
       console.error(`Failed to delete S3 file: ${fileUrl}`, error);
       // We ignore the error so it doesn't break the user's flow
     }
+  }
+
+  async deleteAnimalProfileObject(key: string): Promise<void> {
+    // On a versioned bucket, a key-only delete leaves the retained versions intact.
+    await this.deleteCurrentObject(key, AbortSignal.timeout(8000));
+  }
+
+  private async deleteCurrentObject(
+    key: string,
+    abortSignal?: AbortSignal,
+  ): Promise<void> {
+    await this.s3Client.send(
+      new DeleteObjectCommand({ Bucket: this.bucketName, Key: key }),
+      {
+        abortSignal,
+      },
+    );
   }
 
   getFileKey(fileUrl: string): string | undefined {

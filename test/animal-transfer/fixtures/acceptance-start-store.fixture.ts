@@ -299,6 +299,11 @@ export function acceptanceStartStore(count: 1 | 2 | 3 = 3) {
               ),
       }),
       collection: (name: string) => ({
+        insertOne: (row: AcceptanceTestRow, options: Options) => {
+          if (name !== 'notification_outbox')
+            throw new Error('Unsupported native acceptance-test insert');
+          return model('outbox').insertMany([row], options);
+        },
         listIndexes: () => ({
           toArray: () =>
             Promise.resolve(
