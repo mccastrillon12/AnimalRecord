@@ -5,6 +5,11 @@ import { Uuid } from '../../../shared/domain/value-object/Uuid';
 import { IStorageService } from '../../../user/domain/ports/IStorageService';
 import { InvalidArgumentError } from '../../../shared/domain/errors/InvalidArgumentError';
 import { ConflictError } from '../../../shared/domain/errors/ConflictError';
+import { ForbiddenError } from '../../../shared/domain/errors/ForbiddenError';
+import {
+  ANIMAL_PROFILE_PICTURE_STORE,
+  type AnimalProfilePictureStore,
+} from '../../domain/animal-profile-picture-store';
 import { AnimalMediaUploads } from '../../../animal-media/application/animal-media-uploads';
 import {
   MediaConfirmationContext,
@@ -18,11 +23,14 @@ export class UpdateAnimalProfilePictureUseCase {
     private readonly animalRepository: AnimalRepository,
     @Inject('IStorageService') private readonly storageService: IStorageService,
     private readonly uploads: AnimalMediaUploads,
+    @Inject(ANIMAL_PROFILE_PICTURE_STORE)
+    private readonly pictures: AnimalProfilePictureStore,
   ) {}
 
   async run(
     animalId: string,
     finalUrl: string,
+    actorId: string,
     context?: MediaConfirmationContext,
   ): Promise<void> {
     const confirmation =
@@ -32,10 +40,7 @@ export class UpdateAnimalProfilePictureUseCase {
             kind: 'PROFILE_CONFIRM',
           })
         : undefined;
-    const animal = await this.animalRepository.findById(new Uuid(animalId));
-    if (!animal) {
-      throw new ResourceNotFoundError('Animal not found');
-    }
+    const animal = await this.ownedAnimal(animalId, actorId);
     if (confirmation)
       mediaConfirmationContext(confirmation, {
         animalId,
@@ -43,6 +48,12 @@ export class UpdateAnimalProfilePictureUseCase {
         kind: 'PROFILE_CONFIRM',
       });
 
+    if (finalUrl === '') {
+      await this.removePicture(animalId, actorId, animal.profilePictureUrl);
+      return;
+    }
+    if (typeof finalUrl !== 'string')
+      throw new InvalidArgumentError('A picture URL is required');
     const prefix = `users/${animal.ownerId.value}/animals/${animalId}/`;
     const key = this.storageService.getFileKey(finalUrl);
     if (
@@ -63,19 +74,48 @@ export class UpdateAnimalProfilePictureUseCase {
       previousUrl,
       ...(confirmation ? [confirmation] : []),
     );
-    animal.profilePictureUrl = finalUrl;
     if (previousUrl === finalUrl) return;
-    if (!(await this.animalRepository.update(animal)))
-      throw new ConflictError('The animal picture could not be updated');
-    const previousKey = previousUrl
-      ? this.storageService.getFileKey(previousUrl)
-      : undefined;
     if (
-      previousUrl &&
-      previousKey?.startsWith(prefix) &&
-      /^profile_\d+\.(jpeg|png|webp)$/.test(previousKey.slice(prefix.length))
-    ) {
-      await this.storageService.deleteFile(previousUrl);
-    }
+      await this.pictures.change({
+        animalId,
+        ownerId: actorId,
+        previousUrl,
+        nextUrl: finalUrl,
+      })
+    )
+      return;
+    if (
+      (await this.ownedAnimal(animalId, actorId)).profilePictureUrl !== finalUrl
+    )
+      throw new ConflictError(
+        'The animal picture changed. Reload the animal before editing.',
+      );
+  }
+
+  async remove(animalId: string, actorId: string): Promise<void> {
+    const { profilePictureUrl } = await this.ownedAnimal(animalId, actorId);
+    await this.removePicture(animalId, actorId, profilePictureUrl);
+  }
+
+  private async removePicture(
+    animalId: string,
+    actorId: string,
+    previousUrl?: string,
+  ) {
+    if (!previousUrl) return;
+    if (await this.pictures.change({ animalId, ownerId: actorId, previousUrl }))
+      return;
+    if ((await this.ownedAnimal(animalId, actorId)).profilePictureUrl)
+      throw new ConflictError(
+        'The animal picture changed. Reload the animal before deleting it.',
+      );
+  }
+
+  private async ownedAnimal(animalId: string, actorId: string) {
+    const animal = await this.animalRepository.findById(new Uuid(animalId));
+    if (!animal) throw new ResourceNotFoundError('Animal not found');
+    if (!actorId || animal.ownerId.value !== actorId)
+      throw new ForbiddenError('The animal does not belong to the user');
+    return animal;
   }
 }

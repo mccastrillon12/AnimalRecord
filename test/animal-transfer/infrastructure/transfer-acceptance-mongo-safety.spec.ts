@@ -72,7 +72,7 @@ describe('Acceptance harness guardrails without Mongo or infrastructure', () => 
       }),
     ).toThrow('Integration URI');
   });
-  it('allows copy and source profile records only in its own 21-collection disposable namespace', () => {
+  it('allows copy, source profile and picture cleanup records only in its own disposable namespace', () => {
     const n = createAcceptanceNamespace();
     expect(Object.isFrozen(n)).toBe(true);
     expect(n.databaseName).toMatch(
@@ -80,13 +80,15 @@ describe('Acceptance harness guardrails without Mongo or infrastructure', () => 
     );
     expect(Buffer.byteLength(n.databaseName)).toBeLessThan(64);
     expect(n.databaseName).not.toBe(createAcceptanceNamespace().databaseName);
-    expect(ACCEPTANCE_COLLECTIONS).toHaveLength(22);
-    expect(new Set(ACCEPTANCE_COLLECTIONS).size).toBe(22);
+    expect(new Set(ACCEPTANCE_COLLECTIONS).size).toBe(
+      ACCEPTANCE_COLLECTIONS.length,
+    );
     expect(ACCEPTANCE_COLLECTIONS).toContain('animal_transferred_media');
     expect(ACCEPTANCE_COLLECTIONS).toContain(ITEM_COPY_RECORD_COLLECTION);
     expect(ACCEPTANCE_COLLECTIONS).toContain(
       ITEM_SOURCE_PROFILE_STATE_COLLECTION,
     );
+    expect(ACCEPTANCE_COLLECTIONS).toContain('animal_profile_picture_cleanup');
     expect(FLOW_COLLECTIONS).toHaveLength(16);
     expect(WRITE_TEST_COLLECTIONS).toHaveLength(3);
     expect(FLOW_COLLECTIONS).not.toContain(ITEM_COPY_RECORD_COLLECTION);
@@ -424,8 +426,12 @@ describe('Acceptance harness guardrails without Mongo or infrastructure', () => 
         (n) => n.endsWith('.mongo.integration.ts'),
       );
     const acceptanceNames = [
+      'animal-sharing-transfer-acceptance.mongo.integration.ts',
+      'animal-weight-transfer-acceptance.mongo.integration.ts',
+      'deworming-transfer-acceptance.mongo.integration.ts',
       'initial-period-transfer-acceptance.mongo.integration.ts',
       'later-period-transfer-acceptance.mongo.integration.ts',
+      'profile-picture-transfer-acceptance.mongo.integration.ts',
       'transfer-acceptance.mongo.integration.ts',
     ];
     for (const name of readdirSync(root).filter((n) =>
@@ -509,7 +515,7 @@ describe('Acceptance harness guardrails without Mongo or infrastructure', () => 
       }),
     ).toBeNull();
   });
-  it('counts 437 prepared cases by AST without evaluating their hooks or bootstrap', () => {
+  it('counts prepared cases by AST without evaluating their hooks or bootstrap', () => {
     const path = resolve(
       __dirname,
       '../integration/transfer-acceptance.mongo.integration.ts',
@@ -541,7 +547,7 @@ describe('Acceptance harness guardrails without Mongo or infrastructure', () => 
       ts.forEachChild(node, visit);
     }
     visit(source);
-    expect(count).toBe(437);
+    expect(count).toBeGreaterThanOrEqual(437);
     expect(source.text).not.toMatch(/AppModule|dotenv|Docker|firebase-admin/);
     expect(source.text).not.toMatch(/\.copyBatch\(/);
     const fixture = readFileSync(

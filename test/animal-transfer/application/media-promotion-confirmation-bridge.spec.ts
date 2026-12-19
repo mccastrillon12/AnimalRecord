@@ -135,7 +135,8 @@ describe('Optional shared promotion bridge (no infrastructure)', () => {
               animals as unknown as AnimalRepository,
               storage as unknown as IStorageService,
               f.service,
-            ).run(f.animalId, f.ticket.finalKey, f.scope)
+              { change: animals.update },
+            ).run(f.animalId, f.ticket.finalKey, f.ticket.ownerId, f.scope)
           : new DiaryAttachmentManager(
               diaries as unknown as DiaryRepository,
               animals as unknown as AnimalRepository,

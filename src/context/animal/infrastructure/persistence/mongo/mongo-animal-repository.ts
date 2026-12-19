@@ -142,8 +142,9 @@ export class MongoAnimalRepository implements AnimalRepository {
     }
 
     async update(animal: Animal, previous?: Animal): Promise<boolean> {
-        const { isActive, deactivationReason, deathDate, weight, ...data } = animal.toPrimitives();
-        // The profile updater owns inactivation fields. Photo and diagnosis writes can have older snapshots.
+        const { isActive, deactivationReason, deathDate, weight, profilePictureUrl: _profilePictureUrl, ...data } = animal.toPrimitives();
+        // Profile pictures use their own compare-and-swap write.
+        // The profile updater owns inactivation fields. Diagnosis writes can have older snapshots.
         const filter = previous ? {
             id: data.id,
             updatedAt: previous.updatedAt ?? null,

@@ -985,6 +985,8 @@ de siempre. Flutter puede adoptar las rutas nuevas antes de privatizar
 el bucket. Las descargas del expediente histórico siguen su propio
 contrato interno.
 
+La eliminación de la foto actual tiene un flujo específico. [Guía para Flutter](./frontend-animal-photo-and-bovine-breeds.md#eliminar-foto).
+
 ### Impacto frontend: conflictos durante PROCESSING
 
 Contrato anterior: una escritura autorizada no tenía un error específico de

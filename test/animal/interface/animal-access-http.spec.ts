@@ -111,6 +111,7 @@ describe('Animal ownership at HTTP boundaries', () => {
     Promise<void>,
     Parameters<UpdateAnimalProfilePictureUseCase['run']>
   >();
+  const removePicture = jest.fn().mockResolvedValue(undefined);
   const findOwnershipControl = jest.fn().mockResolvedValue(null);
   const beginWrite = jest.fn().mockResolvedValue(true);
   const endWrite = jest.fn().mockResolvedValue(undefined);
@@ -195,7 +196,7 @@ describe('Animal ownership at HTTP boundaries', () => {
         },
         {
           provide: UpdateAnimalProfilePictureUseCase,
-          useValue: { run: confirmPicture },
+          useValue: { run: confirmPicture, remove: removePicture },
         },
         { provide: DiaryEntryCreator, useValue: { run: jest.fn() } },
         { provide: DiaryEntryUpdater, useValue: { run: jest.fn() } },
@@ -706,11 +707,32 @@ describe('Animal ownership at HTTP boundaries', () => {
       )
       .expect(403);
     await request(app.getHttpServer())
+      .delete(`/animals/${foreign.id.value}/profile-picture`)
+      .expect(403);
+    await request(app.getHttpServer())
       .patch(`/animals/${foreign.id.value}/profile-picture`)
       .send({ finalUrl: 'https://example.com/a.jpg' })
       .expect(403);
     expect(uploadPicture).not.toHaveBeenCalled();
     expect(confirmPicture).not.toHaveBeenCalled();
+    expect(removePicture).not.toHaveBeenCalled();
+  });
+
+  it('removes a profile picture without a request body and supports the legacy empty confirmation', async () => {
+    const path = `/animals/${own.id.value}/profile-picture`;
+    await request(app.getHttpServer()).delete(path).expect(204);
+    await request(app.getHttpServer()).delete(path).expect(204);
+    expect(removePicture).toHaveBeenCalledWith(own.id.value, ownerId);
+    await request(app.getHttpServer())
+      .patch(path)
+      .send({ finalUrl: '' })
+      .expect(200, { success: true, profilePictureUrl: '' });
+    expect(confirmPicture).toHaveBeenCalledWith(
+      own.id.value,
+      '',
+      ownerId,
+      undefined,
+    );
   });
 
   it.each(['get', 'put', 'delete'] as const)(
@@ -786,7 +808,7 @@ describe('Animal ownership at HTTP boundaries', () => {
       .patch(`/animals/${own.id.value}/profile-picture`)
       .send({ finalUrl })
       .expect(200, { success: true, profilePictureUrl: finalUrl });
-    const context = confirmPicture.mock.calls[0][2];
+    const context = confirmPicture.mock.calls[0][3];
     const created = journalFixture.journal.create.mock.calls[0][0];
     expect(created).toMatchObject({
       callback: 'NOT_STARTED',
