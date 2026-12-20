@@ -76,6 +76,11 @@ const date = (s: unknown): s is string =>
   typeof s === 'string' &&
   Number.isFinite(Date.parse(s)) &&
   new Date(s).toISOString() === s;
+const transferDecisionStatus = {
+  ANIMAL_TRANSFER_ACCEPTED: 'ACCEPTED',
+  ANIMAL_TRANSFER_REJECTED: 'REJECTED',
+  ANIMAL_TRANSFER_MIXED_RESULT: 'PARTIALLY_ACCEPTED',
+} satisfies Record<TransferDecisionNotice, TransferRequestRecord['status']>;
 export const pushDeliveryId = (outboxId: string, installationId: string) =>
   uuidV5(
     `https://animalrecord.app/push/${outboxId}/${installationId}`,
@@ -656,10 +661,7 @@ export class MongoNotificationPush implements NotificationPushStore {
           .findOne({
             _id: d.transferId,
             senderId: d.userId,
-            status:
-              source.transferDecision === 'ANIMAL_TRANSFER_ACCEPTED'
-                ? 'ACCEPTED'
-                : 'REJECTED',
+            status: transferDecisionStatus[source.transferDecision],
           })
           .select({ _id: 1 })
           .session(session)

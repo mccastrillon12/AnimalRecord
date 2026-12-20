@@ -377,10 +377,13 @@ describe('Notification inbox HTTP with real service/adapter and simulated storag
       .query({ limit: 2 })
       .expect(200);
     const body = page.body as {
-      items: Array<{ id: string; transferId: string; readAt?: string }>;
+      items: Array<{ id: string; transferId: string; readAt: string | null }>;
       nextCursor: string;
     };
     expect(body.items).toHaveLength(2);
+    expect(body.items).toContainEqual(
+      expect.objectContaining({ id: f.id(102), readAt: null }),
+    );
     expect(body.nextCursor).toBeDefined();
     expect(JSON.stringify(page.body)).not.toMatch(
       /internalPayload|private payload|userId|_id/,
@@ -391,7 +394,9 @@ describe('Notification inbox HTTP with real service/adapter and simulated storag
       .set('Authorization', 'Bearer actor')
       .query({ limit: 2, cursor: body.nextCursor })
       .expect(200);
-    expect((next.body as { items: unknown[] }).items).toHaveLength(1);
+    expect(next.body).toMatchObject({
+      items: [{ id: f.id(100), readAt: null }],
+    });
     const read = await request(app.getHttpServer())
       .patch(`/notifications/${f.id(100)}/read`)
       .set('Authorization', 'Bearer actor')
@@ -447,8 +452,7 @@ describe('Notification inbox HTTP with real service/adapter and simulated storag
       .get(path)
       .set('Authorization', 'Bearer actor')
       .expect(200);
-    expect(detail.body).toMatchObject({ id: f.id(100) });
-    expect(detail.body).not.toHaveProperty('readAt');
+    expect(detail.body).toMatchObject({ id: f.id(100), readAt: null });
     expect(f.snapshot()).toEqual(before);
   });
   it('requires authentication before queries or writes on every endpoint', async () => {
@@ -604,7 +608,8 @@ describe('Notification inbox HTTP with real service/adapter and simulated storag
       required: string[];
       properties: object;
     };
-    expect(schema.required).not.toContain('readAt');
+    expect(schema.required).toContain('readAt');
+    expect(schema.properties).toHaveProperty('readAt.nullable', true);
     expect(Object.keys(schema.properties)).not.toContain('userId');
   });
 });

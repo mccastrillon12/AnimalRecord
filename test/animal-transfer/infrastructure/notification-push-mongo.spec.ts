@@ -31,6 +31,9 @@ describe('push Mongo adapter contract (no database connection)', () => {
   it.each([
     ['ACCEPTED', 'ANIMAL_TRANSFER_ACCEPTED', true],
     ['REJECTED', 'ANIMAL_TRANSFER_REJECTED', true],
+    ['PARTIALLY_ACCEPTED', 'ANIMAL_TRANSFER_MIXED_RESULT', true],
+    ['PROCESSING', 'ANIMAL_TRANSFER_MIXED_RESULT', false],
+    ['ACCEPTED', 'ANIMAL_TRANSFER_MIXED_RESULT', false],
     ['PENDING', 'ANIMAL_TRANSFER_ACCEPTED', false],
   ] as const)(
     'grants the sender push only for its matching terminal result (%s)',

@@ -89,8 +89,8 @@ export class NotificationResponseDto {
   @ApiProperty() title: string;
   @ApiProperty() text: string;
   @ApiProperty({ format: 'date-time' }) createdAt: string;
-  @ApiPropertyOptional({ type: String, format: 'date-time', nullable: true })
-  readAt?: string | null;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  readAt: string | null;
 }
 export class NotificationListResponseDto {
   @ApiProperty({ type: [NotificationResponseDto] })

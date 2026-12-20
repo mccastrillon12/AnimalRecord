@@ -95,8 +95,8 @@ export type NotificationRecord = {
 };
 export type NotificationResponse = Omit<
   NotificationRecord,
-  '_id' | 'userId' | 'dismissedAt'
-> & { id: string };
+  '_id' | 'userId' | 'dismissedAt' | 'readAt'
+> & { id: string; readAt: string | null };
 export type NotificationAfter = { at: string; id: string };
 export interface NotificationStore {
   findOwned(userId: string, id: string): Promise<NotificationRecord | null>;

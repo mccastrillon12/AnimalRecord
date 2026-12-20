@@ -18,9 +18,9 @@ solicitud de origen conserva su estado y las decisiones registradas.
 
 ## Abrir el resultado de una transferencia
 
-La aceptación total y el rechazo total generan un aviso al emisor y
-programan su push con la configuración de transferencias existente. El
-resultado mixto se consulta en la bandeja.
+La aceptación total, el rechazo total y el resultado mixto generan un aviso
+al emisor y programan su push con la configuración de transferencias existente.
+[Cambios de push mixto y lectura](./frontend-transfer-mixed-push-read-at.md).
 
 ```json
 {
@@ -32,7 +32,7 @@ resultado mixto se consulta en la bandeja.
 ```
 
 En el rechazo, `type` es `ANIMAL_TRANSFER_REJECTED` y se envía el ID de
-ese aviso. Amplía `TransferPushTarget.parse` y `matches` para ambos tipos.
+ese aviso. Amplía `TransferPushTarget.parse` y `matches` para los tres tipos.
 Al abrir el push, consulta `GET /notifications/{notificationId}` con la
 sesión actual y verifica el tipo y el `transferId` antes de abrir el
 detalle. Si el aviso fue retirado o la cuenta activa no tiene acceso,

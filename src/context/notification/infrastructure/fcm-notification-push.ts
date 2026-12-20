@@ -7,6 +7,7 @@ import {
 import {
   type NotificationPushProvider,
   type PushProviderResult,
+  type TransferDecisionNotice,
   GENEALOGY_RECEIVED_NOTICE,
   TRANSFER_RECEIVED_NOTICE,
 } from '../domain/notification-push';
@@ -14,6 +15,11 @@ import {
 type FcmReply = { status: number; body: string; retryAfter?: string };
 type FcmPost = (url: URL, token: string, body: string) => Promise<FcmReply>;
 const fcmErrorType = 'type.googleapis.com/google.firebase.fcm.v1.FcmError';
+const transferDecisionTitle = {
+  ANIMAL_TRANSFER_ACCEPTED: 'Transferencia aceptada',
+  ANIMAL_TRANSFER_REJECTED: 'Transferencia rechazada',
+  ANIMAL_TRANSFER_MIXED_RESULT: 'Transferencia aceptada parcialmente',
+} satisfies Record<TransferDecisionNotice, string>;
 
 // A raw request has no SDK retry or redirect. The timeout covers the full exchange.
 const postOnce: FcmPost = (url, token, body) =>
@@ -185,11 +191,7 @@ export class FcmNotificationPush {
                         }
                       : data.transferDecision
                         ? {
-                            title:
-                              data.transferDecision ===
-                              'ANIMAL_TRANSFER_ACCEPTED'
-                                ? 'Transferencia aceptada'
-                                : 'Transferencia rechazada',
+                            title: transferDecisionTitle[data.transferDecision],
                             body: 'Abre Animal Record para consultar la decisión.',
                           }
                         : {

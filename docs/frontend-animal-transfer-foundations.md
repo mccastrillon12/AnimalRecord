@@ -345,7 +345,8 @@ Cada usuario solo consulta o marca SUS avisos, tanto enviados como recibidos.
 | DELETE /notifications/{id} | Body vacío o `{}` | 204 sin contenido |
 | PATCH /notifications/read-all | `Idempotency-Key` UUID y body vacío o `{}` | 204 sin contenido |
 
-Aviso de transferencia: `{ id, transferId, type, itemIds, title, text, createdAt, readAt? }`.
+Un aviso de transferencia incluye `id`, `transferId`, `type`, `itemIds`,
+`title`, `text`, `createdAt` y `readAt`.
 La bandeja también admite [avisos de genealogía](./animal-genealogy-strategy.md#contrato-de-avisos-para-flutter)
 con tipos propios, `genealogyRequestId` y `animalId`. El parser de Flutter
 debe admitir las dos formas para mostrar una bandeja mixta.
@@ -357,7 +358,7 @@ Los avisos nuevos usan los tipos del bloque 342.
 | `ANIMAL_TRANSFER_RECEIVED` | Receptor | Abrir la decisión si la solicitud sigue pendiente |
 | `ANIMAL_TRANSFER_ACCEPTED` | Emisor | Resultado de aceptación total |
 | `ANIMAL_TRANSFER_REJECTED` | Emisor | Resultado de rechazo total |
-| `ANIMAL_TRANSFER_MIXED_RESULT` | Emisor | Un resumen de la decisión mixta |
+| `ANIMAL_TRANSFER_MIXED_RESULT` | Emisor | Un resumen de la decisión mixta, con push |
 | `ANIMAL_TRANSFER_RECIPIENT_ACCEPTED` | Receptor | Confirmación de su grupo aceptado |
 | `ANIMAL_TRANSFER_RECIPIENT_REJECTED` | Receptor | Confirmación de su grupo rechazado |
 | `ANIMAL_TRANSFER_EXPIRED` | Emisor | Vencimiento sin respuesta, informativo |
@@ -367,8 +368,8 @@ Flutter puede seguir mostrando los avisos guardados de tipos
 `TRANSFER_REQUEST_REJECTED` y `TRANSFER_ITEM_ACCEPTED`.
 `itemIds` contiene los IDs de ítem del detalle de la solicitud.
 Renderizar title/text como texto. No hay expediente, destinatario técnico, outbox,
-credenciales ni payload de transporte en la respuesta. `readAt` ausente significa
-no leído. La acción de revertir la lectura devuelve `readAt: null` explícito.
+credenciales ni payload de transporte en la respuesta. Un `readAt: null` indica
+que el aviso está sin leer. Las versiones previas podían omitir ese campo.
 No enviar userId/readAt/decisiones en el body ni query de listado.
 
 Paginación por createdAt descendente e ID como desempate, con cursor opaco ligado

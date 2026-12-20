@@ -3185,16 +3185,12 @@ describe('Initial item stable-cut evidence', () => {
     expect(new Set(f.state.db.notices.map(({ _id }) => _id)).size).toBe(
       rejected ? 3 : 2,
     );
-    if (rejected) {
-      expect(f.state.db.outbox).toEqual([]);
-    } else {
-      expect(f.state.db.outbox).toHaveLength(1);
-      expect(f.state.db.outbox[0]).toMatchObject({
-        notificationId: f.state.db.notices[0]._id,
-        userId: f.actorId,
-        status: 'PENDING',
-      });
-    }
+    expect(f.state.db.outbox).toHaveLength(1);
+    expect(f.state.db.outbox[0]).toMatchObject({
+      notificationId: f.state.db.notices[0]._id,
+      userId: f.actorId,
+      status: 'PENDING',
+    });
     expect(f.state.db).toEqual(completed);
     expect(f.state.writes).toBe(writes);
     expect(f.e.send).toHaveBeenCalledTimes(1);
