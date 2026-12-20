@@ -164,6 +164,13 @@ export interface RegisteredGenealogyStore {
       partnerLinkId: string;
       secondParentLink: RegisteredGenealogyLink;
     },
+    siblingNotice?: {
+      actorId: string;
+      animalId: string;
+      relativeAnimalId: string;
+      sourceName: string;
+      targetName: string;
+    },
   ): Promise<{ link: RegisteredGenealogyLink; created: boolean }>;
   removeLink(
     animalId: string,

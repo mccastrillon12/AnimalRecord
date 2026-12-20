@@ -8,6 +8,19 @@ Una tarea propuesta no representa funcionalidad implementada.
 Actualizado 2026-12-20. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
 
+- **Push de decisiones de genealogía y vínculo de hermanos, 2026-12-20.**
+  Base `d57c790` en `fix/genealogy-branch-parent-approvals`. Los avisos de
+  aceptación y rechazo que recibe el solicitante se encolan en la misma
+  transacción que resuelve la solicitud. El vínculo directo entre hermanos
+  registrados usa `ANIMAL_GENEALOGY_LINK_ADDED`. Los avisos de hermanos
+  llevan el parentesco y los nombres de los animales; el push reutiliza el
+  contenido del aviso. FCM queda correlacionado por UUID sin registrar tokens.
+  Pasaron compilación, ESLint y regresiones focalizadas con almacenamiento
+  y transporte simulados. **Siguiente.** Probar una aceptación, un rechazo
+  y un vínculo directo en QA con `GENEALOGY_PUSH_FROM` vigente. Confirmar
+  el envío y la apertura en Android e iOS.
+  [Cambios para Flutter](./frontend-genealogy-sibling-push.md).
+
 - **Push de transferencia mixta y lectura de avisos, 2026-12-20.** Base
   `8fe5bd1` en `fix/genealogy-branch-parent-approvals`. Al finalizar una
   transferencia en `PARTIALLY_ACCEPTED`, la misma transacción encola el

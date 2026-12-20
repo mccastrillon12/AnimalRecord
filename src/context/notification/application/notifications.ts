@@ -10,6 +10,8 @@ import {
   NOTIFICATION_TYPES,
   GENEALOGY_SENDER_DECISION_NOTICES,
   genealogyNoticeType,
+  isGenealogySibling,
+  isGenealogySiblingAddition,
   GENEALOGY_REMOVAL_NOTICE,
   GENEALOGY_ADDITION_NOTICE,
   type GenealogyBranchReference,
@@ -88,6 +90,15 @@ function response(
   const genealogy = genealogyNoticeType(row.type);
   const removal = row.type === GENEALOGY_REMOVAL_NOTICE;
   const addition = row.type === GENEALOGY_ADDITION_NOTICE;
+  const siblingAddition = isGenealogySiblingAddition(row.genealogyAddition)
+    ? row.genealogyAddition
+    : undefined;
+  const branchAddition =
+    row.genealogyAddition &&
+    typeof row.genealogyAddition === 'object' &&
+    'familyBranchId' in row.genealogyAddition
+      ? row.genealogyAddition
+      : undefined;
   const genealogyDecision = GENEALOGY_SENDER_DECISION_NOTICES.some(
     (type) => type === row.type,
   );
@@ -109,8 +120,10 @@ function response(
       ? !validGenealogyBranch(row.genealogyRemoval)
       : row.genealogyRemoval !== undefined) ||
     (addition
-      ? !validGenealogyBranch(row.genealogyAddition)
+      ? !siblingAddition && !validGenealogyBranch(branchAddition)
       : row.genealogyAddition !== undefined) ||
+    (row.genealogySibling !== undefined &&
+      (!genealogy || !isGenealogySibling(row.genealogySibling))) ||
     (genealogy || vaccination || removal || addition || deworming
       ? !isUuid(row.animalId ?? '') ||
         row.transferId !== undefined ||
@@ -131,10 +144,25 @@ function response(
         actorName: row.genealogyRemoval!.actorName,
       },
     }),
-    ...(addition && {
+    ...(siblingAddition && {
       genealogyAddition: {
-        familyBranchId: row.genealogyAddition!.familyBranchId,
-        actorName: row.genealogyAddition!.actorName,
+        relationship: siblingAddition.relationship,
+        sourceName: siblingAddition.sourceName,
+        targetName: siblingAddition.targetName,
+        relativeAnimalId: siblingAddition.relativeAnimalId,
+      },
+    }),
+    ...(branchAddition && {
+      genealogyAddition: {
+        familyBranchId: branchAddition.familyBranchId,
+        actorName: branchAddition.actorName,
+      },
+    }),
+    ...(row.genealogySibling && {
+      genealogySibling: {
+        relationship: row.genealogySibling.relationship,
+        sourceName: row.genealogySibling.sourceName,
+        targetName: row.genealogySibling.targetName,
       },
     }),
     ...(genealogyDecision && {

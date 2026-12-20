@@ -3,10 +3,13 @@ import { isCivilDate } from '../../shared/domain/civil-date';
 
 export const GENEALOGY_PARTIAL_APPROVAL_NOTICE =
   'ANIMAL_GENEALOGY_APPROVAL_ACCEPTED' as const;
-export const GENEALOGY_SENDER_DECISION_NOTICES = [
-  GENEALOGY_PARTIAL_APPROVAL_NOTICE,
+export const GENEALOGY_FINAL_DECISION_NOTICES = [
   'ANIMAL_GENEALOGY_ACCEPTED',
   'ANIMAL_GENEALOGY_REJECTED',
+] as const;
+export const GENEALOGY_SENDER_DECISION_NOTICES = [
+  GENEALOGY_PARTIAL_APPROVAL_NOTICE,
+  ...GENEALOGY_FINAL_DECISION_NOTICES,
 ] as const;
 export const GENEALOGY_NOTICE_TYPES = [
   'ANIMAL_GENEALOGY_REQUEST_RECEIVED',
@@ -23,6 +26,41 @@ export type GenealogyBranchReference = {
   familyBranchId: string;
   actorName: string | null;
 };
+export type GenealogySiblingReference = {
+  relationship: 'SIBLING';
+  sourceName: string;
+  targetName: string;
+};
+export type GenealogyAdditionReference =
+  | GenealogyBranchReference
+  | (GenealogySiblingReference & { relativeAnimalId: string });
+
+export function isGenealogySibling(
+  value: unknown,
+): value is GenealogySiblingReference {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    'relationship' in value &&
+    value.relationship === 'SIBLING' &&
+    'sourceName' in value &&
+    typeof value.sourceName === 'string' &&
+    'targetName' in value &&
+    typeof value.targetName === 'string'
+  );
+}
+
+export function isGenealogySiblingAddition(
+  reference?: GenealogyAdditionReference,
+): reference is GenealogySiblingReference & { relativeAnimalId: string } {
+  return (
+    !!reference &&
+    typeof reference === 'object' &&
+    'relativeAnimalId' in reference &&
+    isUuid(reference.relativeAnimalId) &&
+    isGenealogySibling(reference)
+  );
+}
 export const VACCINATION_REMINDER_NOTICE =
   'ANIMAL_VACCINATION_REMINDER' as const;
 export const CALENDAR_REMINDER_NOTICE = 'CALENDAR_EVENT_REMINDER' as const;
@@ -79,7 +117,8 @@ export type NotificationRecord = {
   transferId?: string;
   genealogyRequestId?: string;
   genealogyRemoval?: GenealogyBranchReference;
-  genealogyAddition?: GenealogyBranchReference;
+  genealogyAddition?: GenealogyAdditionReference;
+  genealogySibling?: GenealogySiblingReference;
   responderName?: string | null;
   animalId?: string;
   vaccinationReminder?: VaccinationReminderReference;

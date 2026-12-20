@@ -110,6 +110,49 @@ describe('Notification inbox HTTP with real service/adapter and simulated storag
       .set('Authorization', other)
       .expect(200, { count: 1 });
   });
+  it('exposes the sibling references for a direct link and a request decision', async () => {
+    const names = {
+      relationship: 'SIBLING',
+      sourceName: 'Luna',
+      targetName: 'Thor',
+    } as const;
+    const shared = {
+      animalId: f.id(251),
+      userId: otpActor,
+      itemIds: [],
+      createdAt: '2026-10-30T14:00:00.000Z',
+      title: 'Vínculo de hermanos establecido',
+      text: 'Luna y Thor ahora son hermanos.',
+    };
+    const direct = {
+      type: 'ANIMAL_GENEALOGY_LINK_ADDED',
+      genealogyAddition: { ...names, relativeAnimalId: f.id(252) },
+    } as const;
+    const requested = {
+      type: 'ANIMAL_GENEALOGY_ACCEPTED',
+      genealogyRequestId: f.id(253),
+      genealogySibling: names,
+    } as const;
+    const client = request(app.getHttpServer());
+    for (const [index, fields] of [direct, requested].entries()) {
+      const id = f.id(255 + index);
+      f.rows.push({ ...shared, ...fields, _id: id });
+      const path = '/notifications/' + id;
+      const detail = await client
+        .get(path)
+        .set('Authorization', 'Bearer actor')
+        .expect(200);
+      expect(detail.body).toMatchObject({
+        ...fields,
+        id,
+        animalId: shared.animalId,
+        title: shared.title,
+        text: shared.text,
+        readAt: null,
+      });
+      await client.get(path).set('Authorization', 'Bearer other').expect(404);
+    }
+  });
   it('returns a calendar reminder without exposing the event to another recipient', async () => {
     const id = f.id(221);
     const calendarEventId = f.id(222);

@@ -353,8 +353,8 @@ para que la solicitud se pueda consultar aunque luego cambie el nombre.
 El detalle autorizado incluye `senderName`, el nombre visible del usuario que
 inició la solicitud. Todos los aprobadores de una solicitud ven al mismo
 solicitante. Devuelve `null` si falta el perfil o su nombre. El campo se usa al
-abrir el aviso dentro de la app. El push de parentesco mantiene su título y
-mensaje genéricos y sus referencias de aviso y solicitud.
+abrir el aviso dentro de la app. El push omite el nombre del tutor. En el
+vínculo de hermanos puede incluir los nombres de los animales.
 
 El detalle también devuelve `responderName`, guardado al tomar la última
 decisión de aceptación o rechazo. Una aprobación parcial puede incluir el
@@ -447,10 +447,11 @@ opcionales y tipos nuevos. Los avisos de transferencia conservan
 | --- | --- |
 | `ANIMAL_GENEALOGY_REQUEST_RECEIVED` | Consultar `GET /animal-genealogy/requests/{genealogyRequestId}` al abrir desde la campanita o el push. Ofrecer Confirmar y Rechazar si el detalle es entrante y sigue en `PENDING`. Tras confirmar, abrir la genealogía de `animalId`. |
 | `ANIMAL_GENEALOGY_APPROVAL_ACCEPTED` | Aprobación parcial para el solicitante. Incluye `responderName`. |
-| `ANIMAL_GENEALOGY_ACCEPTED` | El solicitante abre la genealogía de `animalId`. |
-| `ANIMAL_GENEALOGY_REJECTED` | Informativo para el solicitante. |
+| `ANIMAL_GENEALOGY_ACCEPTED` | Campanita y push al solicitante. Abre el detalle de la solicitud. |
+| `ANIMAL_GENEALOGY_REJECTED` | Campanita y push al solicitante. Abre el resultado del rechazo. |
 | `ANIMAL_GENEALOGY_RESPONSE_ACCEPTED`, `ANIMAL_GENEALOGY_RESPONSE_REJECTED` | Confirmación informativa para el receptor. |
 | `ANIMAL_GENEALOGY_EXPIRED` | Informativo para el solicitante. |
+| `ANIMAL_GENEALOGY_LINK_ADDED` con `genealogyAddition.relationship: "SIBLING"` | Campanita y push al tutor que vinculó directamente dos animales registrados de su cuenta. Abre la genealogía de `animalId`. |
 
 Al abrir un aviso recibido con la solicitud en `EXPIRED`, mostrar el
 vencimiento. Para `CANCELLED`, `ACCEPTED` y `REJECTED`, mostrar su
@@ -468,22 +469,24 @@ El aviso inicial se crea desde este despliegue. Una solicitud previa
 conserva su estado y generará los avisos de respuesta o vencimiento cuando
 se resuelva.
 
-Solo el aviso recibido puede salir por FCM. Antes de conceder el envío se
-comprueban destinatario, vigencia, versiones de propiedad de ambos animales
-y registro actual del dispositivo. El bloque reutiliza el mismo proyecto
+FCM envía el aviso de solicitud al receptor y los avisos de decisión final
+al emisor original. Los avisos de decisión se encolan con el mismo ID de
+campanita en la transacción que resuelve la solicitud. El envío valida el
+estado, el destinatario, la propiedad y el registro del dispositivo según
+el tipo. El vínculo directo entre hermanos encola un aviso del tutor en la
+transacción que guarda el vínculo. El bloque reutiliza el mismo proyecto
 Firebase y el registro de instalaciones de transferencias. Con
 `TRANSFER_PUSH_ENABLED=true`, agregar `GENEALOGY_PUSH_FROM` en UTC
-ISO 8601 con milisegundos para incorporar solo las solicitudes nuevas desde
+ISO 8601 con milisegundos para incorporar avisos que se encolen a partir de
 ese instante. Si se omite, la campanita sigue disponible. El valor de
 `TRANSFER_PUSH_FROM` sigue aplicando a transferencias.
 
-El payload `data` lleva cuatro cadenas: `schemaVersion: "1"`,
-`type: "ANIMAL_GENEALOGY_REQUEST_RECEIVED"`, `notificationId` y
-`genealogyRequestId`. Flutter debe crear el canal Android
-`animal_genealogy` antes de habilitar el push y usar el mismo registro FCM
-en iOS. En el dispositivo, verificar recepción en segundo plano y apertura
-de la solicitud con la cuenta receptora. Probar también el rechazo, la
-apertura tras vencimiento y la convivencia con los avisos de transferencias.
+El [contrato de Flutter](./frontend-genealogy-sibling-push.md) describe la
+navegación y los datos de cada aviso. En QA, correlacionar el UUID del aviso
+con el outbox, la entrega por instalación y el evento
+`genealogy-push-fcm-response`. El evento registra el código HTTP y, cuando
+está disponible, el ID de mensaje o el código de FCM. La aceptación del
+proveedor debe complementarse con una prueba en Android e iOS.
 
 ### Preparación en AWS y Lightsail antes de la prueba integrada
 

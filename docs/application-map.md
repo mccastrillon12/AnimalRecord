@@ -49,6 +49,9 @@ avisos por destinatario. El retiro conserva el registro para la
 deduplicación y lo excluye de la bandeja y el contador.
 `NotificationPushPersistenceModule` reutiliza el aviso del emisor y
 verifica el estado final de la transferencia al conceder su push.
+En genealogía, el mismo outbox recibe las decisiones para el solicitante
+y los vínculos directos de hermanos. El ejecutor comprueba la vigencia de
+la solicitud o del vínculo y la propiedad antes de enviar.
 
 El historial de peso se guarda por UUID de animal en `animal_weight_measurements`.
 `AnimalModule` prepara sus índices al arrancar y usa el coordinador de

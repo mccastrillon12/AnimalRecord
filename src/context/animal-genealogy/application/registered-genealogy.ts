@@ -167,6 +167,15 @@ export class RegisteredGenealogy {
                 secondParentLink: registeredLink(partner, target, 'CHILD', at),
               }
             : undefined,
+          relationship === 'SIBLING'
+            ? {
+                actorId: actor,
+                animalId,
+                relativeAnimalId: relativeId,
+                sourceName: animal.name.value,
+                targetName: relative.name.value,
+              }
+            : undefined,
         );
         return {
           created: result.created,

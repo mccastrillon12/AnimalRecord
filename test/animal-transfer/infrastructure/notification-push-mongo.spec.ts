@@ -12,6 +12,8 @@ import { promotionTestId as id } from '../fixtures/media-promotion.fixture';
 import { otpActor } from '../fixtures/transfer-otp.fixture';
 import {
   GENEALOGY_PUSH_PROTOCOL,
+  GENEALOGY_ADDITION_PUSH_PROTOCOL,
+  GENEALOGY_DECISION_PUSH_PROTOCOL,
   GENEALOGY_RECEIVED_NOTICE,
   VACCINATION_PUSH_PROTOCOL,
   CALENDAR_PUSH_PROTOCOL,
@@ -19,6 +21,7 @@ import {
 } from '../../../src/context/notification/domain/notification-push';
 import {
   CALENDAR_REMINDER_NOTICE,
+  GENEALOGY_ADDITION_NOTICE,
   VACCINATION_REMINDER_NOTICE,
 } from '../../../src/context/notification/domain/notification';
 import type { MongoCalendarEvents } from '../../../src/context/calendar/infrastructure/mongo-calendar-events';
@@ -215,6 +218,110 @@ describe('push Mongo adapter contract (no database connection)', () => {
       } else expect(f.send).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    ['ANIMAL_GENEALOGY_ACCEPTED', true],
+    ['ANIMAL_GENEALOGY_REJECTED', true],
+    ['ANIMAL_GENEALOGY_ACCEPTED', false],
+  ] as const)(
+    'authorizes the genealogy decision %s only with a valid sender (%s)',
+    async (type, current) => {
+      const fence = jest.fn().mockResolvedValue(current);
+      const f = pushFixture(activation, activation, {
+        fenceDecisionPush: fence,
+      } as unknown as MongoGenealogyRequests);
+      const row = f.tables.notification_outbox.get(id(1))!;
+      const notice = f.tables.notifications.get(id(2))!;
+      delete row.transferId;
+      delete notice.transferId;
+      const genealogySibling = {
+        relationship: 'SIBLING',
+        sourceName: 'Luna',
+        targetName: 'Thor',
+      };
+      Object.assign(row, {
+        genealogyRequestId: id(3),
+        pushProtocol: GENEALOGY_DECISION_PUSH_PROTOCOL,
+      });
+      Object.assign(notice, {
+        type,
+        animalId: id(4),
+        genealogyRequestId: id(3),
+        itemIds: [],
+        genealogySibling,
+      });
+      await expect(f.processor.work()).resolves.toEqual([
+        current ? 'ACCEPTED' : 'NOT_GRANTED',
+      ]);
+      await expect(f.processor.work()).resolves.toEqual([]);
+      expect(fence).toHaveBeenCalledWith(
+        id(3),
+        otpActor,
+        id(4),
+        type,
+        activation,
+        f.session,
+        f.connection,
+      );
+      expect(f.send).toHaveBeenCalledTimes(current ? 1 : 0);
+      if (current)
+        expect(f.send).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: {
+              notificationId: id(2),
+              genealogyRequestId: id(3),
+              genealogyDecision: type,
+              recipientId: otpActor,
+              genealogySibling,
+              genealogyMessage: { title: notice.title, body: notice.text },
+            },
+          }),
+        );
+    },
+  );
+
+  it('authorizes a direct sibling confirmation using the notice animal', async () => {
+    const fence = jest.fn().mockResolvedValue(true);
+    const f = pushFixture(activation, activation, {
+      fenceSiblingAdditionPush: fence,
+    } as unknown as MongoGenealogyRequests);
+    const row = f.tables.notification_outbox.get(id(1))!;
+    const notice = f.tables.notifications.get(id(2))!;
+    delete row.transferId;
+    delete notice.transferId;
+    Object.assign(row, { pushProtocol: GENEALOGY_ADDITION_PUSH_PROTOCOL });
+    const genealogySibling = {
+      relationship: 'SIBLING',
+      sourceName: 'Luna',
+      targetName: 'Thor',
+    };
+    Object.assign(notice, {
+      animalId: id(4),
+      type: GENEALOGY_ADDITION_NOTICE,
+      itemIds: [],
+      genealogyAddition: { ...genealogySibling, relativeAnimalId: id(5) },
+    });
+    await expect(f.processor.work()).resolves.toEqual(['ACCEPTED']);
+    expect(fence).toHaveBeenCalledWith(
+      id(4),
+      id(5),
+      otpActor,
+      activation,
+      f.session,
+      f.connection,
+    );
+    expect(f.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          notificationId: id(2),
+          genealogyAdditionAnimalId: id(4),
+          recipientId: otpActor,
+          genealogySibling,
+          genealogyMessage: { title: notice.title, body: notice.text },
+        },
+      }),
+    );
+  });
 
   it('filters old outbox and ready work even when they have the current protocol marker', async () => {
     const older = pushFixture('2026-10-29T12:00:00.001Z');

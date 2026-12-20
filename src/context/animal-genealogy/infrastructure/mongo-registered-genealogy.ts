@@ -16,6 +16,15 @@ import {
 } from '../../animal-transfer/infrastructure/persistence/mongo/animal-ownership.schema';
 import { prepareTransferFlowStorage } from '../../animal-transfer/infrastructure/persistence/mongo/prepare-transfer-flow-storage';
 import { ConflictError } from '../../shared/domain/errors/ConflictError';
+import type { NotificationRecord } from '../../notification/domain/notification';
+import {
+  GENEALOGY_ADDITION_PUSH_PROTOCOL,
+  type PushOutbox,
+} from '../../notification/domain/notification-push';
+import {
+  directSiblingNotice,
+  genealogyOutbox,
+} from '../domain/genealogy-notices';
 import {
   FAMILY_BRANCH_COLLECTION,
   familyChildParentIds,
@@ -268,6 +277,7 @@ export class MongoRegisteredGenealogy
   async saveLink(
     link: RegisteredGenealogyLink,
     family?: Parameters<RegisteredGenealogyStore['saveLink']>[1],
+    siblingNotice?: Parameters<RegisteredGenealogyStore['saveLink']>[2],
   ): ReturnType<RegisteredGenealogyStore['saveLink']> {
     try {
       return await this.connection.transaction(async (session) => {
@@ -285,6 +295,26 @@ export class MongoRegisteredGenealogy
           session,
         );
         const primary = await this.saveLinkWithTopologyLock(link, session);
+        if (primary.created && link.kind === 'SIBLING' && siblingNotice) {
+          const notice = directSiblingNotice(
+            siblingNotice.actorId,
+            siblingNotice.animalId,
+            siblingNotice.relativeAnimalId,
+            link._id,
+            link.createdAt,
+            siblingNotice.sourceName,
+            siblingNotice.targetName,
+          );
+          await this.db()
+            .collection<NotificationRecord>('notifications')
+            .insertOne(notice, { session });
+          await this.db()
+            .collection<PushOutbox>('notification_outbox')
+            .insertOne(
+              genealogyOutbox(notice, GENEALOGY_ADDITION_PUSH_PROTOCOL),
+              { session },
+            );
+        }
         if (!family) return primary;
         const secondary = await this.saveLinkWithTopologyLock(
           family.secondParentLink,

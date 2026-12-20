@@ -113,11 +113,13 @@ origen puede editar, incluso tras un traspaso.
 
 ## Bandeja y decisiones
 
+[Integración de push de decisiones y vínculo de hermanos](./frontend-genealogy-sibling-push.md).
+
 - Abre `GET /animal-genealogy/requests/{requestId}` al tocar una propuesta, un aviso de campanita o un push con `genealogyRequestId`. En la UI usa `familyChild.child` para identificar la cría y `familyPartner` para la reserva. `target` puede identificar a la cría o a otro progenitor según el caso.
 - Muestra `senderName` del detalle al abrir la campanita. Si es `null` o falta,
   usa «Otro tutor». En solicitudes con varias aprobaciones, el campo siempre
   identifica a quien la inició. Lee el nombre de la API al abrir la app desde
-  el push y conserva el texto genérico de la notificación del teléfono.
+  el push. El nombre del tutor se muestra dentro de la app.
 - Para mostrar quién respondió y distinguir una aprobación parcial de la
   decisión final, usa la [guía de `responderName`](./frontend-genealogy-responder-name.md).
 - Ofrece **Aceptar** y **Rechazar** para una solicitud `PENDING` si `familyChild.approvals.canDecide` es `true`. Si `approvals` no viene, ofrece las acciones para una solicitud entrante `PENDING`. Para una solicitud saliente pendiente, ofrece cancelar.

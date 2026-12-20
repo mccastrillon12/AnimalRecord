@@ -1,7 +1,9 @@
 import { request } from 'node:https';
+import { Logger } from '@nestjs/common';
 import {
   CALENDAR_REMINDER_NOTICE,
   DEWORMING_REMINDER_NOTICE,
+  GENEALOGY_ADDITION_NOTICE,
   VACCINATION_REMINDER_NOTICE,
 } from '../domain/notification';
 import {
@@ -67,27 +69,45 @@ const record = (value: unknown): Record<string, unknown> =>
     ? (value as Record<string, unknown>)
     : {};
 
-function outcome(reply: FcmReply, now: number): PushProviderResult {
+function outcome(
+  reply: FcmReply,
+  now: number,
+  observe?: (result: { messageId?: string; code?: string }) => void,
+): PushProviderResult {
   let decoded: Record<string, unknown>;
   try {
     decoded = record(JSON.parse(reply.body));
   } catch {
+    observe?.({});
     return 'UNKNOWN';
   }
   if (
     reply.status === 200 &&
     typeof decoded.name === 'string' &&
     /^projects\/[^/\s]+\/messages\/[^/\s]+$/.test(decoded.name)
-  )
+  ) {
+    observe?.({
+      ...(/^projects\/[\w.-]+\/messages\/[\w.:%-]+$/.test(decoded.name) && {
+        messageId: decoded.name,
+      }),
+    });
     return 'ACCEPTED';
+  }
   const error = record(decoded.error);
-  if (error.code !== reply.status) return 'UNKNOWN';
+  if (error.code !== reply.status) {
+    observe?.({});
+    return 'UNKNOWN';
+  }
   const details = Array.isArray(error.details)
     ? (error.details as unknown[]).map(record)
     : [];
   const fcmCode = details.find(
     (entry) => entry['@type'] === fcmErrorType,
   )?.errorCode;
+  const code = fcmCode ?? error.status;
+  observe?.({
+    ...(typeof code === 'string' && /^[A-Z_]{1,40}$/.test(code) && { code }),
+  });
   if (
     reply.status === 404 &&
     error.status === 'NOT_FOUND' &&
@@ -130,6 +150,7 @@ function outcome(reply: FcmReply, now: number): PushProviderResult {
 
 export class FcmNotificationPush {
   private readonly url: URL;
+  private readonly logger = new Logger(FcmNotificationPush.name);
   constructor(
     projectId: string,
     private readonly accessToken: () => Promise<string | null | undefined>,
@@ -150,6 +171,7 @@ export class FcmNotificationPush {
         if (
           [
             data.genealogyRequestId,
+            data.genealogyAdditionAnimalId,
             data.transferId,
             data.vaccinationReminder,
             data.calendarEventId,
@@ -157,7 +179,9 @@ export class FcmNotificationPush {
           ].filter(Boolean).length !== 1
         )
           throw new Error('A push requires one notification resource');
-        const genealogy = Boolean(data.genealogyRequestId);
+        const genealogy = Boolean(
+          data.genealogyRequestId || data.genealogyAdditionAnimalId,
+        );
         const vaccination = data.vaccinationReminder;
         const calendar = data.calendarEventId;
         const deworming = data.dewormingReminder;
@@ -185,10 +209,10 @@ export class FcmNotificationPush {
                         body: 'Consulta la próxima dosis de tu animal.',
                       }
                     : genealogy
-                      ? {
+                      ? (data.genealogyMessage ?? {
                           title: 'Solicitud de parentesco',
                           body: 'Tienes una solicitud de parentesco pendiente.',
-                        }
+                        })
                       : data.transferDecision
                         ? {
                             title: transferDecisionTitle[data.transferDecision],
@@ -219,8 +243,18 @@ export class FcmNotificationPush {
                       ? { type: VACCINATION_REMINDER_NOTICE, ...vaccination }
                       : genealogy
                         ? {
-                            type: GENEALOGY_RECEIVED_NOTICE,
-                            genealogyRequestId: data.genealogyRequestId,
+                            ...(data.genealogyAdditionAnimalId
+                              ? {
+                                  type: GENEALOGY_ADDITION_NOTICE,
+                                  animalId: data.genealogyAdditionAnimalId,
+                                }
+                              : {
+                                  type:
+                                    data.genealogyDecision ??
+                                    GENEALOGY_RECEIVED_NOTICE,
+                                  genealogyRequestId: data.genealogyRequestId,
+                                }),
+                            ...data.genealogySibling,
                           }
                         : {
                             type:
@@ -249,7 +283,20 @@ export class FcmNotificationPush {
             },
           }),
         );
-        return outcome(reply, this.clock());
+        return outcome(
+          reply,
+          this.clock(),
+          genealogy
+            ? (result) => {
+                this.logger.log({
+                  event: 'genealogy-push-fcm-response',
+                  notificationId: data.notificationId,
+                  httpStatus: reply.status,
+                  ...result,
+                });
+              }
+            : undefined,
+        );
       },
     };
   }

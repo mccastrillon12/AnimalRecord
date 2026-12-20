@@ -434,6 +434,7 @@ function fixture() {
     linkRows,
     familyBranches,
     noticeRows: () => otherCollections.get('notifications') ?? [],
+    outboxRows: () => otherCollections.get('notification_outbox') ?? [],
     requestRows: () => otherCollections.get('animal_genealogy_requests') ?? [],
     ownershipPeriods,
     branchList,
@@ -2829,6 +2830,26 @@ describe('Registered genealogy with the application HTTP routes and simulated Mo
     await link(child, grandchild, 'SIBLING').expect(201);
     await link(mother, child, 'SIBLING').expect(200);
     expect(f.linkRows).toHaveLength(2);
+    expect(f.noticeRows()).toHaveLength(2);
+    expect(f.noticeRows()[0]).toMatchObject({
+      animalId: child,
+      userId: 'owner',
+      title: 'Vínculo de hermanos establecido',
+      text: 'Pino y Madera ahora son hermanos.',
+      type: 'ANIMAL_GENEALOGY_LINK_ADDED',
+      genealogyAddition: {
+        relationship: 'SIBLING',
+        relativeAnimalId: mother,
+        sourceName: 'Pino',
+        targetName: 'Madera',
+      },
+    });
+    expect(f.outboxRows()).toHaveLength(2);
+    expect(f.outboxRows()[0]).toMatchObject({
+      notificationId: f.noticeRows()[0]._id,
+      userId: 'owner',
+      pushProtocol: 'GENEALOGY_ADDITION_V1',
+    });
     await get(endpoint(mother))
       .expect(200)
       .expect(({ body }) => {

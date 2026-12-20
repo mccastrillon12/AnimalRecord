@@ -1,11 +1,14 @@
 import { v5 as uuidFromKey } from 'uuid';
 import {
   GENEALOGY_PARTIAL_APPROVAL_NOTICE,
+  GENEALOGY_ADDITION_NOTICE,
   type GenealogyNoticeType,
   type NotificationRecord,
 } from '../../notification/domain/notification';
 import {
   GENEALOGY_PUSH_PROTOCOL,
+  GENEALOGY_ADDITION_PUSH_PROTOCOL,
+  GENEALOGY_DECISION_PUSH_PROTOCOL,
   GENEALOGY_RECEIVED_NOTICE,
   type PushOutbox,
 } from '../../notification/domain/notification-push';
@@ -33,6 +36,13 @@ function notice(
     userId: participant.ownerId,
     animalId: participant.animalId,
     genealogyRequestId: request._id,
+    ...(request.relationship === 'SIBLING' && {
+      genealogySibling: {
+        relationship: 'SIBLING',
+        sourceName: request.source.name,
+        targetName: request.target.name,
+      },
+    }),
     type,
     itemIds: [],
     title,
@@ -78,7 +88,9 @@ export function receivedGenealogyNotice(
         ? request.familyChild?.partnerRequestId
           ? 'Solicitud para confirmar una cría'
           : 'Solicitud para agregar una cría'
-        : 'Solicitud de parentesco',
+        : request.relationship === 'SIBLING'
+          ? `Vincular a ${request.source.name} y ${request.target.name} como hermanos`
+          : 'Solicitud de parentesco',
     partner
       ? partner.inviteChildrenSeparately
         ? `¿Confirmas a ${candidateName} como segundo progenitor en la rama de ${request.source.name}? Cada cría se confirmará con su propia solicitud.`
@@ -93,21 +105,68 @@ export function receivedGenealogyNotice(
       ? `/${recipient.animalId}`
       : '',
   );
-  const outbox: PushOutbox = {
+  return {
+    received,
+    outbox: genealogyOutbox(received, GENEALOGY_PUSH_PROTOCOL),
+  };
+}
+
+export function genealogyOutbox(
+  notice: NotificationRecord,
+  pushProtocol:
+    | typeof GENEALOGY_PUSH_PROTOCOL
+    | typeof GENEALOGY_DECISION_PUSH_PROTOCOL
+    | typeof GENEALOGY_ADDITION_PUSH_PROTOCOL,
+): PushOutbox {
+  return {
     _id: uuidFromKey(
-      `https://animalrecord.app/genealogy/outbox/${received._id}`,
+      `https://animalrecord.app/genealogy/outbox/${notice._id}`,
       uuidFromKey.URL,
     ),
-    pushProtocol: GENEALOGY_PUSH_PROTOCOL,
-    genealogyRequestId: request._id,
-    userId: received.userId,
-    notificationId: received._id,
+    pushProtocol,
+    ...(notice.genealogyRequestId && {
+      genealogyRequestId: notice.genealogyRequestId,
+    }),
+    userId: notice.userId,
+    notificationId: notice._id,
     status: 'PENDING',
     revision: 0,
     attempts: 0,
-    createdAt: received.createdAt,
+    createdAt: notice.createdAt,
   };
-  return { received, outbox };
+}
+
+export function siblingLinkedNotice(sourceName: string, targetName: string) {
+  return {
+    title: 'Vínculo de hermanos establecido',
+    text: `${sourceName} y ${targetName} ahora son hermanos.`,
+  };
+}
+
+export function directSiblingNotice(
+  actorId: string,
+  animalId: string,
+  relativeAnimalId: string,
+  linkId: string,
+  at: string,
+  sourceName: string,
+  targetName: string,
+): NotificationRecord {
+  return {
+    _id: uuidFromKey(`genealogy-siblings/${linkId}/${at}`, uuidFromKey.URL),
+    userId: actorId,
+    animalId,
+    type: GENEALOGY_ADDITION_NOTICE,
+    genealogyAddition: {
+      relationship: 'SIBLING',
+      relativeAnimalId,
+      sourceName,
+      targetName,
+    },
+    itemIds: [],
+    ...siblingLinkedNotice(sourceName, targetName),
+    createdAt: at,
+  };
 }
 
 export function genealogyPartialApprovalNotice(
@@ -162,6 +221,9 @@ export function genealogyResolutionNotices(
 
   const accepted = status === 'ACCEPTED';
   const label = accepted ? 'aceptada' : 'rechazada';
+  const sibling = request.relationship === 'SIBLING';
+  const siblingResult =
+    sibling && accepted && siblingLinkedNotice(source.name, target.name);
   const approvers = genealogyApprovers(request);
   if (approvers) {
     const title = `Propuesta de parentesco ${label}`;
@@ -201,12 +263,16 @@ export function genealogyResolutionNotices(
         request,
         source,
         accepted ? 'ANIMAL_GENEALOGY_ACCEPTED' : 'ANIMAL_GENEALOGY_REJECTED',
-        `Solicitud de parentesco ${label}`,
-        partner
-          ? `El otro tutor ${accepted ? 'aceptó' : 'rechazó'} ${subject}.`
-          : child
-            ? `El otro tutor ${accepted ? 'aceptó' : 'rechazó'} agregar a ${child.name} a la rama.`
-            : `El otro tutor ${accepted ? 'aceptó' : 'rechazó'} el vínculo entre ${source.name} y ${target.name}.`,
+        siblingResult
+          ? siblingResult.title
+          : `Solicitud de parentesco ${label}`,
+        siblingResult
+          ? siblingResult.text
+          : partner
+            ? `El otro tutor ${accepted ? 'aceptó' : 'rechazó'} ${subject}.`
+            : child
+              ? `El otro tutor ${accepted ? 'aceptó' : 'rechazó'} agregar a ${child.name} a la rama.`
+              : `El otro tutor ${accepted ? 'aceptó' : 'rechazó'} el vínculo entre ${source.name} y ${target.name}.`,
         at,
       ),
       responderName: request.responderName ?? null,
@@ -217,12 +283,14 @@ export function genealogyResolutionNotices(
       accepted
         ? 'ANIMAL_GENEALOGY_RESPONSE_ACCEPTED'
         : 'ANIMAL_GENEALOGY_RESPONSE_REJECTED',
-      `Solicitud de parentesco ${label}`,
-      partner
-        ? `${accepted ? 'Aceptaste' : 'Rechazaste'} ${subject}.`
-        : child
-          ? `${accepted ? 'Aceptaste' : 'Rechazaste'} agregar a ${child.name} a la rama.`
-          : `${accepted ? 'Aceptaste' : 'Rechazaste'} el vínculo entre ${source.name} y ${target.name}.`,
+      siblingResult ? siblingResult.title : `Solicitud de parentesco ${label}`,
+      siblingResult
+        ? siblingResult.text
+        : partner
+          ? `${accepted ? 'Aceptaste' : 'Rechazaste'} ${subject}.`
+          : child
+            ? `${accepted ? 'Aceptaste' : 'Rechazaste'} agregar a ${child.name} a la rama.`
+            : `${accepted ? 'Aceptaste' : 'Rechazaste'} el vínculo entre ${source.name} y ${target.name}.`,
       at,
     ),
   ];
