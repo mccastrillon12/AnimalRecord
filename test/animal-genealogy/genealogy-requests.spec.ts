@@ -750,7 +750,7 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
     const [manualId, registeredId, rejectedId] = familyPartner.childRequestIds;
     expect(familyPartner.inviteChildrenSeparately).toBe(true);
     expect(new Set(familyPartner.childRequestIds).size).toBe(3);
-    expect(f.outbox).toHaveLength(4);
+    expect(f.outbox).toHaveLength(5);
     expect(f.notices.filter(({ userId }) => userId === recipient)).toHaveLength(
       5,
     );
@@ -777,7 +777,7 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
       f.branchRows.get(chosen.id)?.children.map(({ parentIds }) => parentIds),
     ).toEqual([[source], [source], [source]]);
     await decide(id, recipient, 'ACCEPT').expect(200, accepted.body);
-    expect(f.outbox).toHaveLength(4);
+    expect(f.outbox).toHaveLength(5);
 
     await decide(registeredId, actor, 'ACCEPT').expect(403);
     await decide(registeredId, recipient, 'ACCEPT').expect(200);
@@ -847,7 +847,7 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
     await cancel(idOf(existing), actor).expect(200);
     await decide(id, recipient, 'ACCEPT').expect(200);
     expect(f.confirmPartner).toHaveBeenCalledTimes(1);
-    expect(f.outbox).toHaveLength(4);
+    expect(f.outbox).toHaveLength(5);
   });
 
   it('reopens the slot on rejection, cancellation and expiration without dropping children', async () => {
@@ -1092,7 +1092,7 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
     expect(f.branchRows.get(branchId)?.children).toHaveLength(1);
     await decide(id, recipient, 'ACCEPT').expect(200, accepted.body);
     expect(f.appendApprovedChild).toHaveBeenCalledTimes(1);
-    expect(f.outbox).toHaveLength(1);
+    expect(f.outbox).toHaveLength(2);
     expect(f.notices).toHaveLength(3);
   });
 
@@ -1209,7 +1209,7 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
         });
       await decide(id, childTutor, childDecision).expect(200, final.body);
       expect(f.notices).toHaveLength(6);
-      expect(f.outbox).toHaveLength(2);
+      expect(f.outbox).toHaveLength(3);
       expect(JSON.stringify(f.outbox)).not.toMatch(/María Ruiz|Camila Ríos/);
     },
   );
@@ -1505,7 +1505,13 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
         type: 'ANIMAL_GENEALOGY_RESPONSE_ACCEPTED',
       },
     ]);
-    expect(f.outbox).toHaveLength(1);
+    expect(f.outbox).toHaveLength(2);
+    expect(f.outbox[1]).toMatchObject({
+      userId: actor,
+      notificationId: f.notices[1]._id,
+      genealogyRequestId: id,
+      pushProtocol: 'GENEALOGY_DECISION_V1',
+    });
     await get(actor, id)
       .expect(200)
       .expect(({ body }) => {
@@ -1575,9 +1581,86 @@ describe('Genealogy requests over HTTP with the application Mongo adapter', () =
         type: 'ANIMAL_GENEALOGY_EXPIRED',
       },
     ]);
-    expect(f.outbox).toHaveLength(4);
+    expect(f.outbox).toHaveLength(5);
     expect(f.saveLink).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['ACCEPT', 'ANIMAL_GENEALOGY_ACCEPTED', 'ACCEPTED'],
+    ['REJECT', 'ANIMAL_GENEALOGY_REJECTED', 'REJECTED'],
+  ] as const)(
+    'sends the final sibling decision only to the sender (%s)',
+    async (action, type, status) => {
+      const id = idOf(await send(10, target, actor, 'SIBLING').expect(201));
+      expect(f.notices[0]).toMatchObject({
+        type: 'ANIMAL_GENEALOGY_REQUEST_RECEIVED',
+        title: 'Vincular a Madera y Nogal como hermanos',
+        genealogySibling: {
+          relationship: 'SIBLING',
+          sourceName: 'Madera',
+          targetName: 'Nogal',
+        },
+      });
+      const final = await decide(id, recipient, action).expect(200);
+      await decide(id, recipient, action).expect(200, final.body);
+      expect(final.body).toMatchObject({ status, relationship: 'SIBLING' });
+      const notice = f.notices.find((row) => row.type === type)!;
+      expect(notice).toMatchObject({
+        userId: actor,
+        genealogyRequestId: id,
+        title:
+          action === 'ACCEPT'
+            ? 'Vínculo de hermanos establecido'
+            : 'Solicitud de parentesco rechazada',
+        genealogySibling: {
+          relationship: 'SIBLING',
+          sourceName: 'Madera',
+          targetName: 'Nogal',
+        },
+      });
+      expect(f.outbox).toHaveLength(2);
+      expect(f.outbox[1]).toMatchObject({
+        userId: actor,
+        notificationId: notice._id,
+        pushProtocol: 'GENEALOGY_DECISION_V1',
+      });
+      const resolvedAt = f.stored(id).resolvedAt!;
+      await expect(
+        f.store.fenceDecisionPush(
+          id,
+          actor,
+          source,
+          type,
+          resolvedAt,
+          f.session,
+          f.connection,
+        ),
+      ).resolves.toBe(true);
+      await expect(
+        f.store.fenceDecisionPush(
+          id,
+          recipient,
+          target,
+          type,
+          resolvedAt,
+          f.session,
+          f.connection,
+        ),
+      ).resolves.toBe(false);
+      f.controls[0].ownershipVersion++;
+      await expect(
+        f.store.fenceDecisionPush(
+          id,
+          actor,
+          source,
+          type,
+          resolvedAt,
+          f.session,
+          f.connection,
+        ),
+      ).resolves.toBe(false);
+    },
+  );
 
   it('blocks a stale approval even when an animal returned to the same owner and closes requests at a direct transfer', async () => {
     const old = idOf(await send(10).expect(201));

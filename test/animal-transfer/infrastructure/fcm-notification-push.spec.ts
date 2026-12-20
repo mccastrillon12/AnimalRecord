@@ -101,6 +101,60 @@ describe('transfer push runtime and FCM HTTP v1 payload, no network', () => {
       });
     },
   );
+  it.each([
+    [
+      'ANIMAL_GENEALOGY_REQUEST_RECEIVED',
+      'Vincular a Luna y Thor como hermanos',
+    ],
+    ['ANIMAL_GENEALOGY_ACCEPTED', 'Vínculo de hermanos establecido'],
+    ['ANIMAL_GENEALOGY_REJECTED', 'Solicitud de parentesco rechazada'],
+    ['ANIMAL_GENEALOGY_LINK_ADDED', 'Vínculo de hermanos establecido'],
+  ] as const)(
+    'keeps the sibling title, body and notice reference in FCM for %s',
+    async (type, title) => {
+      const f = fixture();
+      const provider = await f.fcm.authorize();
+      const genealogySibling = {
+        relationship: 'SIBLING',
+        sourceName: 'Luna',
+        targetName: 'Thor',
+      } as const;
+      const direct = type === 'ANIMAL_GENEALOGY_LINK_ADDED';
+      const notification = { title, body: 'Texto del aviso de genealogía.' };
+      await expect(
+        provider.send({
+          ...input,
+          data: {
+            recipientId: id(4),
+            notificationId: id(2),
+            ...(direct
+              ? { genealogyAdditionAnimalId: id(7) }
+              : { genealogyRequestId: id(7) }),
+            ...((type === 'ANIMAL_GENEALOGY_ACCEPTED' ||
+              type === 'ANIMAL_GENEALOGY_REJECTED') && {
+              genealogyDecision: type,
+            }),
+            genealogySibling,
+            genealogyMessage: notification,
+          },
+        }),
+      ).resolves.toBe('ACCEPTED');
+      const payload = JSON.parse(f.post.mock.calls[0][2]) as {
+        message: { data: object };
+      };
+      expect(payload.message.data).toEqual({
+        schemaVersion: '1',
+        type,
+        notificationId: id(2),
+        ...(direct ? { animalId: id(7) } : { genealogyRequestId: id(7) }),
+        ...genealogySibling,
+      });
+      expect(payload.message).toMatchObject({
+        notification,
+        android: { notification: { channel_id: 'animal_genealogy' } },
+      });
+    },
+  );
   it('opens the calendar with an event reference and keeps appointment details out of FCM', async () => {
     const f = fixture();
     const provider = await f.fcm.authorize();

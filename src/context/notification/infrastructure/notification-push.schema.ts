@@ -2,7 +2,9 @@ import { Schema } from 'mongoose';
 import {
   PUSH_PROTOCOL,
   TRANSFER_DECISION_PUSH_PROTOCOL,
-  GENEALOGY_PUSH_PROTOCOL,
+  GENEALOGY_PUSH_PROTOCOLS,
+  isGenealogyPush,
+  isGenealogyRequestPush,
   VACCINATION_PUSH_PROTOCOL,
   CALENDAR_PUSH_PROTOCOL,
   DEWORMING_PUSH_PROTOCOL,
@@ -33,7 +35,7 @@ export const PushDeliverySchema = new Schema<PushDelivery>(
       enum: [
         PUSH_PROTOCOL,
         TRANSFER_DECISION_PUSH_PROTOCOL,
-        GENEALOGY_PUSH_PROTOCOL,
+        ...GENEALOGY_PUSH_PROTOCOLS,
         VACCINATION_PUSH_PROTOCOL,
         CALENDAR_PUSH_PROTOCOL,
         DEWORMING_PUSH_PROTOCOL,
@@ -46,7 +48,7 @@ export const PushDeliverySchema = new Schema<PushDelivery>(
       type: String,
       required: function (this: PushDelivery) {
         return (
-          this.pushProtocol !== GENEALOGY_PUSH_PROTOCOL &&
+          !isGenealogyPush(this.pushProtocol) &&
           this.pushProtocol !== VACCINATION_PUSH_PROTOCOL &&
           this.pushProtocol !== CALENDAR_PUSH_PROTOCOL &&
           this.pushProtocol !== DEWORMING_PUSH_PROTOCOL
@@ -56,7 +58,7 @@ export const PushDeliverySchema = new Schema<PushDelivery>(
     genealogyRequestId: {
       type: String,
       required: function (this: PushDelivery) {
-        return this.pushProtocol === GENEALOGY_PUSH_PROTOCOL;
+        return isGenealogyRequestPush(this.pushProtocol);
       },
     },
     userId: id,

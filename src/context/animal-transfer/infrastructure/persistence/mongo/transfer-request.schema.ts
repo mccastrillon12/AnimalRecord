@@ -19,7 +19,9 @@ import {
 import {
   PUSH_PROTOCOL,
   TRANSFER_DECISION_PUSH_PROTOCOL,
-  GENEALOGY_PUSH_PROTOCOL,
+  GENEALOGY_PUSH_PROTOCOLS,
+  isGenealogyPush,
+  isGenealogyRequestPush,
   VACCINATION_PUSH_PROTOCOL,
   CALENDAR_PUSH_PROTOCOL,
   DEWORMING_PUSH_PROTOCOL,
@@ -182,6 +184,7 @@ export const TransferNoticeSchema = new Schema<TransferNotice>(
     responderName: String,
     genealogyRemoval: { type: Schema.Types.Mixed },
     genealogyAddition: { type: Schema.Types.Mixed },
+    genealogySibling: { type: Schema.Types.Mixed },
     vaccinationReminder: { type: Schema.Types.Mixed },
     calendarEventId: String,
     dewormingRecordId: String,
@@ -210,7 +213,7 @@ export const TransferOutboxSchema = new Schema<TransferOutbox>(
       type: String,
       required: function (this: TransferOutbox) {
         return (
-          this.pushProtocol !== GENEALOGY_PUSH_PROTOCOL &&
+          !isGenealogyPush(this.pushProtocol) &&
           this.pushProtocol !== VACCINATION_PUSH_PROTOCOL &&
           this.pushProtocol !== CALENDAR_PUSH_PROTOCOL &&
           this.pushProtocol !== DEWORMING_PUSH_PROTOCOL
@@ -220,7 +223,7 @@ export const TransferOutboxSchema = new Schema<TransferOutbox>(
     genealogyRequestId: {
       type: String,
       required: function (this: TransferOutbox) {
-        return this.pushProtocol === GENEALOGY_PUSH_PROTOCOL;
+        return isGenealogyRequestPush(this.pushProtocol);
       },
     },
     status: {
@@ -236,7 +239,7 @@ export const TransferOutboxSchema = new Schema<TransferOutbox>(
         'DEVICE_REVISION_V1',
         PUSH_PROTOCOL,
         TRANSFER_DECISION_PUSH_PROTOCOL,
-        GENEALOGY_PUSH_PROTOCOL,
+        ...GENEALOGY_PUSH_PROTOCOLS,
         VACCINATION_PUSH_PROTOCOL,
         CALENDAR_PUSH_PROTOCOL,
         DEWORMING_PUSH_PROTOCOL,

@@ -2,6 +2,26 @@
 export const PUSH_PROTOCOL = 'TRANSFER_RECEIVED_V1' as const;
 export const TRANSFER_DECISION_PUSH_PROTOCOL = 'TRANSFER_DECISION_V1' as const;
 export const GENEALOGY_PUSH_PROTOCOL = 'GENEALOGY_RECEIVED_V1' as const;
+export const GENEALOGY_DECISION_PUSH_PROTOCOL =
+  'GENEALOGY_DECISION_V1' as const;
+export const GENEALOGY_ADDITION_PUSH_PROTOCOL =
+  'GENEALOGY_ADDITION_V1' as const;
+export const GENEALOGY_REQUEST_PUSH_PROTOCOLS = [
+  GENEALOGY_PUSH_PROTOCOL,
+  GENEALOGY_DECISION_PUSH_PROTOCOL,
+] as const;
+export const GENEALOGY_PUSH_PROTOCOLS = [
+  ...GENEALOGY_REQUEST_PUSH_PROTOCOLS,
+  GENEALOGY_ADDITION_PUSH_PROTOCOL,
+] as const;
+export const isGenealogyRequestPush = (
+  protocol: unknown,
+): protocol is (typeof GENEALOGY_REQUEST_PUSH_PROTOCOLS)[number] =>
+  GENEALOGY_REQUEST_PUSH_PROTOCOLS.some((value) => value === protocol);
+export const isGenealogyPush = (
+  protocol: unknown,
+): protocol is (typeof GENEALOGY_PUSH_PROTOCOLS)[number] =>
+  GENEALOGY_PUSH_PROTOCOLS.some((value) => value === protocol);
 export const VACCINATION_PUSH_PROTOCOL = 'VACCINATION_REMINDER_V1' as const;
 export const CALENDAR_PUSH_PROTOCOL = 'CALENDAR_EVENT_REMINDER_V1' as const;
 export const DEWORMING_PUSH_PROTOCOL = 'DEWORMING_REMINDER_V1' as const;
@@ -21,7 +41,7 @@ export const GENEALOGY_PUSH_ACTIVATION_FROM = Symbol(
 export type PushProtocol =
   | typeof PUSH_PROTOCOL
   | typeof TRANSFER_DECISION_PUSH_PROTOCOL
-  | typeof GENEALOGY_PUSH_PROTOCOL
+  | (typeof GENEALOGY_PUSH_PROTOCOLS)[number]
   | typeof VACCINATION_PUSH_PROTOCOL
   | typeof CALENDAR_PUSH_PROTOCOL
   | typeof DEWORMING_PUSH_PROTOCOL;
@@ -84,6 +104,10 @@ export type PushGrant = {
     transferId?: string;
     transferDecision?: TransferDecisionNotice;
     genealogyRequestId?: string;
+    genealogyDecision?: (typeof GENEALOGY_FINAL_DECISION_NOTICES)[number];
+    genealogyAdditionAnimalId?: string;
+    genealogySibling?: GenealogySiblingReference;
+    genealogyMessage?: { title: string; body: string };
     calendarEventId?: string;
     dewormingReminder?: { animalId: string; recordId: string; text: string };
     vaccinationReminder?: {
@@ -131,3 +155,7 @@ export interface NotificationPushProvider {
   // substantiate explicit rejections; timeout/exception is always UNKNOWN.
   send(input: PushProviderInput): Promise<PushProviderResult>;
 }
+import type {
+  GENEALOGY_FINAL_DECISION_NOTICES,
+  GenealogySiblingReference,
+} from './notification';

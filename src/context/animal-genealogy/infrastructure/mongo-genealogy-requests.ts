@@ -21,6 +21,7 @@ import { ForbiddenError } from '../../shared/domain/errors/ForbiddenError';
 import { ResourceNotFoundError } from '../../shared/domain/errors/ResourceNotFoundError';
 import {
   GENEALOGY_ADDITION_NOTICE,
+  GENEALOGY_FINAL_DECISION_NOTICES,
   GENEALOGY_REMOVAL_NOTICE,
   type NotificationRecord,
 } from '../../notification/domain/notification';
@@ -28,15 +29,20 @@ import {
   planFamilyRemoval,
   type FamilyRemovalCommand,
 } from '../domain/family-removal';
-import type { PushOutbox } from '../../notification/domain/notification-push';
+import {
+  GENEALOGY_DECISION_PUSH_PROTOCOL,
+  type PushOutbox,
+} from '../../notification/domain/notification-push';
 import {
   genealogyPartialApprovalNotice,
+  genealogyOutbox,
   genealogyResolutionNotices,
   receivedGenealogyNotice,
 } from '../domain/genealogy-notices';
 import {
   genealogyApprovals,
   genealogyApprovers,
+  genealogyInitiator,
   genealogyExpiresAt,
   genealogyOutcome,
   genealogyParticipants,
@@ -2324,6 +2330,73 @@ export class MongoGenealogyRequests
     return true;
   }
 
+  async fenceDecisionPush(
+    requestId: string,
+    userId: string,
+    animalId: string,
+    type: (typeof GENEALOGY_FINAL_DECISION_NOTICES)[number],
+    resolvedAt: string,
+    session: ClientSession,
+    connection: Connection,
+  ) {
+    if (connection !== this.connection || !session.inTransaction())
+      throw unavailable();
+    const row = await this.rows().findOne(
+      {
+        _id: requestId,
+        senderId: userId,
+        resolvedAt,
+        status: type === 'ANIMAL_GENEALOGY_ACCEPTED' ? 'ACCEPTED' : 'REJECTED',
+      },
+      { session },
+    );
+    if (!row) return false;
+    const initiator = genealogyInitiator(row);
+    if (initiator.animalId !== animalId || initiator.ownerId !== userId)
+      return false;
+    const current = await this.controls().updateOne(
+      {
+        animalId,
+        ownerId: userId,
+        ownershipVersion: initiator.ownershipVersion,
+      },
+      { $inc: { genealogyRequestRevision: 1 } },
+      { session },
+    );
+    return current.modifiedCount === 1;
+  }
+
+  async fenceSiblingAdditionPush(
+    animalId: string,
+    relativeAnimalId: string,
+    userId: string,
+    createdAt: string,
+    session: ClientSession,
+    connection: Connection,
+  ) {
+    const ids = [animalId, relativeAnimalId].sort();
+    await this.graph.lockTopology(session, connection);
+    if (
+      !(await this.graph.hasLink(
+        registeredLinkId(animalId, relativeAnimalId, 'SIBLING'),
+        session,
+        createdAt,
+      ))
+    )
+      return false;
+    const owners = await this.owners(ids, session);
+    if (ids.some((id) => owners.get(id)?.ownerId !== userId)) return false;
+    for (const id of ids) {
+      const current = await this.controls().updateOne(
+        { animalId: id, ...owners.get(id)! },
+        { $inc: { genealogyRequestRevision: 1 } },
+        { session },
+      );
+      if (current.modifiedCount !== 1) throw unavailable();
+    }
+    return true;
+  }
+
   private async replay(
     row: GenealogyRequest,
     input: GenealogyRequestCommand,
@@ -2570,6 +2643,18 @@ export class MongoGenealogyRequests
         ? []
         : genealogyResolutionNotices(resolved, state.status, at);
     if (notices.length) await this.notices().insertMany(notices, { session });
+    const senderNotice = notices.find(
+      ({ userId, type }) =>
+        userId === resolved.senderId &&
+        GENEALOGY_FINAL_DECISION_NOTICES.some((decision) => decision === type),
+    );
+    if (senderNotice)
+      await this.db()
+        .collection<PushOutbox>('notification_outbox')
+        .insertOne(
+          genealogyOutbox(senderNotice, GENEALOGY_DECISION_PUSH_PROTOCOL),
+          { session },
+        );
     return resolved;
   }
 

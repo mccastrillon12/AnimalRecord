@@ -27,12 +27,20 @@ import {
   VACCINATION_REMINDER_NOTICE,
   CALENDAR_REMINDER_NOTICE,
   DEWORMING_REMINDER_NOTICE,
+  GENEALOGY_ADDITION_NOTICE,
+  GENEALOGY_FINAL_DECISION_NOTICES,
+  isGenealogySibling,
+  isGenealogySiblingAddition,
 } from '../domain/notification';
 import { DeviceRecord } from '../domain/notification-device';
 import {
   NotificationPushStore,
   GENEALOGY_PUSH_ACTIVATION_FROM,
-  GENEALOGY_PUSH_PROTOCOL,
+  GENEALOGY_PUSH_PROTOCOLS,
+  GENEALOGY_ADDITION_PUSH_PROTOCOL,
+  GENEALOGY_DECISION_PUSH_PROTOCOL,
+  isGenealogyPush,
+  isGenealogyRequestPush,
   GENEALOGY_RECEIVED_NOTICE,
   PUSH_ACTIVATION_FROM,
   PUSH_PROTOCOL,
@@ -135,11 +143,10 @@ export class MongoNotificationPush implements NotificationPushStore {
         pushProtocol: TRANSFER_DECISION_PUSH_PROTOCOL,
         [field]: { $gte: this.activeFrom },
       });
-    if (this.genealogyFrom)
-      sources.push({
-        pushProtocol: GENEALOGY_PUSH_PROTOCOL,
-        [field]: { $gte: this.genealogyFrom },
-      });
+    const genealogyFrom = this.genealogyFrom;
+    if (genealogyFrom)
+      for (const pushProtocol of GENEALOGY_PUSH_PROTOCOLS)
+        sources.push({ pushProtocol, [field]: { $gte: genealogyFrom } });
     if (this.vaccination && this.activeFrom)
       sources.push({
         pushProtocol: VACCINATION_PUSH_PROTOCOL,
@@ -294,6 +301,7 @@ export class MongoNotificationPush implements NotificationPushStore {
       animalCount: number;
       animalId?: string;
       transferDecision?: TransferDecisionNotice;
+      genealogyNotice?: NotificationRecord;
       vaccinationNotice?: NotificationRecord;
       calendarNotice?: NotificationRecord;
       dewormingNotice?: NotificationRecord;
@@ -306,7 +314,10 @@ export class MongoNotificationPush implements NotificationPushStore {
       .exec();
     const protocol = row?.pushProtocol;
     const decision = protocol === TRANSFER_DECISION_PUSH_PROTOCOL;
-    const genealogy = protocol === GENEALOGY_PUSH_PROTOCOL;
+    const genealogy = isGenealogyPush(protocol);
+    const requestPush = isGenealogyRequestPush(protocol);
+    const genealogyDecision = protocol === GENEALOGY_DECISION_PUSH_PROTOCOL;
+    const genealogyAddition = protocol === GENEALOGY_ADDITION_PUSH_PROTOCOL;
     const vaccination = protocol === VACCINATION_PUSH_PROTOCOL;
     const calendar = protocol === CALENDAR_PUSH_PROTOCOL;
     const deworming = protocol === DEWORMING_PUSH_PROTOCOL;
@@ -326,10 +337,10 @@ export class MongoNotificationPush implements NotificationPushStore {
       (decision && (!date(cutoff) || !this.requests)) ||
       !isUuid(row._id) ||
       !isUuid(row.notificationId) ||
-      (genealogy
+      (requestPush
         ? !isUuid(row.genealogyRequestId ?? '') || row.transferId !== undefined
         : row.genealogyRequestId !== undefined ||
-          (vaccination || calendar || deworming
+          (genealogyAddition || vaccination || calendar || deworming
             ? row.transferId !== undefined
             : !isUuid(row.transferId ?? ''))) ||
       !isUuid(row.userId) ||
@@ -348,8 +359,12 @@ export class MongoNotificationPush implements NotificationPushStore {
         userId: row.userId,
         ...(genealogy
           ? {
-              genealogyRequestId: row.genealogyRequestId,
-              type: GENEALOGY_RECEIVED_NOTICE,
+              genealogyRequestId: row.genealogyRequestId ?? { $exists: false },
+              type: genealogyDecision
+                ? { $in: [...GENEALOGY_FINAL_DECISION_NOTICES] }
+                : genealogyAddition
+                  ? GENEALOGY_ADDITION_NOTICE
+                  : GENEALOGY_RECEIVED_NOTICE,
             }
           : vaccination
             ? { type: VACCINATION_REMINDER_NOTICE }
@@ -370,6 +385,14 @@ export class MongoNotificationPush implements NotificationPushStore {
     if (
       !notice ||
       !Array.isArray(notice.itemIds) ||
+      (genealogyAddition &&
+        !isGenealogySiblingAddition(notice.genealogyAddition)) ||
+      (genealogy &&
+        notice.genealogySibling !== undefined &&
+        !isGenealogySibling(notice.genealogySibling)) ||
+      (genealogy &&
+        (typeof notice.title !== 'string' ||
+          typeof notice.text !== 'string')) ||
       vaccination !== validVaccinationReminder(notice.vaccinationReminder) ||
       (!vaccination && notice.vaccinationReminder !== undefined) ||
       (calendar
@@ -399,6 +422,7 @@ export class MongoNotificationPush implements NotificationPushStore {
       pushProtocol: protocol,
       animalCount: notice.itemIds.length,
       animalId: notice.animalId,
+      ...(genealogy && { genealogyNotice: notice }),
       ...(vaccination && { vaccinationNotice: notice }),
       ...(calendar && { calendarNotice: notice }),
       ...(deworming && { dewormingNotice: notice }),
@@ -407,6 +431,84 @@ export class MongoNotificationPush implements NotificationPushStore {
         : undefined,
     };
   }
+  private fenceGenealogyPush(
+    source: Awaited<ReturnType<MongoNotificationPush['source']>>,
+    at: string,
+    session: ClientSession,
+  ) {
+    const connection = this.outbox.db;
+    const { animalId, genealogyRequestId, genealogyNotice, userId, createdAt } =
+      source;
+    if (!animalId || !genealogyNotice || !this.genealogy) throw unavailable();
+    if (source.pushProtocol === GENEALOGY_ADDITION_PUSH_PROTOCOL) {
+      const addition = genealogyNotice.genealogyAddition;
+      if (!isGenealogySiblingAddition(addition)) throw unavailable();
+      return this.genealogy.fenceSiblingAdditionPush(
+        animalId,
+        addition.relativeAnimalId,
+        userId,
+        createdAt,
+        session,
+        connection,
+      );
+    }
+    if (!genealogyRequestId) throw unavailable();
+    if (source.pushProtocol === GENEALOGY_DECISION_PUSH_PROTOCOL) {
+      const type = GENEALOGY_FINAL_DECISION_NOTICES.find(
+        (value) => value === genealogyNotice.type,
+      );
+      if (!type) throw unavailable();
+      return this.genealogy.fenceDecisionPush(
+        genealogyRequestId,
+        userId,
+        animalId,
+        type,
+        createdAt,
+        session,
+        connection,
+      );
+    }
+    return this.genealogy.fencePendingPush(
+      genealogyRequestId,
+      userId,
+      animalId,
+      createdAt,
+      at,
+      session,
+      connection,
+    );
+  }
+
+  private genealogyPayload(
+    source: Awaited<ReturnType<MongoNotificationPush['source']>>,
+  ): Partial<PushGrant['data']> {
+    const notice = source.genealogyNotice;
+    if (!notice) return {};
+    const addition = notice.genealogyAddition;
+    const sibling = isGenealogySiblingAddition(addition)
+      ? addition
+      : notice.genealogySibling;
+    const decision = GENEALOGY_FINAL_DECISION_NOTICES.find(
+      (value) => value === notice.type,
+    );
+    return {
+      ...(decision && { genealogyDecision: decision }),
+      ...(notice.type === GENEALOGY_ADDITION_NOTICE && {
+        genealogyAdditionAnimalId: notice.animalId,
+      }),
+      ...(sibling && {
+        genealogySibling: {
+          relationship: sibling.relationship,
+          sourceName: sibling.sourceName,
+          targetName: sibling.targetName,
+        },
+      }),
+      ...((decision || sibling) && {
+        genealogyMessage: { title: notice.title, body: notice.text },
+      }),
+    };
+  }
+
   async expand(outboxId: string, pageSize: number) {
     return this.transaction(async (session) => {
       const row = await this.source(outboxId, session);
@@ -501,7 +603,7 @@ export class MongoNotificationPush implements NotificationPushStore {
         .session(session)
         .lean()
         .exec();
-      const genealogy = d?.pushProtocol === GENEALOGY_PUSH_PROTOCOL;
+      const genealogy = isGenealogyPush(d?.pushProtocol);
       const decision = d?.pushProtocol === TRANSFER_DECISION_PUSH_PROTOCOL;
       const vaccination = d?.pushProtocol === VACCINATION_PUSH_PROTOCOL;
       const calendar = d?.pushProtocol === CALENDAR_PUSH_PROTOCOL;
@@ -604,16 +706,7 @@ export class MongoNotificationPush implements NotificationPushStore {
         .exec();
       if (!claim) throw unavailable();
       if (genealogy) {
-        const pending = await this.genealogy!.fencePendingPush(
-          d.genealogyRequestId!,
-          d.userId,
-          source.animalId!,
-          source.createdAt,
-          at,
-          session,
-          this.outbox.db,
-        );
-        if (!pending) {
+        if (!(await this.fenceGenealogyPush(source, at, session))) {
           await this.skip(d, session);
           return null;
         }
@@ -749,6 +842,7 @@ export class MongoNotificationPush implements NotificationPushStore {
           ...(d.genealogyRequestId && {
             genealogyRequestId: d.genealogyRequestId,
           }),
+          ...this.genealogyPayload(source),
           ...(d.transferId && { transferId: d.transferId }),
           ...(source.transferDecision && {
             transferDecision: source.transferDecision,

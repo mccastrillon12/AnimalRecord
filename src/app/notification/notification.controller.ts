@@ -14,11 +14,13 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiExtraModels,
   ApiHeader,
   ApiProperty,
   ApiPropertyOptional,
   ApiResponse,
   ApiTags,
+  getSchemaPath,
 } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -34,6 +36,7 @@ import { Notifications } from '../../context/notification/application/notificati
 import {
   NOTIFICATION_TYPES,
   type NotificationRecord,
+  type GenealogyAdditionReference,
   type VaccinationReminderReference,
 } from '../../context/notification/domain/notification';
 import { InvalidArgumentError } from '../../context/shared/domain/errors/InvalidArgumentError';
@@ -68,14 +71,30 @@ class GenealogyBranchReferenceDto {
   @ApiProperty({ format: 'uuid' }) familyBranchId: string;
   @ApiProperty({ type: String, nullable: true }) actorName: string | null;
 }
+class GenealogySiblingReferenceDto {
+  @ApiProperty({ enum: ['SIBLING'] }) relationship: 'SIBLING';
+  @ApiProperty() sourceName: string;
+  @ApiProperty() targetName: string;
+}
+class GenealogySiblingAdditionDto extends GenealogySiblingReferenceDto {
+  @ApiProperty({ format: 'uuid' }) relativeAnimalId: string;
+}
+@ApiExtraModels(GenealogyBranchReferenceDto, GenealogySiblingAdditionDto)
 export class NotificationResponseDto {
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiPropertyOptional({ format: 'uuid' }) transferId?: string;
   @ApiPropertyOptional({ format: 'uuid' }) genealogyRequestId?: string;
   @ApiPropertyOptional({ type: GenealogyBranchReferenceDto })
   genealogyRemoval?: GenealogyBranchReferenceDto;
-  @ApiPropertyOptional({ type: GenealogyBranchReferenceDto })
-  genealogyAddition?: GenealogyBranchReferenceDto;
+  @ApiPropertyOptional({
+    oneOf: [
+      { $ref: getSchemaPath(GenealogyBranchReferenceDto) },
+      { $ref: getSchemaPath(GenealogySiblingAdditionDto) },
+    ],
+  })
+  genealogyAddition?: GenealogyAdditionReference;
+  @ApiPropertyOptional({ type: GenealogySiblingReferenceDto })
+  genealogySibling?: GenealogySiblingReferenceDto;
   @ApiPropertyOptional({ type: String, nullable: true })
   responderName?: string | null;
   @ApiPropertyOptional({ format: 'uuid' }) animalId?: string;
