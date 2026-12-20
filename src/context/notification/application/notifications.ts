@@ -152,7 +152,7 @@ function response(
     title: row.title,
     text: row.text,
     createdAt: row.createdAt,
-    ...(row.readAt != null ? { readAt: row.readAt } : {}),
+    readAt: row.readAt ?? null,
   };
 }
 @Injectable()
@@ -231,7 +231,7 @@ export class Notifications {
     if (!row) throw new ResourceNotFoundError('Notification not found');
     const result = response(row, actorId);
     if (result.id !== id || row.readAt !== null) throw corrupt();
-    return { ...result, readAt: null };
+    return result;
   }
   async dismiss(actorId: string, id: string): Promise<void> {
     if (!isUuid(actorId) || !isUuid(id)) throw invalid();

@@ -731,9 +731,21 @@ describe('Opt-in Mongo ownership commit of a later period', () => {
       ].sort(),
       ANIMAL_TRANSFER_RECIPIENT_REJECTED: rejectedItemIds,
     });
-    expect(
-      await r.outbox.countDocuments({ transferId: input.transferId }),
-    ).toBe(0);
+    const senderNotice = decisionNotices.find(
+      ({ type }) => type === 'ANIMAL_TRANSFER_MIXED_RESULT',
+    )!;
+    const queued = await r.outbox
+      .find({ transferId: input.transferId })
+      .lean()
+      .exec();
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).toMatchObject({
+      _id: senderNotice._id,
+      notificationId: senderNotice._id,
+      userId: request!.senderId,
+      status: 'PENDING',
+      pushProtocol: 'TRANSFER_DECISION_V1',
+    });
     const beforeReplay = await fixture.snapshot();
     await expect(left.commit(first)).resolves.toEqual(resumed);
     await expect(right.commit(second)).resolves.toEqual(winner);

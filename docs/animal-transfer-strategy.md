@@ -578,7 +578,7 @@ anteriores con sus tipos e IDs originales.
 | Solicitud creada | `ANIMAL_TRANSFER_PENDING` | `ANIMAL_TRANSFER_RECEIVED`, con push |
 | Aceptación total confirmada | `ANIMAL_TRANSFER_ACCEPTED`, con push | `ANIMAL_TRANSFER_RECIPIENT_ACCEPTED` |
 | Rechazo total confirmado | `ANIMAL_TRANSFER_REJECTED`, con push | `ANIMAL_TRANSFER_RECIPIENT_REJECTED` |
-| Resultado mixto confirmado | `ANIMAL_TRANSFER_MIXED_RESULT`, un resumen con aceptados sobre el total | `ANIMAL_TRANSFER_RECIPIENT_ACCEPTED` y `ANIMAL_TRANSFER_RECIPIENT_REJECTED`, uno por grupo con su conteo |
+| Resultado mixto confirmado | `ANIMAL_TRANSFER_MIXED_RESULT`, un resumen con aceptados sobre el total, con push | `ANIMAL_TRANSFER_RECIPIENT_ACCEPTED` y `ANIMAL_TRANSFER_RECIPIENT_REJECTED`, uno por grupo con su conteo |
 
 En las aceptaciones totales o mixtas, el backend emite el conjunto de resultados
 cuando el último ítem seleccionado termina su cambio de dueño y el resultado agregado
@@ -590,16 +590,20 @@ y sus datos de navegación identifican el aviso y la
 transferencia.
 
 La creación encola `ANIMAL_TRANSFER_RECEIVED` con el protocolo
-`TRANSFER_RECEIVED_V1`. La decisión total encola, en la misma transacción,
+`TRANSFER_RECEIVED_V1`. La decisión final encola, en la misma transacción,
 el aviso al emisor con el protocolo `TRANSFER_DECISION_V1` y el mismo ID
 del aviso. El despachador valida el tipo, destinatario y estado de la
 solicitud. El corte de activación aplica a ambos protocolos y la entrega
-se mantiene por instalación. El resultado mixto se publica en la bandeja.
+se mantiene por instalación. El resultado mixto requiere que la transferencia
+haya quedado en `PARTIALLY_ACCEPTED` y se encola al terminar los traspasos
+seleccionados. El cambio se aplica a nuevas decisiones con la configuración
+vigente de FCM.
 
 Reutilizar `GET/PUT/DELETE /notification-devices/{installationId}` y su control
 de revisión. Junto a la lista, contador y marcado individual, están implementados
 `GET /notifications/{id}` con autorización del destinatario y
-`PATCH /notifications/read-all`. Cada destinatario también puede revertir
+`PATCH /notifications/read-all`. La lista y el detalle devuelven `readAt: null`
+para avisos sin leer. Cada destinatario también puede revertir
 la lectura y retirar un aviso individual mediante las
 [acciones de bandeja](./frontend-notification-inbox-actions.md). El marcado global guarda el corte y las
 lecturas de la cuenta en una transacción. Repetir una operación confirmada
@@ -632,8 +636,8 @@ defecto. Para un ensayo autorizado:
    corte en reinicios y en todas las instancias del ambiente.
 4. Confirmar `transfer-push-mounted` y probar con instalaciones registradas.
    Crear una solicitud después del corte y comprobar notificación y apertura
-   en Android e iOS con dos cuentas. Las decisiones y vencimientos solo crean
-   avisos de campanita. `TRANSFER_PUSH_ENABLED=false` desactiva nuevas tandas.
+   en Android e iOS con dos cuentas. Probar también la decisión mixta desde la
+   cuenta emisora. `TRANSFER_PUSH_ENABLED=false` desactiva nuevas tandas.
 
 El ejecutor procesa páginas acotadas al arrancar y cada 30 segundos después
 de la tanda anterior. Obtiene el token OAuth antes de leer la cola. El permiso

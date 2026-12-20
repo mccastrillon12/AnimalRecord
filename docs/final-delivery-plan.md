@@ -5,8 +5,20 @@ Una tarea propuesta no representa funcionalidad implementada.
 
 ## Punto de reanudación actual
 
-Actualizado 2026-12-19. Consultar el detalle técnico enlazado para decisiones o
+Actualizado 2026-12-20. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
+
+- **Push de transferencia mixta y lectura de avisos, 2026-12-20.** Base
+  `8fe5bd1` en `fix/genealogy-branch-parent-approvals`. Al finalizar una
+  transferencia en `PARTIALLY_ACCEPTED`, la misma transacción encola el
+  aviso `ANIMAL_TRANSFER_MIXED_RESULT` del emisor con su UUID de campanita.
+  El ejecutor comprueba el resultado final y el emisor, y usa el canal
+  `animal_transfers`. Lista y detalle exponen `readAt: null` si el aviso sigue
+  sin leer, incluidos registros antiguos. Pasaron compilación, pruebas de
+  bandeja y FCM simulado, chequeo de tipos e integraciones de aceptación con
+  MongoDB local, incluido el reintento sin duplicados. **Siguiente.** Probar
+  un lote mixto nuevo con dos cuentas y entrega real de FCM en QA.
+  [Cambios para Flutter](./frontend-transfer-mixed-push-read-at.md).
 
 - **Foto del animal y razas de bovino, 2026-12-19.** Base `194c992` en
   `fix/genealogy-branch-parent-approvals`. El `DELETE` de la foto actual
@@ -47,8 +59,8 @@ evidencia que no figuren aquí.
   Pasaron compilación, ESLint, 285 pruebas focalizadas y 47 pruebas del
   flujo de transferencias con MongoDB local, más las integraciones de
   aceptación y desparasitación. **Siguiente.** Validar en QA con Flutter y
-  dos dispositivos. El push para decisiones mixtas y las acciones por
-  grupo quedan pendientes de decisión de producto.
+  dos dispositivos. Las acciones por grupo quedan pendientes de decisión de
+  producto.
   [Bandeja y push](./frontend-notification-inbox-actions.md) ·
   [Genealogía](./frontend-genealogy-integration.md#fecha-y-ficha-de-parientes-manuales) ·
   [Desparasitación](./frontend-animal-deworming.md#plazo-de-edición-y-eliminación).
