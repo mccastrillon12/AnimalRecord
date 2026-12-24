@@ -17,6 +17,7 @@ import type { FlowCollection } from '../animal-transfer/domain/transfer-flow-mon
 import { prepareTransferFlowStorage } from '../animal-transfer/infrastructure/persistence/mongo/prepare-transfer-flow-storage';
 import { weightInPounds } from '../animal-weight/domain/animal-weight-measurement';
 import { MongoAnimalWeights } from '../animal-weight/infrastructure/mongo-animal-weights';
+import { MongoCalendarEvents } from '../calendar/infrastructure/mongo-calendar-events';
 import { vaccinationNoticeDay } from '../medical-document/domain/vaccination-reminder-settings';
 import {
   DEWORMING_REMINDER_NOTICE,
@@ -57,6 +58,10 @@ const records: FlowCollection = {
       },
     },
     { id: 'DEWORMING_DUE_DAYS', key: { dueDays: 1, _id: 1 } },
+    {
+      id: 'DEWORMING_CALENDAR_BACKFILL',
+      key: { deletedAt: 1, _id: 1, nextDoseDate: 1 },
+    },
   ],
 };
 const history: FlowCollection = {
@@ -107,6 +112,7 @@ type Row = DewormingFields & {
   original: string;
   label: DewormingLabel | null;
   reminderFrom: string;
+  calendarManaged?: boolean;
   periodId?: string;
   deletedAt?: string | null;
 };
@@ -174,6 +180,7 @@ export class MongoDeworming implements OnModuleInit {
     @InjectConnection() private readonly connection: Connection,
     private readonly images: AwsManualPhotoStorage,
     private readonly weights: MongoAnimalWeights,
+    private readonly calendar?: MongoCalendarEvents,
   ) {}
 
   async onModuleInit() {
@@ -398,6 +405,7 @@ export class MongoDeworming implements OnModuleInit {
         );
       if (saved.value.deletedAt) throw missing();
       const created = !saved.lastErrorObject?.updatedExisting;
+      if (created) await this.calendar?.syncDeworming(saved.value, session);
       if (created && fields.weightKg !== null)
         await this.weights.deworming(
           animalId,
@@ -439,13 +447,16 @@ export class MongoDeworming implements OnModuleInit {
       : removeLabel
         ? null
         : current.label;
-    const row = await this.rows().findOneAndUpdate(
-      { _id: id, animalId, ownerId, version, ...visible },
-      { $set: { ...fields, label, updatedAt: at }, $inc: { version: 1 } },
-      { ...write, returnDocument: 'after' },
-    );
-    if (!row) throw changed();
-    return view(row);
+    return this.connection.transaction(async (session) => {
+      const row = await this.rows().findOneAndUpdate(
+        { _id: id, animalId, ownerId, version, ...visible },
+        { $set: { ...fields, label, updatedAt: at }, $inc: { version: 1 } },
+        { session, returnDocument: 'after' },
+      );
+      if (!row) throw changed();
+      await this.calendar?.syncDeworming(row, session);
+      return view(row);
+    }, transactionOptions);
   }
 
   async remove(
@@ -460,14 +471,22 @@ export class MongoDeworming implements OnModuleInit {
     if (!current) throw missing();
     if (current.deletedAt) return;
     if (current.version !== version) throw changed();
-    const result = await this.rows().updateOne(
-      { ...owned, version, ...visible },
-      {
-        $set: { deletedAt: at, updatedAt: at, dueDays: [], reminderDays: [] },
-        $inc: { version: 1 },
-      },
-      write,
-    );
+    const result = await this.connection.transaction(async (session) => {
+      const saved = await this.rows().updateOne(
+        { ...owned, version, ...visible },
+        {
+          $set: { deletedAt: at, updatedAt: at, dueDays: [], reminderDays: [] },
+          $inc: { version: 1 },
+        },
+        { session },
+      );
+      if (saved.matchedCount)
+        await this.calendar?.syncDeworming(
+          { ...current, deletedAt: at },
+          session,
+        );
+      return saved;
+    }, transactionOptions);
     if (result.matchedCount) return;
     const latest = await this.rows().findOne(owned, read);
     if (!latest?.deletedAt) throw changed();
@@ -586,7 +605,12 @@ export class MongoDeworming implements OnModuleInit {
   async dueRecords(day: string, limit: number, after?: string) {
     const rows = await this.rows()
       .find(
-        { ...visible, dueDays: day, ...(after && { _id: { $gt: after } }) },
+        {
+          ...visible,
+          calendarManaged: { $ne: true },
+          dueDays: day,
+          ...(after && { _id: { $gt: after } }),
+        },
         { ...read, projection: { _id: 1 } },
       )
       .sort({ _id: 1 })
@@ -598,6 +622,7 @@ export class MongoDeworming implements OnModuleInit {
   private reminderId(row: Row, day: string) {
     if (
       row.deletedAt ||
+      row.calendarManaged ||
       !row.nextDoseDate ||
       !row.dueDays.includes(day) ||
       `${day}T14:00:00.000Z` <= row.reminderFrom

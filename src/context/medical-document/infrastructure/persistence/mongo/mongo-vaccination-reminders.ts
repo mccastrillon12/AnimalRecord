@@ -38,6 +38,10 @@ const medicalDocuments: FlowCollection = {
   management: 'SHARED',
   indexes: [
     {
+      id: 'VACCINATION_CALENDAR_BACKFILL',
+      key: { status: 1, finalCategory: 1, id: 1 },
+    },
+    {
       id: 'VACCINATION_NOTICE_DAY',
       key: { vaccinationReminderDueDays: 1, id: 1 },
     },
@@ -51,6 +55,7 @@ const read = { collation: { locale: 'simple' }, maxTimeMS: 5_000 } as const;
 const acceptedCard = {
   status: MedicalDocumentStatus.Accepted,
   finalCategory: MedicalDocumentType.VaccinationCard,
+  calendarManaged: { $ne: true },
 };
 const transactions = {
   readPreference: 'primary',

@@ -55,6 +55,7 @@ import { AnimalWriteRecovery } from '../../context/animal-transfer/application/a
 import { AnimalProfilePictureDownload } from '../../context/animal/application/profile-picture/animal-profile-picture-download';
 import { ANIMAL_TRANSFER_LIST_STATUS } from '../../context/animal-transfer/application/animal-transfer-list-status';
 import { MongoAnimalTransferListStatus } from '../../context/animal-transfer/infrastructure/persistence/mongo/mongo-animal-transfer-list-status';
+import { TransferRequestStorageModule } from '../animal-transfer/transfer-requests.module';
 import {
   TRANSFER_REQUEST_CLAIM_MODEL,
   TransferRequestClaimSchema,
@@ -65,6 +66,7 @@ import {
 @Module({
   imports: [
     AnimalWeightStorageModule,
+    TransferRequestStorageModule,
     AnimalWriteJournalModule,
     AnimalMediaModule,
     MongooseModule.forFeature([

@@ -34,6 +34,12 @@ class CalendarReminderRunner implements OnModuleInit, OnModuleDestroy {
 
   private async runPage(stopped: () => boolean) {
     try {
+      await this.events.backfillDoses(new Date(), 50);
+    } catch {
+      this.logger.warn('calendar-dose-backfill-unavailable');
+    }
+    if (stopped()) return;
+    try {
       const pageSize = 50;
       const due = await this.events.due(
         new Date().toISOString(),

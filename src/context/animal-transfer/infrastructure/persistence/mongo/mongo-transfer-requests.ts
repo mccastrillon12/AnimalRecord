@@ -20,6 +20,7 @@ import {
   RequestAnimal,
   DueTransfer,
   assertTransferDecisionOpen,
+  isTransferExpired,
   RequestListAfter,
   TransferRequestItem,
   TransferRequestRecord,
@@ -676,7 +677,42 @@ export class MongoTransferRequests
       .lean()
       .exec();
   }
-  list(
+  async expireClaims(animalIds: readonly string[]) {
+    const claims = await this.claims
+      .find({
+        _id: { $in: animalIds },
+        acceptanceOperationId: { $exists: false },
+      })
+      .select({ transferId: 1 })
+      .lean()
+      .exec();
+    if (!claims.length) return;
+    await this.expireMatching({
+      _id: { $in: [...new Set(claims.map((row) => row.transferId))] },
+    });
+  }
+
+  private async expireMatching(
+    scope: Record<string, unknown>,
+    at = new Date().toISOString(),
+  ) {
+    const due = await this.requests
+      .find({ ...scope, status: 'PENDING', expiresAt: { $lte: at } })
+      .select({ _id: 1 })
+      .sort({ expiresAt: 1, _id: 1 })
+      .lean()
+      .exec();
+    for (const { _id } of due) {
+      await this.transaction(async (tx) => {
+        const request = await tx.find(_id);
+        const at = new Date().toISOString();
+        if (request?.status === 'PENDING' && isTransferExpired(request, at))
+          await tx.expire(request, at);
+      });
+    }
+  }
+
+  async list(
     actorId: string,
     direction: 'INCOMING' | 'OUTGOING',
     limit: number,
@@ -684,6 +720,11 @@ export class MongoTransferRequests
     status?: TransferRequestRecord['status'],
     at = new Date().toISOString(),
   ) {
+    if (status === 'PENDING')
+      await this.expireMatching(
+        { [direction === 'INCOMING' ? 'recipientId' : 'senderId']: actorId },
+        at,
+      );
     const due = { status: 'PENDING' as const, expiresAt: { $lte: at } };
     const state =
       status === 'PENDING'

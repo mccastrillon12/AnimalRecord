@@ -428,6 +428,7 @@ describe('Acceptance harness guardrails without Mongo or infrastructure', () => 
     const acceptanceNames = [
       'animal-sharing-transfer-acceptance.mongo.integration.ts',
       'animal-weight-transfer-acceptance.mongo.integration.ts',
+      'calendar-dose-transfer-acceptance.mongo.integration.ts',
       'deworming-transfer-acceptance.mongo.integration.ts',
       'initial-period-transfer-acceptance.mongo.integration.ts',
       'later-period-transfer-acceptance.mongo.integration.ts',

@@ -30,8 +30,6 @@ import { AwsS3StorageService } from '../../context/shared/infrastructure/storage
 import { TransferExpirationRunner } from './transfer-expiration-runner';
 @Module({
   imports: [
-    TransferOtpModule,
-    EnvironmentConfigModule,
     MongooseModule.forFeature([
       ...TRANSFER_REQUEST_MODELS,
       { name: AnimalEntity.name, schema: AnimalSchema },
@@ -46,11 +44,22 @@ import { TransferExpirationRunner } from './transfer-expiration-runner';
       },
     ]),
   ],
+  providers: [MongoTransferRequests],
+  exports: [MongoTransferRequests],
+})
+export class TransferRequestStorageModule {}
+
+@Module({
+  imports: [
+    TransferOtpModule,
+    EnvironmentConfigModule,
+    TransferRequestStorageModule,
+  ],
   providers: [
     TransferRequests,
     TransferExpirationRunner,
     { provide: TRANSFER_ITEM_PHOTO_STORAGE, useClass: AwsS3StorageService },
-    { provide: 'TransferRequestStore', useClass: MongoTransferRequests },
+    { provide: 'TransferRequestStore', useExisting: MongoTransferRequests },
   ],
   exports: [TransferRequests],
 })

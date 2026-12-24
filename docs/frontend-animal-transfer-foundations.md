@@ -482,13 +482,13 @@ al cambio. Para la vista previa usar exclusivamente el detalle de la
 transferencia. La ficha completa devuelve 403 al destinatario mientras
 pertenezca al remitente.
 
-**Vencimiento.** El backend calcula `expiresAt` en UTC para las solicitudes
+**Vencimiento.** El backend calcula `expiresAt` en UTC a 120 horas para las solicitudes
 nuevas. Si está ausente, la solicitud usa el contrato anterior. Desde el límite,
 la solicitud y sus ítems pendientes se muestran como `EXPIRED`, quedan fuera
 del filtro `PENDING` y el detalle omite la vista previa firmada. Mostrar el
-estado aunque `expiredAt` todavía esté ausente. Ese campo aparece al guardar
-el vencimiento y liberar los reclamos del animal. Si una decisión devuelve
-409 con `Transfer request has expired`, refrescar el detalle y ocultar las
+estado y `expiredAt` al guardar el vencimiento y liberar los reclamos del
+animal. Si una decisión devuelve
+409 con `ANIMAL_TRANSFER_EXPIRED` en `message`, refrescar el detalle y ocultar las
 acciones. Si ya estaba `PROCESSING`, consultar el progreso habitual. Para
 volver a solicitar se necesita una intención y clave nuevas, una vez liberados
 los reclamos. Los enlaces de avisos previos siguen abriendo el detalle.

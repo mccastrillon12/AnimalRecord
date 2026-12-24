@@ -261,11 +261,16 @@ describe('Animal ownership at HTTP boundaries', () => {
     const lean = jest.fn(() => ({ exec }));
     const select = jest.fn(() => ({ lean }));
     const find = jest.fn(() => ({ select }));
-    const store = new MongoAnimalTransferListStatus({
-      find,
-    } as unknown as ConstructorParameters<
-      typeof MongoAnimalTransferListStatus
-    >[0]);
+    const store = new MongoAnimalTransferListStatus(
+      {
+        find,
+      } as unknown as ConstructorParameters<
+        typeof MongoAnimalTransferListStatus
+      >[0],
+      { expireClaims: jest.fn() } as unknown as ConstructorParameters<
+        typeof MongoAnimalTransferListStatus
+      >[1],
+    );
     const animalIds = [own.id.value, secondOwn.id.value];
     await expect(store.read(animalIds)).resolves.toEqual(
       new Map([
@@ -384,8 +389,10 @@ describe('Animal ownership at HTTP boundaries', () => {
           name: own.name.value,
           ownerId,
         });
-        expect(cards[0]).not.toHaveProperty('readOnly');
-        expect(cards[0]).not.toHaveProperty('transferStatus');
+        expect(cards[0]).toMatchObject({
+          readOnly: false,
+          transferStatus: null,
+        });
         expect(cards[0]).not.toHaveProperty('ownershipHistory');
       }
     } finally {

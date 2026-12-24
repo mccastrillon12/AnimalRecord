@@ -20,9 +20,10 @@ export class AnimalResponseDto {
     ownerHistory?: import('../../context/animal-transfer/application/animal-owner-history').AnimalOwnerHistoryEntry[];
     @ApiPropertyOptional({
       enum: ['PENDING', 'PROCESSING', 'TRANSFERRED'],
+      nullable: true,
       description: 'Transfer state for this user',
     })
-    transferStatus?: 'PENDING' | 'PROCESSING' | 'TRANSFERRED';
+    transferStatus?: 'PENDING' | 'PROCESSING' | 'TRANSFERRED' | null;
 
     @ApiPropertyOptional({ description: 'Historical animal is read-only' })
     readOnly?: boolean;

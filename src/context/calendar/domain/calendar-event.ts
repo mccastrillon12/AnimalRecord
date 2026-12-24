@@ -28,7 +28,7 @@ export type CalendarEventFields = {
   startDate?: string;
   endDate?: string;
   timeZone: string;
-  reminder: NonNullable<CalendarEventInput['reminder']>;
+  reminder: { enabled: boolean; daysBefore: number[] };
 };
 
 const hour = 3_600_000;
@@ -157,7 +157,7 @@ export function calendarFields(input: CalendarEventInput): CalendarEventFields {
 
 export type CalendarReminderJob = {
   id: string;
-  daysBefore: ReminderDays;
+  daysBefore: number;
   at: string;
   expiresAt: string;
 };

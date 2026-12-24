@@ -91,10 +91,11 @@ las escrituras del propietario.
   nombres y se implementa un historial de propiedad separado, sin reinterpretar
   los datos actuales.
 
-### Plazo de respuesta de 60 días — requisito del 2026-11-25
+### Plazo de respuesta de cinco días
 
-**Implementado en el bloque 344.** Para solicitudes nuevas, el servidor guarda
-`expiresAt = createdAt + 60 × 24 horas` en UTC. El límite es inclusivo y queda
+Para solicitudes nuevas, el servidor guarda
+`expiresAt = createdAt + 120 horas` en UTC. Los plazos de 60 días ya guardados
+se conservan. El límite es inclusivo y queda
 fijo durante consultas, OTP y reintentos. Las solicitudes existentes sin
 `expiresAt` conservan su tratamiento previo. Incorporarlas requiere una
 decisión sobre su fecha de inicio. La cancelación manual sigue por definir.
