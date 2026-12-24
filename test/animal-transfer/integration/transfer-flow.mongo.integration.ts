@@ -261,6 +261,50 @@ describe('Opt-in Mongo transfer flow, synthetic account/hash/email/SMS/push port
     ).toBeNull();
     expect(await f.right.rows.tokens.countDocuments()).toBe(1);
   });
+  it('commits a late decision as expiration before returning the conflict and frees only the original claims', async () => {
+    const { request, animalIds } = await pending();
+    const deadline = new Date(Date.now() - 1000).toISOString();
+    await f.left.rows.requests.updateOne(
+      { _id: request.id },
+      { $set: { expiresAt: deadline } },
+    );
+    await expect(
+      f.right.requests.decide(otpOther, request.id, id(2), decision),
+    ).rejects.toMatchObject({ message: 'ANIMAL_TRANSFER_EXPIRED' });
+    const detail = await f.left.requests.detail(otpActor, request.id);
+    expect(detail.request).toMatchObject({
+      status: 'EXPIRED',
+      expiresAt: deadline,
+      version: 2,
+      decidedAt: null,
+    });
+    expect(detail.request.expiredAt).toBeDefined();
+    expect(detail.items.map((item) => item.status)).toEqual([
+      'EXPIRED',
+      'EXPIRED',
+    ]);
+    expect(detail.nextCursor).toBeNull();
+    expect(await f.right.rows.claims.countDocuments()).toBe(0);
+    expect(
+      await f.right.rows.notices.countDocuments({
+        transferId: request.id,
+        type: 'ANIMAL_TRANSFER_EXPIRED',
+        userId: otpActor,
+      }),
+    ).toBe(1);
+    f.advance(60_000);
+    const next = await f.requestInput(animalIds);
+    const replacement = await f.left.requests.create(otpActor, id(3), next);
+    await f.right.requests.expirePage();
+    expect(
+      await f.right.rows.claims.countDocuments({
+        transferId: replacement.request.id,
+      }),
+    ).toBe(2);
+    expect(
+      (await f.right.requests.detail(otpOther, request.id)).request,
+    ).toEqual(detail.request);
+  });
   it('runs OTP → request → inbox/device/push → read → reject → new inbox/push without changing ownership', async () => {
     const s = await pending();
     await f.register();

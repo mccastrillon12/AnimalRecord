@@ -11,9 +11,14 @@ import {
   HistoricalDewormingController,
 } from './deworming.controller';
 import { DewormingReminderRunner } from './deworming-reminder-runner';
+import { CalendarStorageModule } from '../calendar/calendar.module';
 
 @Module({
-  imports: [EnvironmentConfigModule, AnimalWeightStorageModule],
+  imports: [
+    EnvironmentConfigModule,
+    AnimalWeightStorageModule,
+    CalendarStorageModule,
+  ],
   providers: [MongoDeworming, AwsManualPhotoStorage],
   exports: [MongoDeworming],
 })

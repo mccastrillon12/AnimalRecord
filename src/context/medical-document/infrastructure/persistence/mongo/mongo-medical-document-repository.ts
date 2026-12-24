@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import type { WeightMeasurement } from '../../../../animal-weight/domain/animal-weight-measurement';
 import { MongoAnimalWeights } from '../../../../animal-weight/infrastructure/mongo-animal-weights';
+import { MongoCalendarEvents } from '../../../../calendar/infrastructure/mongo-calendar-events';
 import {
   MedicalDocument,
   MedicalDocumentPrimitiveType,
@@ -21,10 +22,17 @@ export class MongoMedicalDocumentRepository implements MedicalDocumentRepository
     @InjectModel(MedicalDocumentEntity.name)
     private readonly medicalDocumentModel: Model<MedicalDocumentMongoDocument>,
     private readonly weights: MongoAnimalWeights,
+    private readonly calendar?: MongoCalendarEvents,
   ) {}
 
   async save(document: MedicalDocument): Promise<MedicalDocument> {
-    await new this.medicalDocumentModel(document.toPrimitives()).save();
+    const row = new this.medicalDocumentModel(document.toPrimitives());
+    if (this.calendar && document.status === MedicalDocumentStatus.Accepted) {
+      await this.medicalDocumentModel.db.transaction(async (session) => {
+        await row.save({ session });
+        await this.calendar!.syncVaccinations(document.toPrimitives(), session);
+      });
+    } else await row.save();
     return document;
   }
 
@@ -134,6 +142,16 @@ export class MongoMedicalDocumentRepository implements MedicalDocumentRepository
       query.version = expectedVersion;
     }
 
+    if (this.calendar && document.status === MedicalDocumentStatus.Accepted) {
+      return this.medicalDocumentModel.db.transaction(async (session) => {
+        const result = await this.medicalDocumentModel
+          .updateOne(query, { $set: document.toPrimitives() }, { session })
+          .exec();
+        if (!result.matchedCount) return false;
+        await this.calendar!.syncVaccinations(document.toPrimitives(), session);
+        return true;
+      });
+    }
     const result = await this.medicalDocumentModel
       .updateOne(query, { $set: document.toPrimitives() })
       .exec();
@@ -163,6 +181,10 @@ export class MongoMedicalDocumentRepository implements MedicalDocumentRepository
             allMatched = false;
             throw new Error('MEDICAL_DOCUMENT_VERSION_CONFLICT');
           }
+          await this.calendar?.syncVaccinations(
+            target.document.toPrimitives(),
+            session,
+          );
         }
       });
       return allMatched;
@@ -201,6 +223,7 @@ export class MongoMedicalDocumentRepository implements MedicalDocumentRepository
           )
           .exec();
         if (saved.matchedCount !== 1) return false;
+        await this.calendar?.syncVaccinations(document.toPrimitives(), session);
 
         await this.weights.clinical(
           document.animalIds[0],
@@ -224,8 +247,14 @@ export class MongoMedicalDocumentRepository implements MedicalDocumentRepository
   async delete(documentId: string, expectedVersion?: number): Promise<boolean> {
     const query: Record<string, unknown> = { id: documentId };
     if (expectedVersion !== undefined) query.version = expectedVersion;
-    const result = await this.medicalDocumentModel.deleteOne(query).exec();
-    return result.deletedCount > 0;
+    return this.medicalDocumentModel.db.transaction(async (session) => {
+      const result = await this.medicalDocumentModel
+        .deleteOne(query, { session })
+        .exec();
+      if (result.deletedCount)
+        await this.calendar?.removeVaccinations(documentId, session);
+      return result.deletedCount > 0;
+    });
   }
 
   private toDomain(data: MedicalDocumentPrimitiveType): MedicalDocument {

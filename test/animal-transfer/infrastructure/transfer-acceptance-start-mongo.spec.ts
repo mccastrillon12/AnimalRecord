@@ -39,7 +39,9 @@ describe('Atomic acceptance start, Mongo driver simulated only', () => {
     const f = acceptanceStartStore();
     f.state.db.requests[0].expiresAt = acceptanceAt;
     const before = structuredClone(f.state.db);
-    await expect(f.service.start(f.input)).rejects.toThrow('has expired');
+    await expect(f.service.start(f.input)).rejects.toThrow(
+      'ANIMAL_TRANSFER_EXPIRED',
+    );
     expect(f.state.db).toEqual(before);
     jest.setSystemTime(Date.parse(acceptanceAt) - 1);
     const started = await f.service.start(f.input);

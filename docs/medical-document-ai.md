@@ -34,12 +34,20 @@ BDA/S3 closure; copying, retention, the stable cut and ownership commit remain p
 
 ## Runtime flow
 
+Las próximas dosis confirmadas se sincronizan en `calendar_events` dentro
+de la transacción del registro. Agenda programa avisos por evento. El marcador
+`calendarManaged` excluye el origen del programador anterior. El proceso de
+Agenda migra hasta 50 carnés y 50 desparasitaciones por vuelta desde hoy,
+con revalidación transaccional. El evento `calendar-dose-backfill` registra
+resultados por lote. [Integración](./frontend-calendar-dose-and-transfer-expiry.md).
+
 Configuración de vacunación. La revisión inicial valida los recordatorios
 por vacuna y por animal antes de copiar el archivo. Cada copia aceptada
 persiste sus ajustes junto con la extracción, con fecha civil confirmada
 y antelaciones explícitas. El PATCH de activación usa la versión del
-documento y el coordinador de escritura por animal. El backend consulta por
-minuto las fechas civiles indexadas en `medical_documents`, desde las 09:00
+documento y el coordinador de escritura por animal. Para los carnés que aún
+esperan migración, el backend consulta por minuto las fechas civiles
+indexadas en `medical_documents`, desde las 09:00
 de Colombia. Prepara sus índices al arrancar y completa las fechas derivadas
 de configuraciones existentes. La publicación comprueba la asignación
 confirmada, la versión del carné y el control de propiedad y guarda la

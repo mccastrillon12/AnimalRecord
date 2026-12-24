@@ -151,7 +151,7 @@ export function readAcceptanceStartReceipt(
   if (request.recipientId !== input.actorId)
     throw new ForbiddenError('Only the recipient can start acceptance');
   if (request.status === 'EXPIRED')
-    throw new ConflictError('Transfer request has expired');
+    throw new ConflictError('ANIMAL_TRANSFER_EXPIRED');
   if (request.status === 'PENDING') return undefined;
   const acceptedItemCount = request.acceptedItemCount ?? 0;
   const binding = request.acceptanceStart as AcceptanceStartBinding | undefined;

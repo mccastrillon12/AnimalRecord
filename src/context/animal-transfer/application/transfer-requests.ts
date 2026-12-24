@@ -73,7 +73,11 @@ const summary = (
   ...(r.expiresAt !== undefined ? { expiresAt: r.expiresAt } : {}),
   ...(r.expiredAt !== undefined ? { expiredAt: r.expiredAt } : {}),
   animalCount: r.animalCount,
-  ...(r.decidedAt ? { decidedAt: r.decidedAt } : {}),
+  ...(r.decidedAt
+    ? { decidedAt: r.decidedAt }
+    : r.status === 'EXPIRED'
+      ? { decidedAt: null }
+      : {}),
 });
 const encode = (value: Record<string, string>) =>
   Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -199,6 +203,7 @@ export class TransferRequests {
       )
       .digest('hex');
     const id = transferRecordId('request', actorId, key.toLowerCase());
+    await this.store.expireClaims?.(input.animalIds);
     return this.store
       .transaction(async (tx) => {
         const previous = await tx.find(id);
@@ -336,16 +341,26 @@ export class TransferRequests {
       operationId = key.toLowerCase();
     // The public module does not provide the internal acceptance service.
     const acceptance = selected.length ? this.acceptance : undefined;
-    if (acceptance)
-      await acceptance.start({
-        actorId,
-        transferId,
-        operationId,
-        expectedVersion: version,
-        acceptedAnimalIds: selected,
-        ...rejection,
-      });
-    return this.store.transaction(async (tx) => {
+    if (acceptance) {
+      await acceptance
+        .start({
+          actorId,
+          transferId,
+          operationId,
+          expectedVersion: version,
+          acceptedAnimalIds: selected,
+          ...rejection,
+        })
+        .catch(async (error: unknown) => {
+          if (
+            error instanceof ConflictError &&
+            error.message === 'ANIMAL_TRANSFER_EXPIRED'
+          )
+            await this.expireOne(transferId);
+          throw error;
+        });
+    }
+    const result = await this.store.transaction(async (tx) => {
       const request = await tx.find(transferId);
       if (!request)
         throw new ResourceNotFoundError('Transfer request not found');
@@ -365,6 +380,10 @@ export class TransferRequests {
         return summary(request);
       }
       const at = new Date().toISOString();
+      if (request.status === 'PENDING' && isTransferExpired(request, at)) {
+        await tx.expire(request, at);
+        return null;
+      }
       assertTransferDecisionOpen(request, at);
       if (selected.length)
         throw new ConflictError(
@@ -397,25 +416,51 @@ export class TransferRequests {
       );
       return summary(updated);
     });
+    if (!result) throw new ConflictError('ANIMAL_TRANSFER_EXPIRED');
+    return result;
+  }
+
+  private async expireOne(id: string) {
+    return this.store.transaction(async (tx) => {
+      const request = await tx.find(id);
+      const at = new Date().toISOString();
+      if (request?.status === 'PENDING' && isTransferExpired(request, at)) {
+        await tx.expire(request, at);
+        return tx.find(id);
+      }
+      return request;
+    });
   }
   async expirePage(after?: DueTransfer): Promise<DueTransfer | undefined> {
     const at = new Date().toISOString();
     const limit = 20;
     const due = await this.store.listDue(at, limit, after);
+    let processed = 0;
+    let releasedAnimals = 0;
+    let failures = 0;
     for (const row of due) {
       try {
-        await this.store.transaction(async (tx) => {
-          const request = await tx.find(row._id);
-          if (request?.status === 'PENDING' && isTransferExpired(request, at))
-            await tx.expire(request, at);
-        });
+        const result = await this.expireOne(row._id);
+        if (result?.status === 'EXPIRED') {
+          processed++;
+          releasedAnimals += result.animalCount;
+        }
       } catch {
+        failures++;
         this.logger.warn({
           event: 'transfer-expiration-unconfirmed',
           transferId: row._id,
         });
       }
     }
+    if (due.length)
+      this.logger.log({
+        event: 'transfer-expiration-batch',
+        processed,
+        releasedAnimals,
+        failures,
+        oldestDelayMs: Date.parse(at) - Date.parse(due[0].expiresAt),
+      });
     return due.length === limit ? due.at(-1) : undefined;
   }
   async list(
@@ -453,8 +498,12 @@ export class TransferRequests {
       status,
       at,
     );
-    const page = rows.slice(0, limit),
-      last = page.at(-1);
+    const page = rows.slice(0, limit);
+    for (const [index, row] of page.entries()) {
+      if (row.status === 'PENDING' && isTransferExpired(row, at))
+        page[index] = (await this.expireOne(row._id)) ?? row;
+    }
+    const last = page.at(-1);
     return {
       items: page.map((row) => summary(row, at)),
       ...(rows.length > limit && last
@@ -466,7 +515,7 @@ export class TransferRequests {
     actorId: string,
     transferId: string,
     limit = 20,
-    cursor?: string,
+    cursor?: string | null,
   ) {
     if (
       !isUuid(actorId) ||
@@ -478,13 +527,18 @@ export class TransferRequests {
       throw invalid();
     const storage = this.photoStorage;
     const { detail, photoKeys } = await this.store.transaction(async (tx) => {
-      const request = await tx.find(transferId);
+      let request = await tx.find(transferId);
       if (!request)
         throw new ResourceNotFoundError('Transfer request not found');
       if (request.senderId !== actorId && request.recipientId !== actorId)
         throw new ForbiddenError(
           'Only transfer participants can read this request',
         );
+      const at = new Date().toISOString();
+      if (request.status === 'PENDING' && isTransferExpired(request, at)) {
+        await tx.expire(request, at);
+        request = (await tx.find(transferId))!;
+      }
       const scope = `${actorId}:${transferId}`,
         after = cursor ? decode(cursor, scope) : undefined;
       if (
@@ -556,6 +610,7 @@ export class TransferRequests {
       const detail = {
         request: display,
         items,
+        ...(display.status === 'EXPIRED' && { nextCursor: null }),
         ...(rows.length > limit && last
           ? {
               nextCursor: encode({

@@ -154,6 +154,19 @@ class CalendarAnimalDto {
 }
 
 class CalendarEventResponseDto extends UpdateCalendarEventDto {
+  @ApiPropertyOptional({
+    description:
+      'Medical origin. Linked events are edited in their source record.',
+    type: 'object',
+    properties: {
+      type: { type: 'string', enum: ['VACCINATION', 'DEWORMING'] },
+      animalId: { type: 'string', format: 'uuid' },
+      documentId: { type: 'string', format: 'uuid' },
+      vaccinationId: { type: 'string' },
+      recordId: { type: 'string', format: 'uuid' },
+    },
+  })
+  source?: import('../../context/calendar/domain/calendar-dose').CalendarDoseSource;
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiProperty({ type: [CalendarAnimalDto] }) animals: CalendarAnimalDto[];
   @ApiProperty({ format: 'date-time' }) createdAt: string;

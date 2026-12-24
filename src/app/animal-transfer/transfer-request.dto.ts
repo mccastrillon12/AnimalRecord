@@ -135,7 +135,8 @@ export class TransferRequestResponseDto {
   @ApiProperty() reasonName: string;
   @ApiProperty({ enum: TRANSFER_REQUEST_STATUSES })
   status: TransferRequestRecord['status'];
-  @ApiPropertyOptional({ format: 'date-time' }) decidedAt?: string;
+  @ApiPropertyOptional({ type: String, nullable: true, format: 'date-time' })
+  decidedAt?: string | null;
   @ApiProperty({ format: 'date-time' }) createdAt: string;
   @ApiPropertyOptional({ format: 'date-time' }) expiresAt?: string;
   @ApiPropertyOptional({ format: 'date-time' }) expiredAt?: string;
@@ -190,5 +191,7 @@ export class TransferRequestDetailResponseDto {
   request: TransferRequestResponseDto;
   @ApiProperty({ type: [TransferRequestItemResponseDto] })
   items: TransferRequestItemResponseDto[];
-  @ApiPropertyOptional() nextCursor?: string;
+  @ApiPropertyOptional({ type: String, nullable: true }) nextCursor?:
+    | string
+    | null;
 }

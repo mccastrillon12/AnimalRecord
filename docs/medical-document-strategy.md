@@ -966,8 +966,12 @@ de detalle no ofrece edición clínica posterior. El reemplazo de archivo en
    la copia independiente de cada animal. Identifica la vacuna por su ID en
    la extracción confirmada y el animal por su asignación. Guarda el día civil,
    el estado del interruptor y los días de antelación. Repetir la aceptación
-   recupera la configuración guardada. La agenda futura puede derivar sus
-   ocurrencias de esa configuración.
+   recupera la configuración guardada. Agenda sincroniza un evento por animal
+   y vacuna confirmada con fecha civil, aunque el aviso esté apagado. Para
+   desparasitación usa el ID del registro. Cada origen administra su evento de
+   día completo y sus avisos. El cambio de fecha, la baja y el interruptor se
+   gestionan desde el origen. La edición bidireccional queda pendiente de
+   definir con Flutter por sus permisos y versiones clínicas.
 4. **Vencimientos y avisos.** Ejecutor acotado dentro del mismo backend consulta
    pendientes por fecha e índice, recupera trabajo tras reinicios y, en una
    transacción, revalida origen/generación/dueño y guarda aviso de campanita más

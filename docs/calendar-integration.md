@@ -12,8 +12,9 @@ aceptados. El original conserva las demás asociaciones vigentes y sale de la
 agenda del tutor anterior cuando pierde la última. Las citas terminadas quedan
 en la agenda anterior y sus asociaciones siguen ligadas a su período de propiedad.
 [Guía de integración de citas transferidas](./frontend-calendar-transfer-events.md).
-Los recordatorios de próximas dosis siguen en el flujo de
-vacunación. «Compartir con» queda fuera de esta primera versión.
+La agenda también incluye próximas dosis de vacunas y desparasitaciones.
+Consulta el [contrato de eventos vinculados](./frontend-calendar-dose-and-transfer-expiry.md#próximas-dosis).
+«Compartir con» queda fuera de esta primera versión.
 Si la aceptación de un traspaso devuelve un conflicto por trabajo médico
 pendiente, usa la [guía breve de esa respuesta](./frontend-transfer-calendar-medical-conflict.md).
 

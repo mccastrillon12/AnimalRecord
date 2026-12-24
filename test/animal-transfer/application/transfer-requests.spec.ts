@@ -26,7 +26,7 @@ describe('Pending transfer requests and atomic OTP orchestration, simulated tran
       jest.useRealTimers();
     }
   });
-  it('exposes the deadline at 60 days and closes a due request once with a bell notice', async () => {
+  it('exposes the deadline at 120 hours and closes a due request once with a bell notice', async () => {
     jest.useFakeTimers({ now: new Date('2026-11-26T20:00:00Z') });
     try {
       const f = transferRequestFixture();
@@ -35,7 +35,7 @@ describe('Pending transfer requests and atomic OTP orchestration, simulated tran
         f.id(1),
         await f.authorized(),
       );
-      expect(request.expiresAt).toBe('2027-01-25T20:00:00.000Z');
+      expect(request.expiresAt).toBe('2026-12-01T20:00:00.000Z');
       const deadline = Date.parse(request.expiresAt!);
       jest.setSystemTime(deadline - 1);
       await f.service.expirePage();
@@ -54,20 +54,20 @@ describe('Pending transfer requests and atomic OTP orchestration, simulated tran
       const detail = await f.service.detail(otpOther, request.id);
       expect(detail.request).toMatchObject({
         status: 'EXPIRED',
-        version: 1,
+        version: 2,
         expiresAt: request.expiresAt,
       });
       expect(detail.items.map(({ status }) => status)).toEqual([
         'EXPIRED',
         'EXPIRED',
       ]);
-      expect(f.db().requests[0].status).toBe('PENDING');
+      expect(f.db().requests[0].status).toBe('EXPIRED');
       await expect(
         f.service.decide(otpOther, request.id, f.id(70), {
           expectedVersion: request.version,
           acceptedAnimalIds: [],
         }),
-      ).rejects.toThrow('has expired');
+      ).rejects.toThrow('ANIMAL_TRANSFER_EXPIRED');
       await Promise.all([f.service.expirePage(), f.service.expirePage()]);
       expect(f.db().requests[0]).toMatchObject({
         status: 'EXPIRED',

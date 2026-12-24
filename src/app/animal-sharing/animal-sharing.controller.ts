@@ -164,25 +164,28 @@ type SharedAnimal = NonNullable<
   Awaited<ReturnType<MongoAnimalSharing['load']>>
 >['animal'];
 
+function monthAge(total: number) {
+  const years = Math.floor(total / 12);
+  const months = total % 12;
+  const yearText = `${years} ${years === 1 ? 'año' : 'años'}`;
+  const monthText = `${months} ${months === 1 ? 'mes' : 'meses'}`;
+  if (!years) return monthText;
+  return months ? `${yearText} y ${monthText}` : yearText;
+}
+
 function age(animal: SharedAnimal, now = new Date()) {
   const date = animal.birthDate;
   const today = countryDate.format(now);
   if (!animal.unknownBirthDate && isCivilDate(date) && today >= date) {
     const days = (Date.parse(today) - Date.parse(date)) / 86_400_000;
     if (days < 30) return `${days} ${days === 1 ? 'día' : 'días'}`;
-    if (days < 365) {
-      const months = Math.max(1, Math.floor(days / 30.4167));
-      return `${months} ${months === 1 ? 'mes' : 'meses'}`;
-    }
     const [year, month, day] = date.split('-').map(Number);
     const [thisYear, thisMonth, thisDay] = today.split('-').map(Number);
-    const years = Math.max(
+    const months = Math.max(
       1,
-      thisYear -
-        year -
-        Number(thisMonth < month || (thisMonth === month && thisDay < day)),
+      (thisYear - year) * 12 + thisMonth - month - Number(thisDay < day),
     );
-    return `${years} ${years === 1 ? 'año' : 'años'}`;
+    return monthAge(months);
   }
   const { approximateAgeMinMonths: min, approximateAgeMaxMonths: max } = animal;
   if (
@@ -192,10 +195,13 @@ function age(animal: SharedAnimal, now = new Date()) {
     Number.isSafeInteger(max) &&
     min >= 0 &&
     max >= min
-  )
-    return min === max
-      ? `Aprox. ${min} ${min === 1 ? 'mes' : 'meses'}`
-      : `Aprox. ${min}–${max} meses`;
+  ) {
+    if (min === max) return `Aprox. ${monthAge(min)}`;
+    if (max < 12) return `Aprox. ${min}–${max} meses`;
+    if (min % 12 === 0 && max % 12 === 0)
+      return `Aprox. ${min / 12}–${max / 12} años`;
+    return `Aprox. ${monthAge(min)} – ${monthAge(max)}`;
+  }
 }
 
 function catalogLabel(

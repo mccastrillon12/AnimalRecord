@@ -5,8 +5,22 @@ Una tarea propuesta no representa funcionalidad implementada.
 
 ## Punto de reanudación actual
 
-Actualizado 2026-12-20. Consultar el detalle técnico enlazado para decisiones o
+Actualizado 2026-12-24. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
+
+- **Agenda, vencimiento y ficha pública, 2026-12-24.** Base `1dadd30` en
+  `fix/genealogy-branch-parent-approvals`. Agenda sincroniza las próximas
+  dosis por origen, conserva los eventos sin aviso y migra registros vigentes
+  por lotes. Si una transferencia bloquea un animal, la migración revierte
+  el lote de ese registro y lo reintenta después. La edición se hace en el
+  registro médico. Las solicitudes nuevas
+  vencen tras 120 horas UTC. Se conservan los plazos previos y la campanita
+  del emisor. La ficha compartida muestra años y meses desde los 12 meses.
+  Pasaron compilación, chequeo de tipos, 278 pruebas focalizadas y 55
+  integraciones con Mongo local. **Siguiente.** Validar en QA la migración,
+  el push de Agenda y las dos cuentas de una transferencia vencida. La
+  edición bidireccional y la regularización de solicitudes sin fecha
+  requieren acuerdo. [Guía de Flutter](./frontend-calendar-dose-and-transfer-expiry.md).
 
 - **Push de decisiones de genealogía y vínculo de hermanos, 2026-12-20.**
   Base `d57c790` en `fix/genealogy-branch-parent-approvals`. Los avisos de

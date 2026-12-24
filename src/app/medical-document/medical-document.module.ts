@@ -41,6 +41,7 @@ import { MedicalDocumentAssociationRemover } from '../../context/medical-documen
 import { MedicalDocumentWriteCoordinator } from '../../context/medical-document/application/medical-document-write-coordinator';
 import { VaccinationReminderRunner } from './vaccination-reminder-runner';
 import { VaccinationReminderStorageModule } from './vaccination-reminder-storage.module';
+import { CalendarStorageModule } from '../calendar/calendar.module';
 import {
   AnimalMedicalDocumentController,
   MedicalDocumentController,
@@ -61,6 +62,7 @@ import {
     AnimalModule,
     EnvironmentConfigModule,
     VaccinationReminderStorageModule,
+    CalendarStorageModule,
   ],
   controllers: [MedicalDocumentController, AnimalMedicalDocumentController],
   providers: [

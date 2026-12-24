@@ -38,7 +38,7 @@ export const TRANSFER_LIST_FILTERS = [
 ] as const;
 
 export function transferExpiresAt(createdAt: Date): string {
-  return new Date(createdAt.getTime() + 60 * 24 * 60 * 60 * 1000).toISOString();
+  return new Date(createdAt.getTime() + 120 * 60 * 60 * 1000).toISOString();
 }
 
 export function isTransferExpired(
@@ -65,7 +65,7 @@ export function assertTransferDecisionOpen(
   )
     throw new ConflictError('Transfer expiration is inconsistent');
   if (isTransferExpired(request, at))
-    throw new ConflictError('Transfer request has expired');
+    throw new ConflictError('ANIMAL_TRANSFER_EXPIRED');
 }
 
 export type CreateTransferRequestInput = {
@@ -135,6 +135,7 @@ export type RequestAnimal = Omit<TransferAnimalSummary, 'animalAge'> & {
 export type TransferRequestSummary = Omit<
   TransferRequestRecord,
   | '_id'
+  | 'decidedAt'
   | 'bodyHash'
   | 'authorizationChallengeId'
   | 'decisionOperationId'
@@ -143,7 +144,7 @@ export type TransferRequestSummary = Omit<
   | 'captureStepRevision'
   | 'inboundPushRevision'
   | 'acceptedItemCount'
-> & { id: string };
+> & { id: string; decidedAt?: string | null };
 export type TransferRequestItemResponse = TransferAnimalSummary & {
   id: string;
   status: TransferRequestItem['status'];
@@ -228,6 +229,7 @@ export function transferRejectionFields(raw: TransferRejection) {
   };
 }
 export interface TransferRequestStore {
+  expireClaims?(animalIds: readonly string[]): Promise<void>;
   transaction<T>(
     work: (tx: TransferRequestTransaction) => Promise<T>,
   ): Promise<T>;

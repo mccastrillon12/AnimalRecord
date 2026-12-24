@@ -23,6 +23,18 @@ import {
   type PushOutbox,
 } from '../../notification/domain/notification-push';
 import { ConflictError } from '../../shared/domain/errors/ConflictError';
+import {
+  MedicalDocumentStatus,
+  MedicalDocumentType,
+  type MedicalDocumentPrimitiveType,
+} from '../../medical-document/domain/medical-document';
+import {
+  doseFields,
+  vaccinationDoses,
+  previousDoseNoticeId,
+  type CalendarDose,
+  type CalendarDoseSource,
+} from '../domain/calendar-dose';
 import { ResourceNotFoundError } from '../../shared/domain/errors/ResourceNotFoundError';
 import {
   calendarReminderJobs,
@@ -52,6 +64,14 @@ const events: FlowCollection = {
       id: 'CALENDAR_EVENTS_FOR_TRANSFER',
       key: { ownerId: 1, 'associations.animalId': 1, startsAt: 1 },
     },
+    {
+      id: 'CALENDAR_DOSE_SOURCE',
+      key: { 'source.documentId': 1, ownerId: 1 },
+    },
+    {
+      id: 'CALENDAR_DEWORMING_SOURCE',
+      key: { 'source.recordId': 1, ownerId: 1 },
+    },
   ],
 };
 const read = { collation: { locale: 'simple' }, maxTimeMS: 5_000 } as const;
@@ -69,6 +89,8 @@ const transactionOptions = {
 type AnimalStamp = { animalId: string; ownershipVersion: number };
 type AnimalSummary = { id: string; name: string; code: string };
 type EventRow = CalendarEventFields & {
+  source?: CalendarDoseSource;
+  applicationKey?: string;
   _id: string;
   ownerId: string;
   creationFingerprint: string;
@@ -82,6 +104,14 @@ type EventRow = CalendarEventFields & {
 };
 
 export type CalendarCursor = { startsAt: string; id: string };
+type DewormingDose = {
+  id: string;
+  animalId: string;
+  ownerId: string;
+  nextDoseDate: string | null;
+  reminderDays: number[];
+  deletedAt?: string | null;
+};
 type ReminderCursor = { nextReminderAt: string; _id: string };
 
 const missing = () => new ResourceNotFoundError('Calendar event was not found');
@@ -92,6 +122,8 @@ const changed = () =>
 export class MongoCalendarEvents implements OnModuleInit {
   private readonly logger = new Logger(MongoCalendarEvents.name);
   private prepared = false;
+  private afterCard?: string;
+  private afterDeworming?: string;
 
   constructor(@InjectConnection() private readonly connection: Connection) {}
 
@@ -164,6 +196,324 @@ export class MongoCalendarEvents implements OnModuleInit {
     }
   }
 
+  async backfillDoses(now: Date, limit: number) {
+    const today = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'America/Bogota',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(now);
+    const cards =
+      this.db().collection<MedicalDocumentPrimitiveType>('medical_documents');
+    const records = this.db().collection<DewormingDose & { _id: string }>(
+      'animal_deworming_records',
+    );
+    const activeCards = {
+      status: MedicalDocumentStatus.Accepted,
+      finalCategory: MedicalDocumentType.VaccinationCard,
+      calendarManaged: { $ne: true },
+      'validatedExtraction.vaccinations.nextDoseDate': { $gte: today },
+    };
+    const activeRecords = {
+      deletedAt: null,
+      calendarManaged: { $ne: true },
+      nextDoseDate: { $gte: today },
+    };
+    const pendingCards = await cards
+      .find(
+        {
+          ...activeCards,
+          ...(this.afterCard && { id: { $gt: this.afterCard } }),
+        },
+        { ...majority, projection: { id: 1 } },
+      )
+      .sort({ id: 1 })
+      .limit(limit)
+      .toArray();
+    const pendingRecords = await records
+      .find(
+        {
+          ...activeRecords,
+          ...(this.afterDeworming && { _id: { $gt: this.afterDeworming } }),
+        },
+        { ...majority, projection: { _id: 1 } },
+      )
+      .sort({ _id: 1 })
+      .limit(limit)
+      .toArray();
+    this.afterCard =
+      pendingCards.length === limit ? pendingCards.at(-1)?.id : undefined;
+    this.afterDeworming =
+      pendingRecords.length === limit ? pendingRecords.at(-1)?._id : undefined;
+    let migrated = 0;
+    let failed = 0;
+    for (const { id } of pendingCards) {
+      try {
+        await this.connection.transaction(async (session) => {
+          const card = await cards.findOne({ ...activeCards, id }, { session });
+          if (card) await this.syncVaccinations(card, session, today);
+        }, transactionOptions);
+        migrated++;
+      } catch {
+        failed++;
+      }
+    }
+    for (const { _id } of pendingRecords) {
+      try {
+        await this.connection.transaction(async (session) => {
+          const record = await records.findOne(
+            { ...activeRecords, _id },
+            { session },
+          );
+          if (record) await this.syncDeworming(record, session);
+        }, transactionOptions);
+        migrated++;
+      } catch {
+        failed++;
+      }
+    }
+    if (migrated || failed)
+      this.logger.log({ event: 'calendar-dose-backfill', migrated, failed });
+    return { migrated, failed };
+  }
+
+  async syncVaccinations(
+    card: MedicalDocumentPrimitiveType,
+    session: ClientSession,
+    from?: string,
+  ) {
+    if (card.status !== MedicalDocumentStatus.Accepted) return;
+    const doses = vaccinationDoses(card).filter(
+      (dose) => !from || dose.date >= from,
+    );
+    await this.syncDoses(
+      card.ownerId,
+      { 'source.documentId': card.id },
+      doses,
+      session,
+    );
+    await this.db()
+      .collection('medical_documents')
+      .updateOne(
+        { id: card.id, ownerId: card.ownerId, version: card.version },
+        { $set: { calendarManaged: true } },
+        { session },
+      );
+  }
+
+  async syncDeworming(record: DewormingDose, session: ClientSession) {
+    const { id, animalId, ownerId, nextDoseDate, reminderDays } = record;
+    const doses: CalendarDose[] =
+      !record.deletedAt && nextDoseDate
+        ? [
+            {
+              source: { type: 'DEWORMING', animalId, recordId: id },
+              date: nextDoseDate,
+              enabled: reminderDays.length > 0,
+              daysBefore: reminderDays,
+            },
+          ]
+        : [];
+    await this.syncDoses(ownerId, { 'source.recordId': id }, doses, session);
+    await this.db()
+      .collection<{ _id: string; ownerId: string; calendarManaged?: boolean }>(
+        'animal_deworming_records',
+      )
+      .updateOne(
+        { _id: id, ownerId },
+        { $set: { calendarManaged: true } },
+        { session },
+      );
+  }
+
+  async removeVaccinations(documentId: string, session: ClientSession) {
+    const rows = this.rows();
+    const active = await rows
+      .find(
+        { 'source.documentId': documentId, deletedAt: { $exists: false } },
+        { session },
+      )
+      .toArray();
+    for (const row of active)
+      await this.retireDose(row, new Date().toISOString(), session);
+  }
+
+  private async retireDose(row: EventRow, at: string, session: ClientSession) {
+    const saved = await this.rows().updateOne(
+      { _id: row._id, version: row.version, deletedAt: { $exists: false } },
+      {
+        $set: { deletedAt: at, updatedAt: at, reminderJobs: [] },
+        $unset: { nextReminderAt: '' },
+        $inc: { version: 1 },
+      },
+      { session },
+    );
+    if (saved.matchedCount !== 1) throw changed();
+  }
+
+  private async currentDose(row: EventRow, session: ClientSession) {
+    const source = row.source;
+    if (!source) return true;
+    const animal = await this.db()
+      .collection('animals')
+      .findOne(
+        {
+          id: source.animalId,
+          ownerId: row.ownerId,
+          isActive: { $ne: false },
+        },
+        { session, projection: { id: 1 } },
+      );
+    if (!animal) return false;
+    if (source.type === 'DEWORMING') {
+      const record = await this.db()
+        .collection<DewormingDose>('animal_deworming_records')
+        .findOne(
+          {
+            id: source.recordId,
+            animalId: source.animalId,
+            ownerId: row.ownerId,
+            nextDoseDate: row.startDate,
+            deletedAt: null,
+          },
+          { session },
+        );
+      return (
+        !!record &&
+        JSON.stringify(record.reminderDays) ===
+          JSON.stringify(row.reminder.daysBefore)
+      );
+    }
+    const card = await this.db()
+      .collection<MedicalDocumentPrimitiveType>('medical_documents')
+      .findOne(
+        {
+          id: source.documentId,
+          ownerId: row.ownerId,
+          status: MedicalDocumentStatus.Accepted,
+        },
+        { session },
+      );
+    return (
+      !!card &&
+      vaccinationDoses(card).some(
+        (dose) =>
+          dose.source.type === 'VACCINATION' &&
+          dose.source.vaccinationId === source.vaccinationId &&
+          dose.source.animalId === source.animalId &&
+          dose.date === row.startDate &&
+          dose.enabled &&
+          JSON.stringify(dose.daysBefore) ===
+            JSON.stringify(row.reminder.daysBefore),
+      )
+    );
+  }
+
+  private async syncDoses(
+    ownerId: string,
+    origin: Record<string, string>,
+    doses: CalendarDose[],
+    session: ClientSession,
+  ) {
+    const rows = this.rows();
+    const existing = await rows
+      .find({ ownerId, ...origin, deletedAt: { $exists: false } }, { session })
+      .toArray();
+    const at = new Date().toISOString();
+    const used = new Set<string>();
+    for (const dose of doses) {
+      const { source } = dose;
+      const animal = await this.db()
+        .collection<AnimalSummary>('animals')
+        .findOne(
+          { id: source.animalId, ownerId },
+          { session, projection: { name: 1 } },
+        );
+      if (!animal) throw new ConflictError('CALENDAR_DOSE_OWNER_CHANGED');
+      const associations = await this.fenceAnimals(
+        ownerId,
+        [source.animalId],
+        session,
+      );
+      const [{ ownershipVersion }] = associations;
+      const fields = doseFields(dose, animal.name);
+      const candidates = existing.filter(
+        (row) =>
+          row.associations[0]?.ownershipVersion === ownershipVersion &&
+          row.source?.animalId === source.animalId &&
+          !used.has(row._id),
+      );
+      let previous = candidates.find(
+        (row) =>
+          source.type === 'DEWORMING' ||
+          (row.source?.type === 'VACCINATION' &&
+            row.source.vaccinationId === source.vaccinationId),
+      );
+      if (!previous && dose.applicationKey) {
+        const sameApplication = candidates.filter(
+          (row) => row.applicationKey === dose.applicationKey,
+        );
+        const unique = doses.filter(
+          (other) =>
+            other.source.animalId === source.animalId &&
+            other.applicationKey === dose.applicationKey,
+        );
+        if (sameApplication.length === 1 && unique.length === 1)
+          previous = sameApplication[0];
+      }
+      const identity = JSON.stringify([
+        'calendar-dose',
+        ownerId,
+        ownershipVersion,
+        source,
+      ]);
+      const _id = previous?._id ?? uuidV5(identity, uuidV5.URL);
+      used.add(_id);
+      if (
+        previous &&
+        JSON.stringify(previous.source) === JSON.stringify(source) &&
+        previous.applicationKey === dose.applicationKey &&
+        previous.startDate === fields.startDate &&
+        previous.name === fields.name &&
+        previous.reminder.enabled === fields.reminder.enabled &&
+        JSON.stringify(previous.reminder.daysBefore) ===
+          JSON.stringify(fields.reminder.daysBefore)
+      )
+        continue;
+      const reminderJobs = this.jobs(_id, fields, at);
+      const saved = await rows.updateOne(
+        { _id, ownerId, ...(previous && { version: previous.version }) },
+        {
+          $set: {
+            ...fields,
+            source,
+            associations,
+            updatedAt: at,
+            reminderJobs,
+            ...(dose.applicationKey && { applicationKey: dose.applicationKey }),
+            ...(reminderJobs[0] && { nextReminderAt: reminderJobs[0].at }),
+          },
+          $setOnInsert: {
+            createdAt: at,
+            creationFingerprint: createHash('sha256')
+              .update(identity)
+              .digest('hex'),
+          },
+          $unset: {
+            deletedAt: '',
+            ...(!dose.applicationKey && { applicationKey: '' }),
+            ...(!reminderJobs.length && { nextReminderAt: '' }),
+          },
+          $inc: { version: 1 },
+        },
+        { session, upsert: !previous },
+      );
+      if (!saved.matchedCount && !saved.upsertedCount) throw changed();
+    }
+    for (const row of existing)
+      if (!used.has(row._id)) await this.retireDose(row, at, session);
+  }
+
   async find(ownerId: string, id: string) {
     const row = await this.rows().findOne(
       { _id: id, ownerId, deletedAt: { $exists: false } },
@@ -214,6 +564,8 @@ export class MongoCalendarEvents implements OnModuleInit {
           endDate: 1,
           timeZone: 1,
           reminder: 1,
+          source: 1,
+          applicationKey: 1,
           associations: 1,
           version: 1,
         },
@@ -362,6 +714,7 @@ export class MongoCalendarEvents implements OnModuleInit {
   }
 
   private showEvent(row: EventRow, visibleAnimalCount: number, at: string) {
+    if (row.source) return visibleAnimalCount === 1;
     // Before transfers removed associations, the sender could keep a future appointment with only stale ownership stamps.
     return (
       row.endsAt <= at ||
@@ -382,6 +735,8 @@ export class MongoCalendarEvents implements OnModuleInit {
     const previous = await this.rows().findOne(filter, majority);
     if (!previous) throw missing();
     if (previous.version !== version) throw changed();
+    if (previous.source)
+      throw new ConflictError('CALENDAR_DOSE_EDIT_AT_SOURCE');
     await prepareAnimals();
     const saved = await this.connection.transaction(async (session) => {
       const associations = await this.fenceAnimals(ownerId, animalIds, session);
@@ -417,7 +772,13 @@ export class MongoCalendarEvents implements OnModuleInit {
   async remove(ownerId: string, id: string, version: number) {
     const at = new Date().toISOString();
     const removed = await this.rows().updateOne(
-      { _id: id, ownerId, version, deletedAt: { $exists: false } },
+      {
+        _id: id,
+        ownerId,
+        version,
+        deletedAt: { $exists: false },
+        source: { $exists: false },
+      },
       {
         $set: {
           deletedAt: at,
@@ -435,6 +796,7 @@ export class MongoCalendarEvents implements OnModuleInit {
     if (removed.matchedCount === 1) return;
     const row = await this.rows().findOne({ _id: id, ownerId }, majority);
     if (!row) throw missing();
+    if (row.source) throw new ConflictError('CALENDAR_DOSE_EDIT_AT_SOURCE');
     if (!row.deletedAt) throw changed();
   }
 
@@ -470,11 +832,9 @@ export class MongoCalendarEvents implements OnModuleInit {
       );
       if (!row) return;
       const visible = await this.visibleAnimals(row.ownerId, [row], session);
-      const show = this.showEvent(
-        row,
-        this.present(row, visible).animalIds.length,
-        at,
-      );
+      const show =
+        this.showEvent(row, this.present(row, visible).animalIds.length, at) &&
+        (await this.currentDose(row, session));
       const future = show ? row.reminderJobs.filter((job) => job.at > at) : [];
       await this.rows().updateOne(
         { _id: id },
@@ -491,6 +851,21 @@ export class MongoCalendarEvents implements OnModuleInit {
       const db = this.db();
       for (const job of row.reminderJobs) {
         if (job.at > at || job.expiresAt <= at) continue;
+        if (row.source && row.startDate) {
+          const oldId = previousDoseNoticeId(
+            row.source,
+            row.startDate,
+            job.at.slice(0, 10),
+            job.daysBefore,
+          );
+          const previous = await db
+            .collection<NotificationRecord>('notifications')
+            .findOne(
+              { _id: oldId, userId: row.ownerId },
+              { session, projection: { _id: 1 } },
+            );
+          if (previous) continue;
+        }
         const notice: NotificationRecord = {
           _id: job.id,
           userId: row.ownerId,
@@ -545,6 +920,7 @@ export class MongoCalendarEvents implements OnModuleInit {
     const current = await this.rows().findOne(filter, { ...read, session });
     if (
       !current ||
+      !(await this.currentDose(current, session)) ||
       !calendarReminderJobs(current._id, current).some(
         (job) => job.id === notice._id && job.at <= at && at < job.expiresAt,
       )
@@ -679,6 +1055,7 @@ export class MongoCalendarEvents implements OnModuleInit {
       allDay: row.allDay,
       timeZone: row.timeZone,
       reminder: row.reminder,
+      ...(row.source && { source: row.source }),
       ...(row.allDay
         ? { startDate: row.startDate, endDate: row.endDate }
         : { startsAt: row.startsAt, endsAt: row.endsAt }),

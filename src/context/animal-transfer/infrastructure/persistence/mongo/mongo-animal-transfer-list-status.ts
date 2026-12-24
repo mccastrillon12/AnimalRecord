@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { MongoTransferRequests } from './mongo-transfer-requests';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
 import type {
@@ -15,9 +16,11 @@ export class MongoAnimalTransferListStatus implements AnimalTransferListStatus {
   constructor(
     @InjectModel(TRANSFER_REQUEST_CLAIM_MODEL)
     private readonly claims: Model<RequestClaim>,
+    private readonly requests: MongoTransferRequests,
   ) {}
 
   async read(animalIds: readonly string[]) {
+    await this.requests.expireClaims(animalIds);
     const rows = await this.claims
       .find({ _id: { $in: animalIds } })
       .select({ _id: 1, acceptanceOperationId: 1 })

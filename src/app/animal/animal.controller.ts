@@ -269,7 +269,8 @@ export class AnimalController {
           ...(this.owners
             ? { ownerHistory: await this.owners.read(animal.toPrimitives()) }
             : {}),
-          ...(transferStatus && { transferStatus }),
+          transferStatus: transferStatus ?? null,
+          readOnly: transferStatus === 'PROCESSING',
         };
       }),
     );
@@ -340,8 +341,11 @@ export class AnimalController {
   async findOne(@Param('id') id: string, @Request() req: AuthenticatedRequest) {
     const animal = await this.animalAccess.findOwnedAnimal(id, req.user.id);
     const data = animal.toPrimitives();
+    const transferStatus = (await this.transferStatus?.read([id]))?.get(id);
     return {
       ...data,
+      transferStatus: transferStatus ?? null,
+      readOnly: transferStatus === 'PROCESSING',
       deathDate: animalLifeStatus(animal).deathDate,
       ...(this.owners ? { ownerHistory: await this.owners.read(data) } : {}),
     };

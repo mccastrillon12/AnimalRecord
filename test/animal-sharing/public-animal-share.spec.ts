@@ -64,9 +64,37 @@ describe('Public animal share page', () => {
       '<img class="watermark" src="/a/assets/R.svg" alt="" width="375" height="296">',
     );
     expect(result.text).toContain(
-      'linear-gradient(to bottom left,#091534,#1E91D6)',
+      'linear-gradient(195deg,#091534,#124775 95%)',
     );
   });
+
+  it.each([
+    [6, 11, '6–11 meses'],
+    [12, 12, '1 año'],
+    [13, 13, '1 año y 1 mes'],
+    [18, 18, '1 año y 6 meses'],
+    [132, 180, '11–15 años'],
+    [11, 18, '11 meses – 1 año y 6 meses'],
+  ] as const)(
+    'formats an approximate range of %i to %i months',
+    async (min, max, expected) => {
+      load.mockResolvedValueOnce({
+        animal: {
+          name: 'Luna',
+          code: 'AR-C079',
+          species: 'DOG',
+          unknownBirthDate: true,
+          approximateAgeMinMonths: min,
+          approximateAgeMaxMonths: max,
+        },
+        owner: { name: 'Ana' },
+      });
+      const result = await request(app.getHttpServer())
+        .get('/a/test-token')
+        .expect(200);
+      expect(result.text).toContain(`Aprox. ${expected}`);
+    },
+  );
 
   it('serves only the bundled visual resources and keeps unknown shares private', async () => {
     const client = request(app.getHttpServer());

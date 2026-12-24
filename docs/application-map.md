@@ -44,6 +44,11 @@ controllers/DTO en `src/app`, validación global con whitelist y rechazo de camp
 no permitidos, y `HttpExceptionFilter` para errores de dominio. Swagger está en
 `/docs`; no hay frontend Flutter dentro del repositorio.
 
+Los módulos de documentos médicos y desparasitación usan
+`CalendarStorageModule` para sincronizar próximas dosis y sus avisos.
+`AnimalModule` usa `TransferRequestStorageModule` para resolver reclamos
+vencidos al consultar la ficha y el listado.
+
 La bandeja de `NotificationModule` permite revertir la lectura y retirar
 avisos por destinatario. El retiro conserva el registro para la
 deduplicación y lo excluye de la bandeja y el contador.

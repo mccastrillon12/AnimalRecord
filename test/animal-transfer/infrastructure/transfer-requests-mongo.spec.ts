@@ -118,6 +118,17 @@ function fixture() {
         .mockReturnValue({ toArray: metadata }),
       createCollection,
       collection: (name: string) => ({
+        insertOne: (row: unknown, options: Call['options']) => {
+          if (name !== 'notification_outbox')
+            throw new Error('Unexpected insert');
+          calls.push({
+            role: 'outbox',
+            method: 'insertOne',
+            filter: row,
+            options,
+          });
+          return Promise.resolve({ acknowledged: true });
+        },
         listIndexes: () => ({
           toArray: () => Promise.resolve(indexes.get(name) ?? []),
         }),
@@ -429,7 +440,7 @@ describe('Request/OTP Mongo protocol with a simulated driver, no connections', (
     f.data.claims = [{ _id: id(100), transferId: record._id }];
     return f;
   }
-  it('fences the request and stores both rejection notices without push work', async () => {
+  it('fences the request and stores both rejection notices with one sender push', async () => {
     const f = rejectionFixture();
     const result = await f.store.transaction((tx) =>
       tx.rejectAll(record, id(50), '2026-10-29T13:00:00.000Z'),
@@ -445,6 +456,7 @@ describe('Request/OTP Mongo protocol with a simulated driver, no connections', (
         'updateOne',
         'updateMany',
         'deleteMany',
+        'insertOne',
         'insertMany',
         'create',
       ].includes(c.method),
@@ -454,8 +466,13 @@ describe('Request/OTP Mongo protocol with a simulated driver, no connections', (
       ['items', 'updateMany'],
       ['claims', 'deleteMany'],
       ['notices', 'insertMany'],
+      ['outbox', 'insertOne'],
       ['events', 'create'],
     ]);
+    expect(writes[4].filter).toMatchObject({
+      userId: otpActor,
+      pushProtocol: 'TRANSFER_DECISION_V1',
+    });
     expect(writes[0].filter).toMatchObject({
       filter: {
         _id: record._id,
@@ -558,6 +575,11 @@ describe('Request/OTP Mongo protocol with a simulated driver, no connections', (
     });
     expect(f.calls[1].filter).toEqual({
       senderId: otpActor,
+      status: 'PENDING',
+      expiresAt: { $lte: at },
+    });
+    expect(f.calls[2].filter).toEqual({
+      senderId: otpActor,
       $and: [
         {
           status: 'PENDING',
@@ -621,9 +643,14 @@ describe('Request/OTP Mongo protocol with a simulated driver, no connections', (
     expect(f.calls[0].filter).toEqual({
       recipientId: otpOther,
       status: 'PENDING',
+      expiresAt: { $lte: at },
+    });
+    expect(f.calls[1].filter).toEqual({
+      recipientId: otpOther,
+      status: 'PENDING',
       $or: [{ expiresAt: { $exists: false } }, { expiresAt: { $gt: at } }],
     });
-    expect(f.calls[1].filter).toEqual({ recipientId: otpOther });
+    expect(f.calls[2].filter).toEqual({ recipientId: otpOther });
   });
   it('uses one transaction/session for fences, proof consumption and all six record collections, with ordered bulk writes', async () => {
     const f = fixture();
