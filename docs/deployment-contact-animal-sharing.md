@@ -1,6 +1,8 @@
-# Despliegue de Contáctanos y de la ficha pública del QR
+# Despliegue de Contáctanos, ficha pública y política de privacidad
 
 ## Arquitectura y datos de operación
+
+La imagen incluye `src/app/privacy/privacidad.html` en `dist/app/privacy/privacidad.html`. `GET /privacidad` sirve el documento completo sin autenticación, token de QR ni configuración adicional. Para actualizarlo, sustituir el HTML aprobado y desplegar la nueva imagen.
 
 La imagen del backend contiene la plantilla HTML/CSS, las fuentes, el degradado, la marca y las siluetas. NestJS sirve `GET /a/{token}`, `GET /a/{token}/photo` y los recursos de marca bajo `GET /a/assets/{nombre}`. El proxy HTTPS existente en Lightsail publica ese mismo prefijo `/a/`. Flutter consume la API autenticada en su host actual y usa la URL absoluta devuelta por `POST /animals/{animalId}/share` para construir el QR. El proyecto publica su imagen Docker en GHCR a partir de `main`. [Despliegue actual](./application-map.md#despliegue-y-almacenamiento) · [Workflow](../.github/workflows/deploy.yml)
 
@@ -19,11 +21,11 @@ Al arrancar, el backend prepara `animal_public_shares`, con índices para el tok
 
 1. Elegir y confirmar el subdominio definitivo antes de distribuir códigos impresos. En el proveedor DNS del dominio, crear el registro `A` hacia la IPv4 estática de Lightsail. Si el host usa IPv6, publicar `AAAA` solo si verifica conectividad IPv6 hasta Nginx. Confirmar que HTTP y HTTPS llegan al proxy. [DNS de Lightsail](https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-dns-in-amazon-lightsail.html)
 2. En Nginx Proxy Manager, añadir un **Proxy Host** para el subdominio. Copiar el upstream interno del proxy de la API que ya apunta a `app`, con su esquema y puerto actuales. En la pestaña **SSL**, solicitar un certificado para el subdominio y habilitar la redirección a HTTPS.
-3. Limitar el proxy de la ficha a `/a/` y excluir los tokens del registro de acceso de este host. En la configuración avanzada del host puede usarse este bloque de servidor. Mantener el bypass de ACME para la validación del certificado.
+3. En **Nginx Proxy Manager → Proxy Hosts → Edit → Advanced**, ajustar la regla existente del host de la ficha para admitir `/a/` y la ruta exacta `/privacidad`. Mantener el acceso de ACME y el registro de acceso desactivado. Si ya existe el bloque, sustituir únicamente la condición.
 
    ```nginx
    access_log off;
-   if ($uri !~ "^/(a/|[.]well-known/acme-challenge/)") {
+   if ($uri !~ "^/(a/|privacidad$|[.]well-known/acme-challenge/)") {
        return 404;
    }
    ```
@@ -54,6 +56,8 @@ Al arrancar, el backend prepara `animal_public_shares`, con índices para el tok
    Esperar eventos `animal-sharing-storage-prepared` y `support-contact-storage-prepared`. Si aparece un fallo de preparación o del TTL, revisar permisos de Mongo para listar y crear las colecciones e índices y repetir la puesta en marcha tras corregir el motivo.
 
 ## Pruebas posteriores al despliegue
+
+Abrir `https://ficha.animalrecord.app/privacidad` en incógnito, sustituyendo el host por el dominio real del QR. Comprobar que devuelve `200` y `text/html` con `curl -I`, que el logotipo se ve y que los enlaces `#terminos` y `#eliminar-cuenta` funcionan. El último abre la sección de solicitud por correo a `support@animalrecord.com`. Verificar que `/privacidad/otro` y `/docs` devuelvan `404` en ese host. [Enlaces para Flutter](./frontend-contact-animal-sharing.md#privacidad-y-términos).
 
 1. Probar el host de la ficha con `curl -I https://ficha.animalrecord.app/a/prueba-inexistente`, sustituyendo el dominio de ejemplo. Debe responder `404`, con `Cache-Control: private, no-store` y `X-Robots-Tag` que incluya `noindex`. Un `502` apunta al upstream de Nginx. Un error de certificado apunta al host TLS o al DNS.
    Comprueba también que `/a/assets/Imagotipo_blanco.png` y `/a/assets/NotoSans-Regular.ttf` respondan `200`. Abre una ficha con foto y otra sin foto para comprobar el encuadre y la silueta.
