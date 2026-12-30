@@ -1,5 +1,15 @@
 # Contáctanos y Compartir animal en Flutter
 
+## Privacidad y términos
+
+Abrir en el navegador el enlace público del host del QR, sin JWT, parámetros de usuario ni token de animal. Usar el dominio confirmado del despliegue. Con `ficha.animalrecord.app` como ejemplo:
+
+- Política de privacidad para la app y las dos tiendas — `https://ficha.animalrecord.app/privacidad`.
+- Términos y condiciones — `https://ficha.animalrecord.app/privacidad#terminos`.
+- Sección de solicitud por correo — `https://ficha.animalrecord.app/privacidad#eliminar-cuenta`. El botón abre el cliente de correo. El flujo de eliminación de cuenta dentro de la app queda pendiente.
+
+Comprobar que los enlaces se abran sin sesión y que el navegador conserve el fragmento después de `#`.
+
 ## Contáctanos
 
 Enviar `POST /support/contact` con la sesión del usuario y un UUID en `Idempotency-Key`. El cuerpo es `{ "message": "Texto del usuario" }`. Habilitar Enviar cuando el texto sin espacios al inicio y al final tenga entre 1 y 4000 caracteres. Bloquear el botón durante el envío y conservar el borrador si falla.

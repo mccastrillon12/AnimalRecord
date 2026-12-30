@@ -5,8 +5,18 @@ Una tarea propuesta no representa funcionalidad implementada.
 
 ## Punto de reanudación actual
 
-Actualizado 2026-12-24. Consultar el detalle técnico enlazado para decisiones o
+Actualizado 2026-12-30. Consultar el detalle técnico enlazado para decisiones o
 evidencia que no figuren aquí.
+
+- **Privacidad y términos, 2026-12-30.** Base `f556286` en
+  `fix/genealogy-branch-parent-approvals`. `GET /privacidad` sirve el HTML
+  entregado, con solicitud por correo. El flujo de eliminación en la app
+  queda aplazado. Pasaron compilación, lint, ocho pruebas de la ficha y
+  la comprobación HTTP del HTML original y sus 11 enlaces internos.
+  **Siguiente.** Desplegar la imagen, habilitar la ruta en el proxy del QR
+  y comprobar el enlace público antes de usarlo en las tiendas.
+  [Despliegue](./deployment-contact-animal-sharing.md#subdominio-y-https) ·
+  [Flutter](./frontend-contact-animal-sharing.md#privacidad-y-términos).
 
 - **Agenda, vencimiento y ficha pública, 2026-12-24.** Base `1dadd30` en
   `fix/genealogy-branch-parent-approvals`. Agenda sincroniza las próximas

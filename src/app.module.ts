@@ -16,6 +16,7 @@ import { CalendarModule } from './app/calendar/calendar.module';
 import { DewormingModule } from './app/animal-deworming/deworming.module';
 import { AnimalSharingModule } from './app/animal-sharing/animal-sharing.module';
 import { SupportModule } from './app/support/support.module';
+import { PrivacyModule } from './app/privacy/privacy.module';
 
 @Module({
   imports: [
@@ -41,6 +42,7 @@ const applicationImports = [
   CalendarModule,
   DewormingModule,
   AnimalSharingModule,
+  PrivacyModule,
   SupportModule,
   LocationModule,
   MobileModule,
